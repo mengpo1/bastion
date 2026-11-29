@@ -1,0 +1,13 @@
+# Bastion LOT-1K — SHA-256 des neuf documents publiés
+# Source : archive v0.8 db7241fa06e497138ba018240ef3b343382cfcea87fe0edd0da4ffecd8462a80
+# Empreintes des COPIES PUBLIÉES après insertion du bandeau d'archivage ; différentes des sources v0.8.
+# Toutes les autres annexes historiques, transcriptions et archives brutes restent hors dépôt.
+af3db2f43007c386880820bcefae8914c7afb82e4b7614aa0197457b70c7b501  00-README.md
+e6e03222f96486264b01998dccf8ebd3e168d3b490b09e3d8dca76169315ffad  01-DECISIONS-PROVENANCE.md
+0a67db30c39d4400372fb2b1d9dcbd63925b5ec658dff1a0d2c90722cb8eb5b2  02-CONSOLIDATION-CORRIGEE.md
+28b994bc67665eb9dfe4c1ce3cc1766a4871dcb70623a6399c250839e8603f3e  04-MATRICE-TESTS-PREVISIONNELS.md
+6a575ac8fb5ff90f74c8de129009315e11fa7379a9597d3efe3dea1d2edeeff0  05-ETAT-DES-REVUES.md
+337a854d16dda054af8ebe51f1002ac5ea081a8078ba5bff1ff28801bb754c49  06-ARBITRAGES-COMPLEMENTAIRES.md
+579bf89d7a6d2b707f95b1bddddc18a5947dbc4b74314c165667f07bb3511101  11-ARBITRAGES-B1-B8-VALIDES.md
+1402a926575ddcbfacab50e2eb5e9d1e6fa9bd1374918b8651cfc749b6cb45c3  17-SUIVI-RY01-RY06-v0.8.md
+6b16e582d0c74d04d5d1dd9382be9a90c5c258b519a07336c9f1286dbea71ca9  18-AUTOCONTROLE-v0.8.md

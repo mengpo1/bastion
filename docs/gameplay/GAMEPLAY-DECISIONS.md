@@ -845,3 +845,111 @@ Prescriptions destinées au futur mandat d'implémentation :
 - Les tests unitaires, les contrôles fumée et une relecture indépendante accompagnent l'implémentation.
 
 La présente fiche ne demande pas encore d'écrire ce code.
+
+### MEC-0005 — Plusieurs unités et alternance des camps
+
+**Fiche de proposition documentaire — `MODIFICATION-PROPOSEE`, décision globale `reportée` ; aucun gameplay autorisé.**
+
+| Champ | Valeur |
+|---|---|
+| Système | Combat tactique : état de bataille multi-unités, camps et phases, ressources, occupation et connaissance. |
+| Description | Trois camps Joueur/Hostile/Neutre possèdent chacun une phase ; unités à états et ressources individuels, sélection libre, occupation contrôlée sur état réel lors des pas. |
+| Classe | `MODIFICATION-PROPOSEE` |
+| Fonctionnement de référence et preuves | Conception Bastion : formulations QO-01..17 et A-1..A-10.6 **du dossier v0.4 ratifiées comme nouvelle base documentaire par B-1 le 29 novembre 2026, selon une transcription attribuée au propriétaire**, sans preuve rétroactive des messages historiques ; compléments B-2..B-8 validés le même jour (`docs/reviews/LOT-1K/01-DECISIONS-PROVENANCE.md`, `docs/reviews/LOT-1K/06-ARBITRAGES-COMPLEMENTAIRES.md`, `docs/reviews/LOT-1K/11-ARBITRAGES-B1-B8-VALIDES.md` et transcription attribuée au propriétaire de B-1..B-8 (confirmation reçue directement par Claude Code à 11:23:38 UTC selon la relecture v0.6 ; lien précis avec l’archive encore contextuel)). Historique Q1-B non vérifiable ; aucune fidélité à OXCE revendiquée. MEC-0001 à MEC-0004 citées par renvoi et sans modifier leurs statuts. |
+| Changement demandé | Préparer le modèle distinct MEC-0005, ses règles de phase, sélection et ressources, occupation multi-unités, découvertes et contrôle physique, avec équivalence mono-unité applicable MEC-0003. |
+| Décision du propriétaire | **reportée** — les sous-décisions QO/A ont été ratifiées comme base documentaire par B-1 ; les arbitrages B-1 à B-8 ont reçu une confirmation expresse du propriétaire le **29 novembre 2026 à 11:23:38 UTC**, selon le rapport de relecture indépendant v0.6 et la relecture ciblée v0.7. Pièces historiques **hors dépôt et non publiées** : `sources/VALIDATION-B1-B8-2026-11-29.md` (transcription de l’orchestrateur) et `sources/PROVENANCE-CONFIRMATION-B-V06.md` (limites du rattachement). Le texte adopté de B-1 à B-8 est également consigné dans `docs/reviews/LOT-1K/11-ARBITRAGES-B1-B8-VALIDES.md`. **La fiche globale MEC-0005 n’est pas acceptée. Son inscription documentaire en statut reporté a été expressément autorisée le 29 novembre 2026 par le propriétaire (mandat de publication documentaire LOT-1K v1.0), sans autorisation d’implémentation.** |
+| Périmètre autorisé | **Aucun changement de gameplay.** La présente inscription documentaire n'autorise aucune implémentation, modification de code ou de tests exécutables. |
+| Éléments exclus | Voir §6 ; exclusions limitées au premier incrément, sans abrogation des règles existantes. |
+| Tests de référence | Aucun test de fidélité à OXCE ; MEC-0003/MEC-0004 sont références de non-régression de leurs périmètres. |
+| Tests de modification | `docs/reviews/LOT-1K/04-MATRICE-TESTS-PREVISIONNELS.md` : critères documentaires seulement, non écrits dans le moteur, non exécutés. |
+| État d'implémentation | `non commencé` |
+
+#### 1. Domaine et états
+
+- Camps **Joueur → Hostile → Neutre**, ordre fixe de phases ; tour = cycle complet, incrément du numéro au retour Joueur (QO-01/02).
+- Unité : identifiant unique, camp, position/orientation, ressources individuelles `MaxTu`, `TuRecovery`, `MaxEnergy`, `EnergyRecovery` et soldes, état parmi **consciente apte**, **consciente inapte**, **inconsciente**, **morte**, dimensions physiques par type/posture (QO-08/10/11, A-10.6).
+- **Aptitude indépendante de l'épuisement :** 0 TU/énergie ne signifie pas inapte ; seule une incapacité explicite empêche un ordre tactique actif (A-2).
+- Relations entre camps définies par scénario, indépendamment des phases et fixes durant le premier incrément (QO-14). Le nom « Neutre » ne fixe pas à lui seul chaque relation.
+- Etat de bataille distinct de MEC-0004 `TurnState` et scénario 4 ; architecture API, immutabilité, sérialisation et stockage de la sélection restent **propositions techniques** et non décisions acceptées (QO-15).
+
+#### 2. Validation et initialisation
+
+1. **Avant création** : vérifier atomiquement unicité des identifiants, trois camps, appartenance, paramètres/soldes de ressources dans leurs bornes, états tactiques, positions/emprises/occupations admissibles, et provenance autorisée des connaissances initiales. Toute incohérence refuse la création entière avec explication, sans correction silencieuse ni état partiel (A-10.6).
+2. Contact de surfaces admissible, chevauchement intérieur interdit entre unités conscientes ; ARB-B pour marche ordinaire et exception transitoire G2 conservés dans leur portée. **Un état initial comportant une cohabitation consciente exceptionnellement issue de G2 est également refusé au premier incrément**, même si son origine antérieure était légitime (B-5). Cela n’abroge ni G2 pour les futurs réveils ni ARB-B pour les corps morts/inconscients.
+3. L'absence d'unités aptes ne rend **pas** l'état initial invalide, même si les trois camps sont concernés (A-10.3).
+4. Après création, bataille au **tour 1, phase Joueur**. Aucune récupération ne s'effectue à la création ; la première entrée dans chaque phase déclenche la récupération normale (A-9).
+5. La visibilité perceptive complète ne peut pas être certifiée sans algorithme validé. Les scénarios de test peuvent fournir des connaissances initiales autorisées explicites, sans simuler une omniscience (A-10.4).
+
+#### 3. Boucle de phases et ressources
+
+Pour **chaque entrée en phase** (y compris la première) :
+
+1. Le camp devient actif.
+2. Récupérer **une fois** les TU et l'énergie des unités de ce camp **conscientes aptes ou conscientes inaptes**, selon les plafonds/formules MEC-0004 et leurs paramètres propres. Inconscientes et mortes : aucune récupération (QO-04/10, A-10.1/10.2).
+3. Évaluer l'aptitude tactique selon A-2. La récupération seule ne change jamais l'état tactique.
+4. Si aucune unité apte : passage automatique de la phase, comptée (QO-09). Sinon, contrôleur du camp ; pour le Joueur, fin explicitement demandée même à 0 TU/énergie ; pour Hostile/Neutre, contrôleurs provisoires sans ordre actif (QO-06/12).
+
+Après Neutre, si la bataille continue effectivement par une **nouvelle phase Joueur**, incrémenter le compteur de tour (QO-02). Sinon, si une suspension intervient en clôture du cycle, **conserver le numéro du cycle achevé**, sans nouvelle entrée en phase ni récupération Joueur (B-6).
+
+Deux cas distincts sont reconnus : **(i)** si les trois camps n'ont aucune unité apte, traiter les phases restantes, puis suspendre avec le motif `aucun camp apte` (A-10.3) ; **(ii)** si le Joueur n'a aucune unité apte mais au moins un autre camp en possède et que les contrôleurs Hostile/Neutre restent provisoirement sans action, traiter les phases restantes, puis suspendre avec un **motif distinct du motif A-10.3** (libellé technique à fixer ; désignation descriptive : « joueur sans unité apte / contrôleurs inactifs ») (B-3). Pas d'issue de mission automatique ; modalités de reprise ouvertes. Une unité du Joueur encore **apte** à 0 TU/énergie n'entre pas dans ces conditions de suspension : sa phase attend sa commande de fin (A-2, QO-06).
+
+Pendant sa phase, le Joueur peut sélectionner et resélectionner librement ses unités aptes, sans coût et sans restauration des ressources ; aucune commande d'activation indépendante n'existe (QO-03/05). Une unité inapte, inconsciente, morte ou adverse ne reçoit aucun ordre actif du Joueur.
+
+#### 4. Marche multi-unités — premier incrément
+
+**Environnement autorisé en conception** (A-4) : une seule carte de terrain plat et stable, un seul niveau, terrains normal/difficile/très difficile, **terrain, murs et obstacles fixes entièrement connus** (B-7), murs fixes pleins, cases infranchissables et limites de carte. Marcher activement uniquement debout. Les autres postures peuvent exister initialement avec volumes conformes ; une unité **apte mais non debout** conserve son aptitude mais tout ordre de marche active lui est refusé **sans débit ni modification de l’état**, conformément à B-8. Aucun changement de posture ou réveil dans cet incrément (A-7).
+
+- Appliquer les règles **MEC-0003 A1–A3 et A5–A9** pertinentes, sans transposer en bloc la restriction de périmètre de **A4** ; marche mono-unité dans conditions comparables : résultats et coûts identiques (A-3). **B-4 reprend expressément A4(d), A4(e), A4(g)** : configurations où un pas pourrait coûter 0 TU refusées ; exécution atomique des pas seulement en l’absence d’événement physique pendant leur engagement ; modifications de carte entre calcul et exécution uniquement dans les tests. Les autres exclusions A4 ne sont pas transférées. Un changement d’occupation d’unité ou la découverte d’un occupant caché ne constitue pas une mutation des obstacles fixes de la carte.
+- Pas orthogonal : centre à centre ; diagonal : trajet **en L** via l'une des deux cases orthogonales intermédiaires, un seul pas/un seul débit. Passage sélectionné par la priorité **N → E → S → W** lorsque les deux sont praticables selon la connaissance autorisée ; passage unique connu praticable retenu (MEC-0003 A2/A3, A-6).
+- Rotations préparatoires : vérifier le **volume rectangulaire orienté réellement balayé**, avec règle de demi-tour MEC-0003 A7 ; translations et positions stables : volumes réels également. Contact admissible ; chevauchement intérieur des conscients interdit. Les conscients inaptes restent bloquants ; morts/inconscients sont traversables pendant la marche ordinaire et ses rotations préparatoires (A-5/A-10.5, ARB-B).
+- Planification et zone : **observations et partages autorisés**, pas de vérité cachée. Vérification physique réelle à chaque pas. Une rencontre imprévue qui empêche un **pas non commencé** entraîne refus sans coût ni modification de l'état du pas, interruption et révélation selon S9/S11 pour le Joueur et selon les règles applicables pour les autres camps ; pas antérieurs conservés, **aucun repli automatique sur l'autre passage diagonal et aucun recalcul** (QO-16, A-6, MEC-0003 A9, Q4.21).
+- Une révélation qui ne bloque rien n'interrompt pas à elle seule le déplacement (Q4.20). Les événements physiques **après engagement du pas** restent hors arbitrage A-6 : ne pas leur attribuer automatiquement les coûts d'un pas non commencé.
+- Tolérance géométrique **exclusivement numérique** admise contre erreurs d'arrondi ; valeur, unité, algorithme et tests doivent être arrêtés avant implémentation. Aucune marge physique de gameplay (A-10.5, R-5).
+
+##### Règles applicables et réserves, par renvoi au registre (RV-04 / RK-10)
+
+La table ci-dessous **n'étend pas le premier incrément** aux sous-mécaniques encore exclues. Les décisions de MEC-0001 et MEC-0002 demeurent globalement reportées ; seules les règles pertinentes au périmètre restreint sont reprises par renvoi.
+
+| Référence du registre | Portée pertinente pour MEC-0005 | Réserve |
+|---|---|---|
+| S2, Q3.1/Q3.2/Q3.7–Q3.9/Q3.12/Q3.13 ; MEC-0003 A6 | Coûts TU et énergie par terrain et direction ; coût d’une diagonale, arrondis séparés et facteurs. Réemploi dans la marche MEC-0005 conformément à A-3. | Pas de modification des barèmes déjà validés ; valeurs de configuration propres aux cas de tests à préciser. |
+| Q4.2, Q4.16, Q4.17 | Contact sans chevauchement, choix du chemin à TU cumulées minimales, puis énergie cumulée minimale, puis départage lexicographique des suites de directions N, NE, E, SE, S, SW, W, NW (Q4.16 [CIT] ; ses dispositions relatives aux connexions spéciales restent applicables dans MEC-0001 mais ces connexions sont **hors premier incrément MEC-0005 par A-4**), orientation/rotation préparatoire. | Cas multi-unités étendus par A-5 et A-6 ; pas de dérogation aux règles mono-unité. |
+| ARB-D, Q3.6 ; MEC-0004 §3.1 et §3.2 | Récupération plafonnée et indépendante TU/énergie ; validation des maxima, récupérations et soldes. | MEC-0005 réutilise les formules/contraintes par unité ; **déclenchement au début de phase QO-04/A-9**, pas au `EndTurn` de MEC-0004. |
+| S1–S4, N1–N2, G1, ARB-A | Huit directions, admissibilité d’une diagonale et contrôle du passage physique réel entre unités conscientes ; QO-17, A-5/A-6. | A-5/A-6 ne modifient pas la fiche globale MEC-0001. |
+| S10, Q5.2, ARB-B, G2 | Occupation consciente, corps traversables lors de la marche ordinaire et exception transitoire de réveil ; QO-07/08/17, A-5/A-7. | Import initial de cohabitation consciente même issue de G2 refusé par B-5 ; réveil reporté. ARB-B inchangé. |
+| Z1, G3, G4, S6–S9 | Zone atteignable avec **TU et énergie**, choix des chemins sur connaissance autorisée, terrain visible/exploré dans la règle générale ; A-3/A-6/QO-16. | Vue du camp B-2 option C ; terrain et obstacles fixes connus selon B-7 ; aucune découverte de terrain fixe pendant le premier incrément ; partage/visibilité détaillés ouverts. |
+| S11, S12, Q4.20 | Révélation à la rencontre, retour au statut caché hors observation, révélation seule non interruptive ; QO-16/A-10.4. | Vue camp / mémoires d’unités distinguées par B-2 ; algorithme de visibilité et modalités de partage à spécifier, sans mémoire persistante inventée. |
+| Q3.4, M-05, Q4.21, MEC-0003 A9 | Contrôle du pas courant, refus avant engagement, interruption sans recalcul, coûts des pas achevés ; QO-16/A-6. | Événement physique après engagement non arbitré. |
+| MEC-0003 A1–A3, A5–A8 ; Q4.17 ; Q1.2 ; R-5 / R-8 / B3 | Emprise orientée et centrée, trajet en L, priorités A3, volumes balayés ; A-3/A-5/A-10.5. | A4(d/e/g) explicitement reprises par B-4 ; tolérance numérique à spécifier. |
+| Q4.14 | Interruption à l’incapacité, contrôle du support ; rappelle QO-08/A-2. | Transition d’incapacité et chute non implémentées au premier incrément. |
+| ARB-E | Un tir de réaction effectivement exécuté interrompt la marche, pas déjà effectué non remboursé. | Réactions / surveillance exclues du premier incrément. |
+| EN-10 (MEC-0002), QO-13 | Graine contrôlable et reproductibilité des traitements ; exigence de déterminisme. | Physique événementielle MEC-0002 exclue ; aucune différence de résultat imposée entre graines différentes. |
+| ES-09 (MEC-0002) | L’expression historique « tour adverse » se lit, pour l’architecture MEC-0005, comme les phases des autres camps au sein du **cycle Joueur → Hostile → Neutre** (QO-01/02). Les TU résiduelles d’une unité ne sont pas renouvelées par l’entrée dans une phase adverse : la récupération n’intervient qu’au début de la phase de **son propre camp** (QO-04, A-10.2). | L’esquive, sa possibilité pendant ces phases et ses coûts restent **hors premier incrément**. Ce renvoi ne décide aucun comportement de réaction et ne modifie pas ES-09. |
+
+#### 5. Connaissances et contrôleurs
+
+La décision A-10.4, **précisée par B-2 option C**, distingue les observations/mémoires des unités de la **vue du joueur/contrôleur**, qui ne rassemble que les informations légitimement connues de son camp. **S9 et S11 imposent sans condition supplémentaire que, pendant le déplacement d’une unité du Joueur, un obstacle inconnu rencontré devienne connu du joueur et qu’une unité cachée rencontrée lui soit révélée.** B-2 n’empêche pas cette mise à jour de la vue Joueur : il empêche d’en inférer une copie automatique dans la mémoire de chaque autre unité. Les chemins reposent sur la connaissance autorisée du camp ; le contrôleur n’accède pas à la vérité physique cachée réservée à l’exécution (QO-13/16). La transmission entre unités, les autres cas d’observation et leurs algorithmes restent à spécifier.
+
+Les contrôleurs Hostile/Neutre du premier incrément terminent simplement leur phase, sans action tactique ; ils ne constituent pas une IA définitive. Leur comportement doit rester reproductible à état, entrées et graine égaux (QO-12/13).
+
+#### 6. Exclusions et réserves
+
+- **Reportés du premier incrément :** sauts, chutes, esquives, repoussements et collisions d’impact de MEC-0002 ; réveils et repositionnements G2/Q4.19 (règles conservées), autres transitions d'état, changement de posture, portes, niveaux/altitude/ressauts, connexions verticales, surcharge/encombrement, combats/tirs/réactions/dégâts/blessures, IA active, diplomatie dynamique, conditions d'issue de bataille.
+- **À spécifier avant tout mandat d’implémentation :** précision et tolérance numériques ; détails d'API et de validation, connaissances initiales et mise à jour par observations/partages autorisés ; événement en cours de pas ; choix de valeurs initiales par défaut si nécessaire ; déterminisme technique ; gestion future de la suspension.
+- MEC-0001 et MEC-0002 demeurent reportées ; leur corpus de principes est employé par renvoi **seulement lorsque pertinent**, sans prétendre que l'ensemble des mécaniques ou les cas non arbitrés sont acceptés.
+
+#### 7. Gouvernance
+
+Toutes les règles ci-dessus sont **sous-décisions de conception**. La décision **globale** de MEC-0005 reste `reportée` (A-8). L’inscription documentaire sur une branche dédiée et une PR brouillon a été **autorisée distinctement le 29 novembre 2026** par le propriétaire (mandat LOT-1K v1.0). Cette autorisation n’accepte ni la mécanique globale ni une implémentation, et n’autorise aucune fusion dans `main`. Aucun test de code n’a été exécuté au titre de cette inscription.
+
+##### Précisions de provenance et de portée (relecture v0.5)
+
+- La transcription B-1..B-8 est **attribuée au propriétaire à partir de la conversation de l’orchestrateur**. La relecture v0.6 signale une **confirmation directe dans la session Claude Code à 11:23:38 UTC**, qui établit l’acceptation des huit arbitrages pour cette session, sans certifier l’identité du texte ratifié avec un fichier de l’archive. Ne pas la présenter comme une preuve rétroactive des décisions QO/A ni comme une attestation D-1 de l’archive. La formulation ratifiée est celle du **dossier v0.4 entier** ; `01-` et `06-` en sont des repères rédactionnels, pas une limite imposée par B-1.
+- A-10.4 **précisée par B-2** ne rend pas S9/S11 conditionnels pour le Joueur.
+- Les deux causes de suspension sont établies, mais le **nom technique** du motif B-3 demeure à définir. Lorsque tous les camps sont sans unité apte, A-10.3 a priorité par construction logique.
+
+##### Références documentaires (RY-02 / RK-11)
+
+- La fiche constitue une **entrée documentaire de proposition**, inscrite au registre sur une branche dédiée et non fusionnée dans `main`.
+- Sont archivés sous `docs/reviews/LOT-1K/` : `00-`, `01-`, `02-`, `04-`, `05-`, `06-`, `11-`, `17-`, `18-` et le manifeste SHA-256. La préparation `03-` est reprise sous la présente fiche ; les fichiers `07-` à `16-` non listés, les répertoires `sources/`, `historique-*` et les ZIP restent **hors dépôt, non publiés**.
+- La confirmation B du **29 novembre 2026 à 11:23:38 UTC** est rapportée comme reçue dans la session du relecteur ; le lien exact entre son message et les octets de l'archive v0.6 n'est **pas** attesté cryptographiquement. Aucune preuve rétroactive des anciens messages QO/A n'est revendiquée.
