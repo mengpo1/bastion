@@ -1,6 +1,6 @@
 # BASTION — LOT-1L — Publication documentaire de la validation fonctionnelle restreinte
 
-**Statut de publication :** pièces proposées dans une PR GitHub **brouillon**, destinées au dossier `docs/reviews/LOT-1L/` ; **non fusionnées au moment de la rédaction de ce README**.
+**Historique de publication :** pièces proposées initialement dans la PR GitHub **brouillon** #31, sous `docs/reviews/LOT-1L/`. La fusion éventuelle nécessite une décision **distincte** du propriétaire ; ce README ne préjuge pas de son état ultérieur.
 
 **Décision du propriétaire — 29 novembre 2026 :** validation **fonctionnelle du seul premier incrément de MEC-0005**, dans le périmètre du cadrage LOT-1L. Publication documentaire séparément autorisée dans une branche dédiée ; **aucune fusion ni implémentation autorisée** par le mandat de publication.
 
@@ -12,7 +12,7 @@
 - [`02-CONTRATS-TECHNIQUES-A-VERIFIER.md`](02-CONTRATS-TECHNIQUES-A-VERIFIER.md) : **13 contrats candidats**, non acceptés.
 - [`03-TRACABILITE-100-CRITERES.md`](03-TRACABILITE-100-CRITERES.md) : **100 critères documentaires** (69 V / 21 C / 2 O / 7 X / 1 P), **aucun test exécuté**.
 - [`04-RISQUES-ET-POINTS-OUVERTS.md`](04-RISQUES-ET-POINTS-OUVERTS.md) : points à démontrer et sujets exclus.
-- [`05-MANDAT-REVUE-INDEPENDANTE-PROPOSE.md`](05-MANDAT-REVUE-INDEPENDANTE-PROPOSE.md) : mandat de relecture **proposé, non exécuté**.
+- [`05-MANDAT-REVUE-INDEPENDANTE-PROPOSE.md`](05-MANDAT-REVUE-INDEPENDANTE-PROPOSE.md) : texte du **mandat initialement proposé** ; une relecture distincte de la PR #31 a ensuite été réalisée le 29 novembre 2026 (rapport indépendant hors dépôt, SHA-256 `ee22b6eea9d973bf92f11d74823b60e6b7a95a4daf96207633cf370d67ca6e42`).
 - [`06-AUTOCONTROLE-ET-PROVENANCE.md`](06-AUTOCONTROLE-ET-PROVENANCE.md) : autocontrôles **historiques du dossier source**, non tests du moteur.
 - [`SHA256SUMS-LOT-1L.txt`](SHA256SUMS-LOT-1L.txt) : empreintes des copies documentaires proposées pour publication.
 
@@ -24,4 +24,4 @@ Le dossier initial `BASTION-LOT-1L-ACCEPTATION-RESTREINTE-HORS-DEPOT.zip` (SHA-2
 
 Les références vers des sources privées ou historiques dans ces documents sont des indications de provenance, pas des liens publics ni des preuves primaires reconstituées. `docs/reviews/LOT-1K/` documente les arbitrages précédents ; son historique reste inchangé.
 
-**Aucune modification de code, de tests exécutables, de MEC-0003/MEC-0004 ou du harnais ; aucune fusion ni autorisation d'implémentation.**
+**Ce dossier ne contient aucune modification de code, de tests exécutables, de MEC-0003/MEC-0004 ou du harnais. L’autorisation de publication documentaire **n’autorise pas la fusion ni l’implémentation** ; toute fusion est une décision séparée.**

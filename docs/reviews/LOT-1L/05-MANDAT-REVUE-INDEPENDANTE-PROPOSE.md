@@ -1,4 +1,6 @@
-# BASTION — LOT-1L — Mandat de relecture indépendante **PROPOSÉ**, non autorisé et non exécuté
+# BASTION — LOT-1L — Mandat initial de relecture indépendante (archive historique)
+
+> **Historique actualisé :** ce document avait initialement été rédigé comme **projet non autorisé et non exécuté**. Une relecture indépendante distinctement mandatée a ensuite été **réalisée en lecture seule le 29 novembre 2026** sur la PR #31, commit `7bd7faae08173fd5be3b0eec70d56ec59e3e99c4`. Rapport original de 705 lignes, SHA-256 `ee22b6eea9d973bf92f11d74823b60e6b7a95a4daf96207633cf370d67ca6e42`, conservé hors dépôt et non publié. Les instructions ci-dessous conservent leur rôle de **mandat proposé à la date initiale**, pas un nouveau mandat à exécuter.
 
 > **Note de publication LOT-1L (29 novembre 2026) :** copie du dossier préparatoire, proposée dans une **PR documentaire brouillon** par autorisation distincte du propriétaire. Les mentions « hors dépôt » et « publication non autorisée » décrivent l’état **au moment de la rédaction source**, non l’autorisation documentaire ultérieure. Les contrats, interfaces et modèles techniques ci-dessous **restent des propositions à vérifier**, non des décisions d’architecture ni un mandat d’implémentation. MEC-0005 demeure globalement `MODIFICATION-PROPOSEE`, décision `reportée`, état `non commencé`.
 
@@ -25,4 +27,4 @@ Rapport indépendant avec identifiant par anomalie, gravité, référence exacte
 
 **Lecture seule**, aucun changement dans `mengpo1/bastion`, `CLAUDE.md`, `docs/gameplay/`, code, tests, branches, commits ou PR. Aucune approbation globale de MEC-0005 ni mandat d'implémentation n'est implicite. La revue ne peut pas s'auto-déclarer acceptation du propriétaire. Ne pas publier les archives historiques de travail ou les transcriptions privées.
 
-**Ce texte est un projet de mandat de revue.** Sa présence dans le dossier ne signifie ni que l'agent a été lancé ni que sa conclusion est positive.
+**Ce texte était un projet de mandat de revue à la date de sa rédaction.** La revue du 29 novembre 2026 a ensuite été réalisée sous une autorisation distincte. Sa conclusion ne constitue pas une acceptation du propriétaire ni un mandat d’implémentation.

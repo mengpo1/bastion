@@ -7,13 +7,15 @@
 
 | Statut | Nombre | Sens |
 |---|---:|---|
-| `V` | 69 | Principe fonctionnel décidé, **pas** test réussi ni assertion technique entièrement instanciée |
+| `V` | 69 | Décision **déclarée ou inscrite**, notamment via la base documentaire B-1, **sans preuve primaire rétroactive**, sans test réussi ni assertion technique entièrement instanciée |
 | `C` | 21 | Comportement de principe acquis, contrat de données/API/calcul ou condition de test à compléter |
 | `O` | 2 | Comportement non décidé : ne pas l’imposer au premier incrément |
 | `X` | 7 | Cas exclu du premier incrément : pas de test exécutable de cette fonctionnalité |
 | `P` | 1 | Option d’architecture technique, non validée comme mécanique |
 
 ## Les 21 critères C : contrat et preuve encore attendus
+
+**Limite RI-14 (PA-1) :** `T1K-40`, `T1K-41`, `T1K-79` et `T1K-90` ne constituent pas, dans ce dossier, une spécification de perception exécutable. La réception d’une révélation par le Joueur reste soumise à S9/S11 sans condition additionnelle dans le cas des rencontres ; l’événement déclenchant une rencontre **non bloquante** et la durée de connaissance S12 demeurent à arbitrer.
 
 | ID | Situation source | Contrat(s) à examiner | Reste à rendre vérifiable |
 |---|---|---|---|
@@ -22,9 +24,9 @@
 | `TJ-20` | Régression existant .NET/Godot/harnais | CT-12 | Préciser jeux de non-régression .NET/Godot/harnais et preuve réellement exécutée plus tard. |
 | `TJ-23` | Ordre de déplacement hors camp actif | CT-04 | Contrat de refus pour ordre adressé hors phase active. |
 | `TJ-24` | Commande humaine de fin sur phase automatique | CT-04 | Contrat d’erreur de commande humaine envoyée à une phase automatique. |
-| `TJ-26` | Diagonale proche d'un conscient | CT-08, CT-09 | Préciser deux passages du L, visibilité de l’occupant, sélection A3 et refus physique sans repli. |
+| `TJ-26` | Diagonale proche d'un conscient | CT-08, CT-09, CT-10 | Préciser deux passages du L, visibilité de l’occupant, sélection A3 et refus physique sans repli. |
 | `T1K-32` | Profil de type initial puis paramètres individuels d’une unité | CT-05 | Régler techniquement les paramètres effectifs et conflits profil/unité sans priorité inventée. |
-| `T1K-40` | Unité cachée rencontrée pendant la marche du Joueur, révélée mais non bloquante | CT-07, CT-10 | Préciser la fixture « révélation non bloquante » en excluant les réactions. |
+| `T1K-40` | Unité cachée rencontrée pendant la marche du Joueur, révélée mais non bloquante | CT-07, CT-10 | **PA-1 en attente :** déclencheur physique d’une rencontre non bloquante et durée S12 non décidés ; aucun test positif avant arbitrage ou injection d’événement **autorisée expressément**. Exclure les réactions. |
 | `T1K-41` | Unité Joueur rencontre un occupant caché pendant sa marche | CT-07 | Preuve de S11 sans partage additionnel ; mémoire des autres unités inchangée. |
 | `T1K-47` | Tentative de changement des relations en cours de bataille | CT-01 | Contrat d’immutabilité/refus de la modification des relations pendant bataille. |
 | `T1K-49` | Unité large et unité étroite, même grille | CT-08 | Couverture de deux types d’emprises et géométrie orientée sans approximation. |
@@ -67,6 +69,6 @@
 `T1K-72`, `T1K-73`, `T1K-75`, `T1K-76`, `T1K-78`, `T1K-80`, `T1K-82`, `T1K-83`, `T1K-84`, `T1K-85`, `T1K-87`, `T1K-88`  
 `T1K-91`, `T1K-92`, `T1K-93`, `T1K-94`, `T1K-95`, `T1K-96`, `T1K-97`, `T1K-98`, `T1K-99`  
 
-**Règle de lecture :** ne pas transformer les 69 `V` en « 69 tests passés ». Chaque test futur exige une configuration, des assertions et une exécution observée. Les recouvrements entre IDs (RK-19) peuvent être réunis dans des tests exécutables partagés, en conservant la traçabilité des identifiants et sans supprimer la règle visée.
+**Règle de lecture :** ne pas transformer les 69 `V` — décisions déclarées ou inscrites, selon leur provenance — en « 69 tests passés ». Chaque test futur exige une configuration, des assertions et une exécution observée. Les recouvrements entre IDs (RK-19) peuvent être réunis dans des tests exécutables partagés, en conservant la traçabilité des identifiants et sans supprimer la règle visée.
 
 **Révision des statuts :** le présent document **ne modifie aucun** statut historique `V/C/O/P/X`. Le choix fonctionnel restreint du 29 novembre confirme le périmètre, mais ne résout pas automatiquement les contrats de tests `C` ni les questions `O`.
