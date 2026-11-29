@@ -953,3 +953,18 @@ Toutes les règles ci-dessus sont **sous-décisions de conception**. La décisio
 - La fiche constitue une **entrée documentaire de proposition**, inscrite au registre sur une branche dédiée et non fusionnée dans `main`.
 - Sont archivés sous `docs/reviews/LOT-1K/` : `00-`, `01-`, `02-`, `04-`, `05-`, `06-`, `11-`, `17-`, `18-` et le manifeste SHA-256. La préparation `03-` est reprise sous la présente fiche ; les fichiers `07-` à `16-` non listés, les répertoires `sources/`, `historique-*` et les ZIP restent **hors dépôt, non publiés**.
 - La confirmation B du **29 novembre 2026 à 11:23:38 UTC** est rapportée comme reçue dans la session du relecteur ; le lien exact entre son message et les octets de l'archive v0.6 n'est **pas** attesté cryptographiquement. Aucune preuve rétroactive des anciens messages QO/A n'est revendiquée.
+
+
+#### 8. LOT-1L — Sous-décision d’acceptation **fonctionnelle du premier incrément seulement** (29 novembre 2026)
+
+Le propriétaire a **validé fonctionnellement le seul périmètre restreint du premier incrément MEC-0005** décrit dans le cadrage LOT-1L, conformément aux arbitrages QO/A/B publiés au LOT-1K. Cette sous-décision **n'accepte pas** les fonctionnalités exclues et **ne vaut ni validation des contrats techniques, ni mandat de développement**.
+
+**Périmètre de cette validation partielle :** bataille avec les trois camps et phases `Joueur → Hostile → Neutre`, unités et ressources individuelles, initialisation atomique, sélection libre des unités aptes du Joueur, récupération et passages de phase, suspensions A-10.3/B-3/B-6 sans résultat de mission, marche debout sur terrain plat statique connu, collisions de volumes réels entre conscients, corps inertes traversables, planification selon la connaissance autorisée du camp et vérification physique réelle avec les règles de refus et révélation déjà arbitrées. Voir [fiche de portée du LOT-1L](../reviews/LOT-1L/01-FICHE-ACCEPTATION-RESTREINTE-PROPOSEE.md).
+
+**Exclusions maintenues pour ce premier incrément :** combats et ciblage, IA active, tirs et réactions, blessures et dégâts, esquives, sauts/chutes/repoussements, réveils et transitions d'état ou de posture, marche non debout, verticalité, portes et connexions, surcharge, perception/radio/mémoire complète, issue de mission et reprise d'une suspension. Les règles générales existantes ne sont pas abrogées.
+
+**Contrats non encore acceptés :** les [CT-01 à CT-13](../reviews/LOT-1L/02-CONTRATS-TECHNIQUES-A-VERIFIER.md) sont des hypothèses et vérifications techniques à instruire ; la [traçabilité des 100 critères](../reviews/LOT-1L/03-TRACABILITE-100-CRITERES.md) reste documentaire (`69 V`, `21 C`, `2 O`, `7 X`, `1 P`). Aucun résultat de test MEC-0005 n'est revendiqué. Une [relecture indépendante est proposée](../reviews/LOT-1L/05-MANDAT-REVUE-INDEPENDANTE-PROPOSE.md), non exécutée ni autorisée par cet addendum.
+
+**Statut global inchangé :** MEC-0005 demeure **`MODIFICATION-PROPOSEE`**, décision du propriétaire **`reportée`**, état d'implémentation **`non commencé`**, périmètre autorisé **aucun changement de gameplay**. MEC-0003, MEC-0004, scénario 4, code et tests exécutables restent inchangés.
+
+**Provenance des autorisations :** (1) validation **fonctionnelle restreinte** du propriétaire le 29 novembre 2026 dans la conversation ; (2) autorisation distincte, ultérieure, de **publication documentaire seulement** par branche dédiée et PR brouillon, **sans fusion**. Aucune de ces décisions ne constitue une permission d'implémentation ni une acceptation globale de la mécanique.
