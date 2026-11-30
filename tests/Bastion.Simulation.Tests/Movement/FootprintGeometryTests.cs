@@ -170,26 +170,26 @@ public class FootprintGeometryTests
     {
         int count = 0;
         foreach ((int widthA, int depthA) in Sizes)
-        foreach ((int widthB, int depthB) in Sizes)
-        foreach (Direction headingA in Enum.GetValues<Direction>())
-        foreach (Direction headingB in Enum.GetValues<Direction>())
-        {
-            if (!headingA.IsDiagonal() && !headingB.IsDiagonal())
-            {
-                continue;
-            }
+            foreach ((int widthB, int depthB) in Sizes)
+                foreach (Direction headingA in Enum.GetValues<Direction>())
+                    foreach (Direction headingB in Enum.GetValues<Direction>())
+                    {
+                        if (!headingA.IsDiagonal() && !headingB.IsDiagonal())
+                        {
+                            continue;
+                        }
 
-            Footprint first = K(0, 0, widthA, depthA, headingA);
-            for (int dx = -2; dx <= 2; dx++)
-            for (int dy = -2; dy <= 2; dy++)
-            {
-                Footprint second = K(dx, dy, widthB, depthB, headingB);
-                FootprintRelation relation = FootprintContact.AtRest(first, second);
-                Assert.True(relation != FootprintRelation.ContactOnly,
-                    $"Contre-exemple D-7 : {widthA}x{depthA}/{headingA} et {widthB}x{depthB}/{headingB}, d=({dx},{dy})");
-                count++;
-            }
-        }
+                        Footprint first = K(0, 0, widthA, depthA, headingA);
+                        for (int dx = -2; dx <= 2; dx++)
+                            for (int dy = -2; dy <= 2; dy++)
+                            {
+                                Footprint second = K(dx, dy, widthB, depthB, headingB);
+                                FootprintRelation relation = FootprintContact.AtRest(first, second);
+                                Assert.True(relation != FootprintRelation.ContactOnly,
+                                    $"Contre-exemple D-7 : {widthA}x{depthA}/{headingA} et {widthB}x{depthB}/{headingB}, d=({dx},{dy})");
+                                count++;
+                            }
+                    }
 
         Assert.Equal(43200, count);
     }
@@ -199,23 +199,23 @@ public class FootprintGeometryTests
     {
         int count = 0;
         foreach ((int wA, int dA) in Sizes)
-        foreach ((int wB, int dB) in Sizes)
-        foreach (Direction headingA in Enum.GetValues<Direction>())
-        foreach (Direction headingB in new[] { Direction.N, Direction.E, Direction.S, Direction.W })
-        {
-            Footprint a = K(0, 0, wA, dA, headingA);
-            for (int dx = -2; dx <= 2; dx++)
-            for (int dy = -2; dy <= 2; dy++)
-            {
-                Footprint b = K(dx, dy, wB, dB, headingB);
-                FootprintRelation relation = FootprintContact.AtRest(a, b);
-                Assert.Equal(relation, FootprintContact.AtRest(b, a));
-                Box box = AxisAlignedBox(dx, dy, wB, dB, headingB);
-                bool oldOverlap = Collision.ConvexOverlapsBox(a.Corners(), Axes, box);
-                Assert.Equal(oldOverlap, relation == FootprintRelation.InteriorOverlap);
-                count++;
-            }
-        }
+            foreach ((int wB, int dB) in Sizes)
+                foreach (Direction headingA in Enum.GetValues<Direction>())
+                    foreach (Direction headingB in new[] { Direction.N, Direction.E, Direction.S, Direction.W })
+                    {
+                        Footprint a = K(0, 0, wA, dA, headingA);
+                        for (int dx = -2; dx <= 2; dx++)
+                            for (int dy = -2; dy <= 2; dy++)
+                            {
+                                Footprint b = K(dx, dy, wB, dB, headingB);
+                                FootprintRelation relation = FootprintContact.AtRest(a, b);
+                                Assert.Equal(relation, FootprintContact.AtRest(b, a));
+                                Box box = AxisAlignedBox(dx, dy, wB, dB, headingB);
+                                bool oldOverlap = Collision.ConvexOverlapsBox(a.Corners(), Axes, box);
+                                Assert.Equal(oldOverlap, relation == FootprintRelation.InteriorOverlap);
+                                count++;
+                            }
+                    }
 
         Assert.Equal(28800, count);
     }
@@ -224,54 +224,54 @@ public class FootprintGeometryTests
     public void PariteDuBalayageDeTranslationSurObstaclesAlignes()
     {
         foreach ((int width, int depth) in Sizes)
-        foreach (Direction heading in Enum.GetValues<Direction>())
-        foreach (int dx in new[] { -2, -1, 0, 1, 2 })
-        foreach (int dy in new[] { -2, -1, 0, 1, 2 })
-        {
-            Footprint mobile = K(0, 0, width, depth, heading);
-            Footprint other = K(dx, dy, 600, 800, Direction.N);
-            Vec vector = new(0, -Cell);
-            bool oldOverlap = Collision.ConvexOverlapsBox(
-                [.. mobile.Corners(), .. mobile.MovedBy(vector).Corners()],
-                Axes, AxisAlignedBox(dx, dy, 600, 800, Direction.N));
-            bool newOverlap = !FootprintContact.Translate(mobile, other, vector).InteriorOverlap.IsEmpty;
-            Assert.Equal(oldOverlap, newOverlap);
-        }
+            foreach (Direction heading in Enum.GetValues<Direction>())
+                foreach (int dx in new[] { -2, -1, 0, 1, 2 })
+                    foreach (int dy in new[] { -2, -1, 0, 1, 2 })
+                    {
+                        Footprint mobile = K(0, 0, width, depth, heading);
+                        Footprint other = K(dx, dy, 600, 800, Direction.N);
+                        Vec vector = new(0, -Cell);
+                        bool oldOverlap = Collision.ConvexOverlapsBox(
+                            [.. mobile.Corners(), .. mobile.MovedBy(vector).Corners()],
+                            Axes, AxisAlignedBox(dx, dy, 600, 800, Direction.N));
+                        bool newOverlap = !FootprintContact.Translate(mobile, other, vector).InteriorOverlap.IsEmpty;
+                        Assert.Equal(oldOverlap, newOverlap);
+                    }
     }
 
     [Fact]
     public void PariteDesBalayagesAngulairesSurObstaclesAlignes()
     {
         foreach ((int width, int depth) in Sizes)
-        foreach (Direction heading in Enum.GetValues<Direction>())
-        foreach (int dx in new[] { -2, -1, 0, 1, 2 })
-        foreach (int dy in new[] { -2, -1, 0, 1, 2 })
-        {
-            Footprint moving = K(0, 0, width, depth, heading);
-            Footprint obstacle = K(dx, dy, 600, 800, Direction.N);
-            Direction next = (Direction)(((int)heading + 1) % 8);
-            Box box = AxisAlignedBox(dx, dy, 600, 800, Direction.N);
-            bool previousOverlap = Collision.ConvexOverlapsBox(moving.Corners(), Axes, box);
-            bool finalOverlap = Collision.ConvexOverlapsBox(moving.WithHeading(next).Corners(), Axes, box);
-            bool sectorOverlap = false;
-            Vec[] start = moving.Corners();
-            Vec[] end = moving.WithHeading(next).Corners();
-            for (int i = 0; i < 4; i++)
-            {
-                sectorOverlap |= Collision.SectorOverlapsBox(moving.Center,
-                    start[i] - moving.Center, end[i] - moving.Center, moving.RadiusSquared, box);
-            }
+            foreach (Direction heading in Enum.GetValues<Direction>())
+                foreach (int dx in new[] { -2, -1, 0, 1, 2 })
+                    foreach (int dy in new[] { -2, -1, 0, 1, 2 })
+                    {
+                        Footprint moving = K(0, 0, width, depth, heading);
+                        Footprint obstacle = K(dx, dy, 600, 800, Direction.N);
+                        Direction next = (Direction)(((int)heading + 1) % 8);
+                        Box box = AxisAlignedBox(dx, dy, 600, 800, Direction.N);
+                        bool previousOverlap = Collision.ConvexOverlapsBox(moving.Corners(), Axes, box);
+                        bool finalOverlap = Collision.ConvexOverlapsBox(moving.WithHeading(next).Corners(), Axes, box);
+                        bool sectorOverlap = false;
+                        Vec[] start = moving.Corners();
+                        Vec[] end = moving.WithHeading(next).Corners();
+                        for (int i = 0; i < 4; i++)
+                        {
+                            sectorOverlap |= Collision.SectorOverlapsBox(moving.Center,
+                                start[i] - moving.Center, end[i] - moving.Center, moving.RadiusSquared, box);
+                        }
 
-            RotationContactResult actual = FootprintContact.Rotate(moving, obstacle, next, RotationSense.Clockwise);
-            if (FootprintContact.AtRest(moving, obstacle) == FootprintRelation.ContactOnly)
-            {
-                Assert.Equal(RotationContactResult.IndeterminateInitialContact, actual);
-                continue;
-            }
+                        RotationContactResult actual = FootprintContact.Rotate(moving, obstacle, next, RotationSense.Clockwise);
+                        if (FootprintContact.AtRest(moving, obstacle) == FootprintRelation.ContactOnly)
+                        {
+                            Assert.Equal(RotationContactResult.IndeterminateInitialContact, actual);
+                            continue;
+                        }
 
-            Assert.Equal(previousOverlap || finalOverlap || sectorOverlap,
-                actual == RotationContactResult.InteriorOverlap);
-        }
+                        Assert.Equal(previousOverlap || finalOverlap || sectorOverlap,
+                            actual == RotationContactResult.InteriorOverlap);
+                    }
     }
 
     private static Box AxisAlignedBox(int column, int row, int width, int depth, Direction heading)
