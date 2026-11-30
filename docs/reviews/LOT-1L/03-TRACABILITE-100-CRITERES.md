@@ -15,7 +15,9 @@
 
 ## Les 21 critères C : contrat et preuve encore attendus
 
-**Limite RI-14 (PA-1) :** `T1K-40`, `T1K-41`, `T1K-79` et `T1K-90` ne constituent pas, dans ce dossier, une spécification de perception exécutable. La réception d’une révélation par le Joueur reste soumise à S9/S11 sans condition additionnelle dans le cas des rencontres ; l’événement déclenchant une rencontre **non bloquante** et la durée de connaissance S12 demeurent à arbitrer.
+**Limite RI-14 (état historique du LOT-1L au 29 novembre 2026) :** `T1K-40`, `T1K-41`, `T1K-79` et `T1K-90` ne constituent pas, dans ce dossier, une spécification de perception exécutable. La réception d’une révélation par le Joueur reste soumise à S9/S11 sans condition additionnelle dans le cas des rencontres ; l’événement déclenchant une rencontre **non bloquante** et la durée de connaissance S12 demeurent à arbitrer.
+
+**Addendum fonctionnel du 30 novembre 2026 :** la décision PA-1 n'est plus en attente au plan **fonctionnel** : huit arbitrages publiés sous [PA-1](../PA-1/00-README.md), avec les cas prévisionnels PA1-12..49 et les correspondances T1K-40/41/79/90. La définition des contrats techniques, la constructibilité des cas et leur exécutabilité demeurent **non validées** ; les statuts des 100 critères ne changent pas.
 
 | ID | Situation source | Contrat(s) à examiner | Reste à rendre vérifiable |
 |---|---|---|---|
@@ -26,7 +28,7 @@
 | `TJ-24` | Commande humaine de fin sur phase automatique | CT-04 | Contrat d’erreur de commande humaine envoyée à une phase automatique. |
 | `TJ-26` | Diagonale proche d'un conscient | CT-08, CT-09, CT-10 | Préciser deux passages du L, visibilité de l’occupant, sélection A3 et refus physique sans repli. |
 | `T1K-32` | Profil de type initial puis paramètres individuels d’une unité | CT-05 | Régler techniquement les paramètres effectifs et conflits profil/unité sans priorité inventée. |
-| `T1K-40` | Unité cachée rencontrée pendant la marche du Joueur, révélée mais non bloquante | CT-07, CT-10 | **PA-1 en attente :** déclencheur physique d’une rencontre non bloquante et durée S12 non décidés ; aucun test positif avant arbitrage ou injection d’événement **autorisée expressément**. Exclure les réactions. |
+| `T1K-40` | Unité cachée rencontrée pendant la marche du Joueur, révélée mais non bloquante | CT-07, CT-10 | **Situation historique du LOT-1L au 29 novembre 2026 — PA-1 en attente :** déclencheur physique d’une rencontre non bloquante et durée S12 non décidés ; aucun test positif avant arbitrage ou injection d’événement **autorisée expressément**. Exclure les réactions.  **Addendum du 30 novembre 2026 :** choix fonctionnels PA-1 tranchés ; cas PA1-12/13/20/23/24/32 à examiner, sans test exécutable ni résultat. |
 | `T1K-41` | Unité Joueur rencontre un occupant caché pendant sa marche | CT-07 | Preuve de S11 sans partage additionnel ; mémoire des autres unités inchangée. |
 | `T1K-47` | Tentative de changement des relations en cours de bataille | CT-01 | Contrat d’immutabilité/refus de la modification des relations pendant bataille. |
 | `T1K-49` | Unité large et unité étroite, même grille | CT-08 | Couverture de deux types d’emprises et géométrie orientée sans approximation. |
