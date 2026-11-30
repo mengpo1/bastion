@@ -25,3 +25,9 @@ Le dossier initial `BASTION-LOT-1L-ACCEPTATION-RESTREINTE-HORS-DEPOT.zip` (SHA-2
 Les références vers des sources privées ou historiques dans ces documents sont des indications de provenance, pas des liens publics ni des preuves primaires reconstituées. `docs/reviews/LOT-1K/` documente les arbitrages précédents ; son historique reste inchangé.
 
 **Ce dossier ne contient aucune modification de code, de tests exécutables, de MEC-0003/MEC-0004 ou du harnais. L’autorisation de publication documentaire **n’autorise pas la fusion ni l’implémentation** ; toute fusion est une décision séparée.**
+ 
+## Publication complémentaire du 30 novembre 2026 — PA-1
+
+Les huit arbitrages fonctionnels PA-1 ont été préparés dans un [dossier documentaire distinct](../PA-1/00-README.md), **postérieur à la livraison historique PR #31**. Ils ne modifient ni la portée fonctionnelle limitée de LOT-1L, ni les statuts globaux MEC-0005, ni les contrats CT-07/08/10 encore non démontrés.
+
+**Manifestes :** `SHA256SUMS-LOT-1L.txt` reste le témoin historique **des fichiers tels qu'ils étaient dans `main` au commit `f038c603a2280374e79795f9d2d81dab983146ef`**. Il n'est **pas** un manifeste valide des copies courantes de `00-`, `02-` et `03-` après cette PR. Pour le contenu documentaire courant, consulter [SHA256SUMS-CURRENT-PA1.txt](SHA256SUMS-CURRENT-PA1.txt) et effectuer son contrôle dans ce répertoire. Ne pas modifier le manifeste historique ni les fiches de provenance d'origine.
