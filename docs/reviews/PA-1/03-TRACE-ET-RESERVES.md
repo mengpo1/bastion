@@ -28,6 +28,6 @@
 
 ## Historique de relecture
 
-Relecture v1.5 : 15 observations RI-01..15, aucune bloquante. Relecture v1.7 : 6 mineures RJ-01..06 et 5 observations RJ-07..11, aucune bloquante/majeure. Relecture différentielle v1.8 : verdict « conforme sous réserves », une anomalie mineure RK-01 et quatre observations RK-02..05. La consolidation v1.8.1 apporte des retouches éditoriales contrôlées localement et **n'a pas fait l'objet d'une nouvelle relecture indépendante**.
+Relecture v1.5 : 15 constats RI-01..15 (2 majeurs, 9 mineurs, 4 observations), aucun bloquant. Relecture v1.7 : 6 mineures RJ-01..06 et 5 observations RJ-07..11, aucune bloquante/majeure. Relecture différentielle v1.8 : verdict « conforme sous réserves », une anomalie mineure RK-01 et quatre observations RK-02..05. La consolidation v1.8.1 apporte des retouches éditoriales contrôlées localement et **n'a pas fait l'objet d'une nouvelle relecture indépendante**.
 
 Aucun test exécutable MEC-0005 n'a été exécuté au titre de PA-1. L'inscription sur GitHub n'étend pas l'acceptation fonctionnelle restreinte de LOT-1L.
