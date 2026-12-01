@@ -1,3 +1,5 @@
+using Bastion.Simulation.Movement;
+
 namespace Bastion.Simulation.Battle;
 
 /// <summary>
@@ -55,6 +57,12 @@ public enum BattleSetupErrorCode
 
     /// <summary>Un libellé de relation est vide (QO-14).</summary>
     InvalidRelations,
+
+    /// <summary>
+    /// Garde d'incrément de la tranche I2 : le scénario fournit un barème de marche, mais une unité non-Joueur n'est
+    /// pas déclarée connue du Joueur ; « unités cachées prises en charge à la tranche I3 » (LOT-1P, livrable 4, §3).
+    /// </summary>
+    HiddenUnitsDeferredToI3,
 }
 
 /// <summary>Erreur de création : code, message en français et identifiants des unités en cause, dans l'ordre canonique.</summary>
@@ -91,6 +99,21 @@ public enum BattleCommandRefusal
 
     /// <summary>Unité du Joueur consciente inapte, inconsciente ou morte (A-2).</summary>
     UnitNotFit,
+
+    /// <summary>
+    /// Ordre de marche d'une unité apte agenouillée ou couchée : « posture non debout » (B-8). Aucun redressement
+    /// automatique (1Q-T1) ; aucun débit, aucune modification de l'état.
+    /// </summary>
+    NotStanding,
+
+    /// <summary>Destination hors de la zone atteignable : l'ordre est refusé sans aucun pas (Z1).</summary>
+    DestinationOutsideZone,
+
+    /// <summary>
+    /// Ordre de marche dans une bataille créée sans barème de marche (garde d'incrément de la tranche I2). Ce motif
+    /// technique ne dépend que de l'absence de barème : il est contrôlé avant tout autre.
+    /// </summary>
+    NoMovementRules,
 }
 
 /// <summary>Nature d'un événement de phase.</summary>
@@ -230,4 +253,100 @@ public sealed record SelectionResult(UnitId Unit, BattleCommandRefusal Refusal)
         : Refusal == BattleCommandRefusal.Suspended
             ? $"Sélection de {Unit} refusée. {BattleRules.SuspendedMessage}"
             : $"Sélection de {Unit} refusée : {BattleRules.RefusalReason(Refusal)}.";
+}
+
+/// <summary>
+/// Zone atteignable d'une unité du Joueur (M6-C09, Z1, G3, G4, Q4.16), calculée par
+/// <see cref="BattleRules.ComputeReachableZone"/> avec ses TU et son énergie, sur la vue du Joueur : les unités
+/// conscientes connues y bloquent selon leurs volumes réels, les corps y sont traversables (S10, ARB-B). La case de
+/// départ n'en fait pas partie. Le calcul ne modifie rien.
+/// </summary>
+public sealed class ReachableZone
+{
+    private readonly Reachability? _reachability;
+
+    internal ReachableZone(UnitId unit, BattleCommandRefusal refusal, Reachability? reachability)
+    {
+        Unit = unit;
+        Refusal = refusal;
+        _reachability = reachability;
+        Cells = new ValueList<GridPosition>(
+            (reachability?.Zone ?? []).OrderBy(cell => cell.Row).ThenBy(cell => cell.Column));
+    }
+
+    public UnitId Unit { get; }
+
+    public BattleCommandRefusal Refusal { get; }
+
+    public bool Accepted => Refusal == BattleCommandRefusal.None;
+
+    /// <summary>Cases de la zone, dans l'ordre canonique : par ligne, puis par colonne. Vide en cas de refus.</summary>
+    public IReadOnlyList<GridPosition> Cells { get; }
+
+    public bool Contains(GridPosition cell) => _reachability?.Contains(cell) ?? false;
+
+    /// <summary>
+    /// Chemin choisi vers une case de la zone (G4 puis Q4.16), avec son coût total calculé par le moteur, ou
+    /// <c>null</c> hors de la zone.
+    /// </summary>
+    public PlannedPath? PathTo(GridPosition cell) =>
+        _reachability is not null && _reachability.TryGetPath(cell, out PlannedPath? path) ? path : null;
+
+    /// <summary>Compte rendu, en français.</summary>
+    public string Message => Refusal switch
+    {
+        BattleCommandRefusal.None => $"Zone atteignable de {Unit} : {Cells.Count} {(Cells.Count > 1 ? "cases" : "case")}.",
+        BattleCommandRefusal.Suspended => $"Zone atteignable de {Unit} indisponible. {BattleRules.SuspendedMessage}",
+        _ => $"Zone atteignable de {Unit} indisponible : {BattleRules.RefusalReason(Refusal)}.",
+    };
+}
+
+/// <summary>
+/// Résultat d'un ordre de marche (<see cref="BattleRules.OrderWalk"/> ; M6-C09, M6-C10). Refusé, il ne porte aucun
+/// ordre exécuté et <see cref="State"/> est l'état d'entrée lui-même. Accepté, <see cref="Order"/> décrit, au sens de
+/// MEC-0003, le chemin planifié et ses pas exécutés sur l'état réel : un pas refusé arrête l'ordre sans rien modifier,
+/// et les pas précédents gardent leurs effets et leurs coûts (A9). Si aucun pas n'est exécuté, l'état est inchangé.
+/// </summary>
+public sealed class WalkResult
+{
+    internal WalkResult(BattleState state, UnitId unit, GridPosition destination, BattleCommandRefusal refusal, OrderOutcome? order)
+    {
+        State = state;
+        Unit = unit;
+        Destination = destination;
+        Refusal = refusal;
+        Order = order;
+    }
+
+    public BattleState State { get; }
+
+    public UnitId Unit { get; }
+
+    public GridPosition Destination { get; }
+
+    public BattleCommandRefusal Refusal { get; }
+
+    public bool Accepted => Refusal == BattleCommandRefusal.None;
+
+    /// <summary>Ordre exécuté, au sens de MEC-0003 (chemin planifié, pas exécutés, état final de l'unité), ou <c>null</c> si l'ordre est refusé.</summary>
+    public OrderOutcome? Order { get; }
+
+    /// <summary>Compte rendu, en français ; les coûts sont ceux que le moteur a débités.</summary>
+    public string Message
+    {
+        get
+        {
+            if (Order?.Execution is not PathOutcome execution)
+            {
+                return Refusal == BattleCommandRefusal.Suspended
+                    ? $"Ordre de marche de {Unit} refusé. {BattleRules.SuspendedMessage}"
+                    : $"Ordre de marche de {Unit} vers {Destination} refusé : {BattleRules.RefusalReason(Refusal)}.";
+            }
+
+            StepOutcome[] done = execution.Steps.Where(step => step.Accepted).ToArray();
+            int tu = done.Sum(step => step.Cost!.Value.Tu);
+            int energy = done.Sum(step => step.Cost!.Value.Energy);
+            return $"{Unit} : {Order.Message} Pas exécutés : {done.Length} ; coût : {tu} TU, {energy} d'énergie.";
+        }
+    }
 }

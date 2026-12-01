@@ -68,12 +68,14 @@ public sealed class BattleState
         SideRelations relations,
         IReadOnlyList<BattleUnit> units,
         IReadOnlyList<DeclaredKnowledge> declarations,
+        MovementRules? movementRules,
         int turn,
         Side activeSide,
         BattleStatus status,
         SuspensionReason? suspension)
     {
         Map = map;
+        MovementRules = movementRules;
         Relations = relations;
         Units = units;
         Declarations = declarations;
@@ -103,6 +105,12 @@ public sealed class BattleState
 
     /// <summary>Carte, entièrement connue de tous les camps (B-7).</summary>
     public TacticalMap Map { get; }
+
+    /// <summary>
+    /// Barème de la marche donné par le scénario, ou <c>null</c> : sans barème, tout ordre de marche est refusé (garde
+    /// d'incrément de la tranche I2).
+    /// </summary>
+    internal MovementRules? MovementRules { get; }
 
     /// <summary>Relations entre les camps, conservées telles que le scénario les donne (QO-14).</summary>
     public SideRelations Relations { get; }
@@ -144,7 +152,7 @@ public sealed class BattleState
 
     /// <summary>Copie de l'état avec de nouvelles unités et un nouveau déroulement ; le reste est conservé.</summary>
     internal BattleState With(IReadOnlyList<BattleUnit> units, int turn, Side activeSide, BattleStatus status, SuspensionReason? suspension) =>
-        new(Map, Relations, units, Declarations, turn, activeSide, status, suspension);
+        new(Map, Relations, units, Declarations, MovementRules, turn, activeSide, status, suspension);
 
     private static KnownUnit Describe(BattleUnit unit, UnitResources? resources, KnowledgeBasis basis) =>
         new(

@@ -10,14 +10,25 @@ namespace Bastion.Simulation.Movement;
 public sealed class MovementModel
 {
     private readonly StepGeometry _geometry;
+    private readonly IStepOccupants? _occupants;
     private readonly Dictionary<(GridPosition Cell, Direction Orientation, Direction Step), StepPlan> _plans = new();
 
     public MovementModel(TacticalMap map, MovementRules rules, UnitBody body)
+        : this(map, rules, body, null)
+    {
+    }
+
+    /// <summary>
+    /// Modèle dont les contrôles physiques d'un pas tiennent compte, en plus des obstacles fixes de la carte, des
+    /// volumes d'occupants donnés (MEC-0006, tranche I2). Sans occupant, il est identique au modèle public.
+    /// </summary>
+    internal MovementModel(TacticalMap map, MovementRules rules, UnitBody body, IStepOccupants? occupants)
     {
         Map = map ?? throw new ArgumentNullException(nameof(map));
         Rules = rules ?? throw new ArgumentNullException(nameof(rules));
         Body = body ?? throw new ArgumentNullException(nameof(body));
         _geometry = new StepGeometry(map, body);
+        _occupants = occupants;
     }
 
     public TacticalMap Map { get; }
@@ -62,10 +73,20 @@ public sealed class MovementModel
     /// coût réel et ressources) précèdent toute modification : si l'un échoue, l'état rendu est
     /// l'état initial, inchangé (A9).
     /// </summary>
-    public StepOutcome EvaluateStep(UnitState state, Direction direction)
+    public StepOutcome EvaluateStep(UnitState state, Direction direction) => EvaluateStep(state, direction, null);
+
+    /// <summary>
+    /// Évalue un pas comme <see cref="EvaluateStep(UnitState, Direction)"/>. Si <paramref name="requiredPassage"/> est
+    /// donné, le pas diagonal n'emprunte que ce passage, retenu par une planification antérieure, sans repli sur
+    /// l'autre (A-6 de MEC-0006) ; la rotation, puis ce passage, puis le coût et les ressources sont contrôlés dans
+    /// l'ordre habituel.
+    /// </summary>
+    internal StepOutcome EvaluateStep(UnitState state, Direction direction, Direction? requiredPassage)
     {
         ArgumentNullException.ThrowIfNull(state);
-        StepPlan plan = PlanStep(state.Position, state.Orientation, direction);
+        StepPlan plan = requiredPassage is null
+            ? PlanStep(state.Position, state.Orientation, direction)
+            : ComputeStepPlan(state.Position, state.Orientation, direction, requiredPassage);
         if (plan.Refusal != StepRefusal.None)
         {
             return new StepOutcome(direction, plan.Refusal, plan.Cost, RotationSense.None, null, state);
@@ -104,15 +125,27 @@ public sealed class MovementModel
     /// chemin (Q3.4, Q4.21) ; les pas déjà exécutés gardent leurs effets et leurs coûts (A9).
     /// Le coût de chaque pas est son coût réel sur cette carte (M-05).
     /// </summary>
-    public PathOutcome ExecutePath(UnitState state, IReadOnlyList<Direction> path)
+    public PathOutcome ExecutePath(UnitState state, IReadOnlyList<Direction> path) => ExecutePath(state, path, null);
+
+    /// <summary>
+    /// Exécute un chemin comme <see cref="ExecutePath(UnitState, IReadOnlyList{Direction})"/>. Si
+    /// <paramref name="passages"/> est donné, il porte, pour chaque pas, le passage diagonal retenu par la
+    /// planification, ou <c>null</c> pour un pas orthogonal ; chaque pas diagonal n'emprunte que ce passage.
+    /// </summary>
+    internal PathOutcome ExecutePath(UnitState state, IReadOnlyList<Direction> path, IReadOnlyList<Direction?>? passages)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(path);
+        if (passages is not null && passages.Count != path.Count)
+        {
+            throw new ArgumentException("Un passage, ou null, est attendu pour chaque pas du chemin.", nameof(passages));
+        }
+
         var outcomes = new List<StepOutcome>();
         UnitState current = state;
-        foreach (Direction direction in path)
+        for (int index = 0; index < path.Count; index++)
         {
-            StepOutcome outcome = EvaluateStep(current, direction);
+            StepOutcome outcome = EvaluateStep(current, path[index], passages?[index]);
             outcomes.Add(outcome);
             if (!outcome.Accepted)
             {
@@ -154,8 +187,19 @@ public sealed class MovementModel
         return plan;
     }
 
-    private StepPlan ComputeStepPlan(GridPosition from, Direction orientation, Direction direction)
+    /// <summary>
+    /// Contrôles d'un pas, dans l'ordre de MEC-0003. Pour un pas diagonal, <paramref name="requiredPassage"/>, s'il est
+    /// donné, est le seul passage essayé ; sinon les deux le sont, dans l'ordre de priorité (A3).
+    /// </summary>
+    private StepPlan ComputeStepPlan(GridPosition from, Direction orientation, Direction direction, Direction? requiredPassage = null)
     {
+        if (requiredPassage is Direction required
+            && (!direction.IsDiagonal() || (required != direction.Passages().First && required != direction.Passages().Second)))
+        {
+            throw new ArgumentException(
+                $"Le passage imposé {required} n'est pas l'un des deux passages du pas {direction}.", nameof(requiredPassage));
+        }
+
         GridPosition to = from.Step(direction);
         if (!Map.Contains(to))
         {
@@ -173,9 +217,9 @@ public sealed class MovementModel
         int eighths = RotationRules.ClockwiseEighths(orientation, direction);
         if (eighths == 4)
         {
-            bool clockwiseFree = _geometry.RotationIsFree(from, orientation, direction, RotationSense.Clockwise);
+            bool clockwiseFree = RotationIsFree(from, orientation, direction, RotationSense.Clockwise);
             bool counterClockwiseFree = !clockwiseFree
-                && _geometry.RotationIsFree(from, orientation, direction, RotationSense.CounterClockwise);
+                && RotationIsFree(from, orientation, direction, RotationSense.CounterClockwise);
             RotationSense? chosen = RotationRules.ChooseHalfTurn(clockwiseFree, counterClockwiseFree);
             if (chosen is null)
             {
@@ -188,7 +232,7 @@ public sealed class MovementModel
         {
             // Rotation de 45°, 90° ou 135° : du côté le plus court (A5).
             rotation = eighths < 4 ? RotationSense.Clockwise : RotationSense.CounterClockwise;
-            if (!_geometry.RotationIsFree(from, orientation, direction, rotation))
+            if (!RotationIsFree(from, orientation, direction, rotation))
             {
                 return StepPlan.Refused(StepRefusal.RotationBlocked, cost);
             }
@@ -202,13 +246,14 @@ public sealed class MovementModel
                 return StepPlan.Refused(StepRefusal.WallOnEdge, cost);
             }
 
-            return _geometry.TranslationIsFree(from, to, direction)
+            return TranslationIsFree(from, to, direction)
                 ? StepPlan.Admitted(cost, rotation, null)
                 : StepPlan.Refused(StepRefusal.VolumeCollision, cost);
         }
 
         (Direction first, Direction second) = direction.Passages();
-        foreach (Direction passage in new[] { first, second })
+        Direction[] passages = requiredPassage is Direction only ? [only] : [first, second];
+        foreach (Direction passage in passages)
         {
             if (PassageIsPracticable(from, passage, to, direction))
             {
@@ -238,8 +283,21 @@ public sealed class MovementModel
             return false;
         }
 
-        return _geometry.TranslationIsFree(from, middle, heading) && _geometry.TranslationIsFree(middle, to, heading);
+        return TranslationIsFree(from, middle, heading) && TranslationIsFree(middle, to, heading);
     }
+
+    /// <summary>
+    /// Rotation au centre de la case libre des obstacles fixes (A5, A7), puis des occupants s'il y en a : les deux
+    /// contrôles sont faits au même point de l'ordre des contrôles.
+    /// </summary>
+    private bool RotationIsFree(GridPosition cell, Direction from, Direction to, RotationSense sense) =>
+        _geometry.RotationIsFree(cell, from, to, sense)
+        && (_occupants is null || _occupants.RotationIsFree(cell, from, to, sense));
+
+    /// <summary>Translation d'une case à une voisine orthogonale libre des obstacles fixes (A2), puis des occupants.</summary>
+    private bool TranslationIsFree(GridPosition from, GridPosition to, Direction heading) =>
+        _geometry.TranslationIsFree(from, to, heading)
+        && (_occupants is null || _occupants.TranslationIsFree(from, to, heading));
 
     private static Direction DirectionBetween(GridPosition from, GridPosition to) =>
         (to.Column - from.Column, to.Row - from.Row) switch
@@ -250,6 +308,20 @@ public sealed class MovementModel
             (-1, 0) => Direction.W,
             _ => throw new InvalidOperationException($"Les cases {from} et {to} ne sont pas voisines orthogonales."),
         };
+}
+
+/// <summary>
+/// Volumes mobiles qui s'ajoutent aux obstacles fixes de la carte dans les contrôles physiques d'un pas (MEC-0006,
+/// tranche I2 : volumes réels d'autres unités). Le modèle les interroge aux mêmes points que les obstacles fixes,
+/// pour le volume de son unité, centrée sur ses cases ; un contact sans chevauchement est libre (Q4.2, A-5).
+/// </summary>
+internal interface IStepOccupants
+{
+    /// <summary>La rotation au centre de <paramref name="cell"/>, de <paramref name="from"/> à <paramref name="to"/> dans le sens donné, est-elle libre ?</summary>
+    bool RotationIsFree(GridPosition cell, Direction from, Direction to, RotationSense sense);
+
+    /// <summary>La translation de <paramref name="from"/> à la case voisine orthogonale <paramref name="to"/>, orientée selon <paramref name="heading"/>, est-elle libre ?</summary>
+    bool TranslationIsFree(GridPosition from, GridPosition to, Direction heading);
 }
 
 /// <summary>Contrôles d'un pas indépendants des ressources : refus éventuel, coût réel, rotation, passage.</summary>

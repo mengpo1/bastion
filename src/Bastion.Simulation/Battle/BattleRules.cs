@@ -1,9 +1,12 @@
+using Bastion.Simulation.Movement;
+
 namespace Bastion.Simulation.Battle;
 
 /// <summary>
-/// Commandes d'une bataille de MEC-0006, tranche I1 : création atomique, première entrée de phase, fin de la phase
-/// Joueur, contrôle de sélection, et messages. Toutes les règles viennent de MEC-0006 ; aucune marche n'existe dans
-/// cette tranche. Les fonctions sont pures : mêmes entrées, même résultat (QO-13).
+/// Commandes d'une bataille de MEC-0006 : création atomique, première entrée de phase, fin de la phase Joueur, contrôle
+/// de sélection (tranche I1) ; zone atteignable et ordre de marche, occupants connus (tranche I2) ; et messages. Toutes
+/// les règles viennent de MEC-0006 et, pour la marche, de MEC-0003. Les fonctions sont pures : mêmes entrées, même
+/// résultat (QO-13).
 /// </summary>
 public static class BattleRules
 {
@@ -66,6 +69,32 @@ public static class BattleRules
         return new SelectionResult(unit, refusal);
     }
 
+    /// <summary>
+    /// Zone atteignable d'une unité du Joueur (M6-C09), sans rien modifier : calculée avec ses TU et son énergie, sur la
+    /// vue du Joueur, selon les règles de MEC-0003 ; les unités conscientes connues bloquent selon leurs volumes réels,
+    /// les corps sont traversables. Refus, dans cet ordre : <see cref="BattleCommandRefusal.NoMovementRules"/> si le
+    /// scénario n'a pas de barème ; ceux de <see cref="CheckSelection"/> ; <see cref="BattleCommandRefusal.NotStanding"/>
+    /// pour une unité agenouillée ou couchée.
+    /// </summary>
+    public static ReachableZone ComputeReachableZone(BattleState state, UnitId unit)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return BattleWalk.Zone(state, unit);
+    }
+
+    /// <summary>
+    /// Ordre de marche d'une unité du Joueur vers <paramref name="destination"/> (M6-C09, M6-C10). Après les refus de
+    /// <see cref="ComputeReachableZone"/>, une destination hors de la zone est refusée sans aucun pas
+    /// (<see cref="BattleCommandRefusal.DestinationOutsideZone"/>, Z1). Sinon, le chemin planifié est exécuté pas à
+    /// pas sur l'état réel, dans l'ordre des contrôles de MEC-0003, chaque pas diagonal par le passage retenu à la
+    /// planification (A-6) ; le premier pas refusé arrête l'ordre. Un refus ne modifie rien.
+    /// </summary>
+    public static WalkResult OrderWalk(BattleState state, UnitId unit, GridPosition destination)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return BattleWalk.Order(state, unit, destination);
+    }
+
     /// <summary>Message d'une commande refusée, en français.</summary>
     public static string RefusalMessage(BattleCommandRefusal refusal) => refusal switch
     {
@@ -111,6 +140,9 @@ public static class BattleRules
         BattleCommandRefusal.UnknownUnit => "unité inconnue",
         BattleCommandRefusal.NotOwnUnit => "unité d'un autre camp que le Joueur",
         BattleCommandRefusal.UnitNotFit => "unité du Joueur non apte",
+        BattleCommandRefusal.NotStanding => "posture non debout",
+        BattleCommandRefusal.DestinationOutsideZone => "destination hors de la zone atteignable",
+        BattleCommandRefusal.NoMovementRules => "marche indisponible, le scénario ne fournit aucun barème de marche",
         BattleCommandRefusal.None => "aucun refus",
         _ => throw new ArgumentOutOfRangeException(nameof(refusal), refusal, "Refus inconnu."),
     };

@@ -4,10 +4,15 @@ using Bastion.Simulation.Movement;
 namespace Bastion.Client;
 
 /// <summary>
-/// Scénarios de la scène de bataille (MEC-0006, tranche I1 ; mandat LOT-1Q-I1, §3.6). Ce sont des données de test au
-/// sens d'A-10.4 (1P-Q6 c), et non des règles : le moteur les valide et décide de tout. Carte de 8 × 6 cases de
-/// 1 500 mm, case infranchissable en (3,1), mur standard sur l'arête est de (2,0). Les emprises sont données en
-/// largeur × profondeur × hauteur (Q1.6), les ressources selon le profil de test Q4.6.
+/// Scénarios de la scène de bataille (MEC-0006). Ce sont des données de test au sens d'A-10.4 (1P-Q6 c), et non des
+/// règles : le moteur les valide et décide de tout. Les emprises sont données en largeur × profondeur × hauteur (Q1.6),
+/// les ressources selon le profil de test Q4.6 sauf mention contraire.
+/// <list type="bullet">
+/// <item>Touches 5, 6 et 7 (tranche I1 ; mandat LOT-1Q-I1, §3.6), inchangées : carte de 8 × 6 cases de 1 500 mm,
+/// case infranchissable en (3,1), mur standard sur l'arête est de (2,0) ; sans barème de marche, H2 cachée.</item>
+/// <item>Touche 8 (tranche I2 ; mandat LOT-1R, §7 et §14) : bataille de marche, avec le barème initial de MEC-0003 et
+/// toutes les unités non-Joueur déclarées connues du Joueur (garde d'incrément de I2).</item>
+/// </list>
 /// </summary>
 internal static class BattleScenarios
 {
@@ -23,6 +28,12 @@ internal static class BattleScenarios
     /// </summary>
     internal const int AllUnitsUnfit = 7;
 
+    /// <summary>Touche de la bataille de marche (tranche I2).</summary>
+    internal const int Walk = 8;
+
+    /// <summary>Touches des scénarios de la scène, dans l'ordre.</summary>
+    internal static readonly int[] Keys = [Main, PlayerUnitsUnfit, AllUnitsUnfit, Walk];
+
     /// <summary>Unité Hostile cachée au Joueur : présente dans les données, absente de la vue du Joueur.</summary>
     internal static readonly UnitId HiddenUnit = new("H2");
 
@@ -31,6 +42,37 @@ internal static class BattleScenarios
     private static readonly UnitBody Lying = new(1200m, 600m, 500m);
     private static readonly UnitBody Wide = new(2400m, 600m, 1800m);
     private static readonly UnitBody Long = new(1500m, 600m, 1800m);
+
+    /// <summary>Grande unité de la bataille de marche : elle dépasse sa case de 600 mm à l'est et à l'ouest, orientée N.</summary>
+    private static readonly UnitBody Big = new(2700m, 1200m, 2000m);
+
+    /// <summary>Unité longue de la bataille de marche, orientée NE : elle dépasse sa case vers le NO et le SE.</summary>
+    private static readonly UnitBody LongDiagonal = new(2700m, 600m, 1800m);
+
+    /// <summary>
+    /// Unités de la bataille de marche (touche 8). Chaque unité sert un essai de la validation manuelle (README du
+    /// client) : P1 et P2 marchent et alternent, P2 traverse le corps H3 puis contourne les cases infranchissables, P1
+    /// contourne N1, puis passe en diagonale près de H2 ; H1 exclut de la zone ses cases voisines est et ouest ; P3,
+    /// agenouillée, est refusée ; P4, à 24 TU par tour, épuise vite ses TU. P5 et P6, de 1 500 mm de large et orientées N
+    /// comme H5 et N3 de la bataille principale, servent l'essai du contact : un pas N de P6, de (7,3) à (7,2), la fait
+    /// glisser le long de P5 et la laisse côte à côte avec elle, alignée, au contact exact (centres à 1 500 mm, demi-
+    /// largeurs 750 + 750 mm). En colonne 7, P6 ne peut pas tourner, car le bord de la carte l'en empêche ; elle ne marche
+    /// que vers le N. Après le contact, P5 garde une marche vers le N, jusqu'en (6,1), où elle peut de nouveau tourner.
+    /// </summary>
+    private static readonly BattleUnitSetup[] WalkUnits =
+    [
+        Unit("P1", Side.Player, UnitCondition.ConsciousFit, Posture.Standing, 0, 1, Direction.N, Standing, 60, 100),
+        Unit("P2", Side.Player, UnitCondition.ConsciousFit, Posture.Standing, 0, 3, Direction.N, Standing, 60, 100),
+        Unit("P3", Side.Player, UnitCondition.ConsciousFit, Posture.Kneeling, 0, 5, Direction.E, Kneeling, 60, 100),
+        new(new UnitId("P4"), Side.Player, UnitCondition.ConsciousFit, Posture.Standing, new GridPosition(1, 5), Direction.N, Standing,
+            new UnitResources(24, 24, 100, 20, 24, 100)),
+        Unit("P5", Side.Player, UnitCondition.ConsciousFit, Posture.Standing, 6, 2, Direction.N, Long, 60, 100),
+        Unit("P6", Side.Player, UnitCondition.ConsciousFit, Posture.Standing, 7, 3, Direction.N, Long, 60, 100),
+        Unit("H1", Side.Hostile, UnitCondition.ConsciousFit, Posture.Standing, 6, 4, Direction.N, Big, 60, 100),
+        Unit("H2", Side.Hostile, UnitCondition.ConsciousFit, Posture.Standing, 5, 2, Direction.NE, LongDiagonal, 60, 100),
+        Unit("H3", Side.Hostile, UnitCondition.Dead, Posture.Prone, 1, 3, Direction.E, Lying, 0, 0),
+        Unit("N1", Side.Neutral, UnitCondition.ConsciousFit, Posture.Standing, 1, 1, Direction.S, Standing, 60, 100),
+    ];
 
     /// <summary>Unités de la bataille principale, dans l'ordre du tableau du mandat.</summary>
     private static readonly BattleUnitSetup[] MainUnits =
@@ -63,17 +105,39 @@ internal static class BattleScenarios
         Main => "bataille principale",
         PlayerUnitsUnfit => "variante 6",
         AllUnitsUnfit => "variante 7",
-        _ => throw new ArgumentOutOfRangeException(nameof(key), key, "Scénario de bataille inconnu : 5, 6 ou 7 attendu."),
+        Walk => "bataille de marche",
+        _ => throw new ArgumentOutOfRangeException(nameof(key), key, "Scénario de bataille inconnu : 5, 6, 7 ou 8 attendu."),
     };
 
-    /// <summary>Scénario chargé par la touche 5, 6 ou 7.</summary>
+    /// <summary>Scénario chargé par la touche 5, 6, 7 ou 8.</summary>
     internal static BattleScenario For(int key) => key switch
     {
         Main => Build([]),
         PlayerUnitsUnfit => Build(UnfitInVariant6),
         AllUnitsUnfit => Build(UnfitInVariant7),
-        _ => throw new ArgumentOutOfRangeException(nameof(key), key, "Scénario de bataille inconnu : 5, 6 ou 7 attendu."),
+        Walk => BuildWalk(),
+        _ => throw new ArgumentOutOfRangeException(nameof(key), key, "Scénario de bataille inconnu : 5, 6, 7 ou 8 attendu."),
     };
+
+    /// <summary>
+    /// Bataille de marche : carte de 8 × 6 cases de 1 500 mm, cases infranchissables (3,3) et (3,4), mur standard sur
+    /// l'arête est de (2,5) ; barème initial de MEC-0003 (4 TU et 2 d'énergie par pas orthogonal) ; toutes les unités
+    /// non-Joueur déclarées connues du Joueur, comme l'exige la garde d'incrément de la tranche I2.
+    /// </summary>
+    private static BattleScenario BuildWalk()
+    {
+        TacticalMap map = new TacticalMapBuilder(8, 6, 1500m)
+            .Block(new GridPosition(3, 3))
+            .Block(new GridPosition(3, 4))
+            .AddWall(new GridPosition(2, 5), Direction.E, WallType.Standard)
+            .Build();
+        DeclaredKnowledge[] declared = WalkUnits
+            .Where(unit => unit.Side != Side.Player)
+            .Select(unit => new DeclaredKnowledge(Side.Player, unit.Id))
+            .ToArray();
+        var relations = new SideRelations("non décidée", "non décidée", "non décidée");
+        return new BattleScenario(map, WalkUnits, relations, declared, [], MovementRules.Initial);
+    }
 
     private static BattleScenario Build(string[] madeUnfit)
     {
