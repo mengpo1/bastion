@@ -64,6 +64,14 @@ Ces règles s'appliquent à chaque session. Elles ne changent que par un mandat 
 - Ne pas modifier, neutraliser ni contourner le harnais (`.claude/`, `scripts/harness/`, `.github/workflows/`, ce fichier) sans mandat distinct.
 - Les hooks ne détectent pas tout : ces règles s'appliquent même quand aucun hook ne bloque.
 
+## 9. Direction de conception et références
+
+- OXCE et Kowlting sont les références fonctionnelle et expérimentale déjà étudiées de Bastion. Consulter en priorité les analyses existantes, les décisions adoptées et les retours du prototype ; ne pas recommencer leurs études générales. Une consultation ciblée est possible si une information nécessaire manque. Respecter les restrictions des §3 et §4.
+- Évaluer les mécaniques dans leur contexte global : déplacement, posture, perception, combat, ressources, équipement, IA, environnement et commandement. Préserver la cohérence du gameplay, la profondeur tactique et l'expérience du joueur.
+- Prioriser les situations courantes et tactiquement significatives, les incréments jouables et les essais réels. Ne pas multiplier les études, lots documentaires ou arbitrages de cas limites sans nécessité démontrée.
+- Soumettre au propriétaire les décisions structurantes de gameplay et les modifications de règles adoptées. Résoudre les détails techniques dans le périmètre autorisé, en justifiant les choix ; ne pas redemander les décisions déjà validées. Les conditions d'arrêt, la traçabilité, les tests et la relecture indépendante restent applicables.
+- Bastion conserve son identité et son architecture Godot/C#. Ne pas reproduire automatiquement les règles ou l'architecture d'OXCE ; aucune reprise de code, données ou assets n'est autorisée.
+
 ## Commandes
 
 ```bash
