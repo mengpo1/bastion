@@ -1,0 +1,117 @@
+namespace Bastion.Simulation.Battle;
+
+/// <summary>
+/// Commandes d'une bataille de MEC-0006, tranche I1 : création atomique, première entrée de phase, fin de la phase
+/// Joueur, contrôle de sélection, et messages. Toutes les règles viennent de MEC-0006 ; aucune marche n'existe dans
+/// cette tranche. Les fonctions sont pures : mêmes entrées, même résultat (QO-13).
+/// </summary>
+public static class BattleRules
+{
+    /// <summary>
+    /// Message unique de suspension, affiché au Joueur pour les deux motifs internes A-10.3 et B-3 (1P-Q5, 1Q-A10.3).
+    /// </summary>
+    public const string SuspendedMessage = "Bataille suspendue : aucune unité jouable.";
+
+    /// <summary>
+    /// Valide tout le scénario avant de créer quoi que ce soit (A-10.6, M6-C01). S'il existe au moins une erreur, rend
+    /// leur liste complète, dans l'ordre canonique, et aucun état ; sinon, l'état créé : tour 1, phase Joueur, sans
+    /// récupération (M6-C02). Le résultat ne dépend pas de l'ordre des unités ni des déclarations dans le scénario.
+    /// </summary>
+    /// <exception cref="ArgumentNullException">Le scénario, sa carte, ses relations, une de ses listes est nul.</exception>
+    /// <exception cref="ArgumentException">Un élément d'une liste, une emprise ou des ressources sont nuls.</exception>
+    public static BattleCreation Create(BattleScenario scenario) => BattleValidation.Create(scenario);
+
+    /// <summary>
+    /// Première entrée en phase Joueur (M6-C02, A-9) : récupération du Joueur, puis, sans unité apte, passage
+    /// automatique et phases suivantes. Refus <see cref="BattleCommandRefusal.AlreadyStarted"/> si la bataille a déjà
+    /// commencé.
+    /// </summary>
+    public static BattleProgress Begin(BattleState created)
+    {
+        ArgumentNullException.ThrowIfNull(created);
+        return PhaseEngine.Begin(created);
+    }
+
+    /// <summary>
+    /// Fin explicite de la phase Joueur (M6-C04), acceptée seulement en attente du Joueur : phases Hostile et Neutre,
+    /// puis clôture du cycle (M6-C05, M6-C06). Refus <see cref="BattleCommandRefusal.NotStarted"/> ou
+    /// <see cref="BattleCommandRefusal.Suspended"/> sinon.
+    /// </summary>
+    public static BattleProgress EndPlayerPhase(BattleState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return PhaseEngine.EndPlayerPhase(state);
+    }
+
+    /// <summary>
+    /// Contrôle, sans rien modifier, la sélection d'une unité par le Joueur (M6-C07) : acceptée pour une unité du Joueur
+    /// consciente apte, pendant l'attente du Joueur, quels que soient ses soldes et sa posture (T1K-59, T1K-99). Une
+    /// unité que le Joueur ne connaît pas reçoit la même réponse qu'une unité inexistante (M6-C16).
+    /// </summary>
+    public static SelectionResult CheckSelection(BattleState state, UnitId unit)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        BattleCommandRefusal refusal = state.Status switch
+        {
+            BattleStatus.Created => BattleCommandRefusal.NotStarted,
+            BattleStatus.Suspended => BattleCommandRefusal.Suspended,
+            _ => state.ViewOf(Side.Player).Units.FirstOrDefault(known => known.Id == unit) switch
+            {
+                null => BattleCommandRefusal.UnknownUnit,
+                { Side: not Side.Player } => BattleCommandRefusal.NotOwnUnit,
+                { Condition: not UnitCondition.ConsciousFit } => BattleCommandRefusal.UnitNotFit,
+                _ => BattleCommandRefusal.None,
+            },
+        };
+        return new SelectionResult(unit, refusal);
+    }
+
+    /// <summary>Message d'une commande refusée, en français.</summary>
+    public static string RefusalMessage(BattleCommandRefusal refusal) => refusal switch
+    {
+        BattleCommandRefusal.None => "Commande acceptée.",
+        BattleCommandRefusal.Suspended => $"Commande refusée. {SuspendedMessage}",
+        _ => $"Commande refusée : {RefusalReason(refusal)}.",
+    };
+
+    /// <summary>Libellé d'un camp, en français.</summary>
+    public static string Label(Side side) => side switch
+    {
+        Side.Player => "Joueur",
+        Side.Hostile => "Hostile",
+        Side.Neutral => "Neutre",
+        _ => throw new ArgumentOutOfRangeException(nameof(side), side, "Camp inconnu."),
+    };
+
+    /// <summary>Libellé d'un état tactique, en français.</summary>
+    public static string Label(UnitCondition condition) => condition switch
+    {
+        UnitCondition.ConsciousFit => "consciente apte",
+        UnitCondition.ConsciousUnfit => "consciente inapte",
+        UnitCondition.Unconscious => "inconsciente",
+        UnitCondition.Dead => "morte",
+        _ => throw new ArgumentOutOfRangeException(nameof(condition), condition, "État inconnu."),
+    };
+
+    /// <summary>Libellé d'une posture, en français.</summary>
+    public static string Label(Posture posture) => posture switch
+    {
+        Posture.Standing => "debout",
+        Posture.Kneeling => "agenouillée",
+        Posture.Prone => "couchée",
+        _ => throw new ArgumentOutOfRangeException(nameof(posture), posture, "Posture inconnue."),
+    };
+
+    /// <summary>Raison d'un refus autre que la suspension, en minuscules et sans point final.</summary>
+    internal static string RefusalReason(BattleCommandRefusal refusal) => refusal switch
+    {
+        BattleCommandRefusal.NotStarted => "la bataille n'a pas commencé",
+        BattleCommandRefusal.AlreadyStarted => "la bataille a déjà commencé",
+        BattleCommandRefusal.Suspended => "la bataille est arrêtée",
+        BattleCommandRefusal.UnknownUnit => "unité inconnue",
+        BattleCommandRefusal.NotOwnUnit => "unité d'un autre camp que le Joueur",
+        BattleCommandRefusal.UnitNotFit => "unité du Joueur non apte",
+        BattleCommandRefusal.None => "aucun refus",
+        _ => throw new ArgumentOutOfRangeException(nameof(refusal), refusal, "Refus inconnu."),
+    };
+}
