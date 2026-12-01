@@ -440,8 +440,22 @@ internal static class SmokeTest
             return;
         }
 
+        // Lot 1Q (MEC-0006, tranche I1) : contrôle de la scène de bataille, ouverte par la touche 5. La scène du prototype
+        // y est remplacée puis rechargée : l'arbre de scène, conservé ici, sert à quitter.
+        SceneTree tree = scene.GetTree();
+        try
+        {
+            failures += await BattleSmokeTest.RunAsync(tree);
+        }
+        catch (Exception exception)
+        {
+            GD.PrintErr($"SMOKE EXCEPTION : {exception}");
+            tree.Quit(2);
+            return;
+        }
+
         GD.Print(failures == 0 ? "SMOKE : RÉUSSITE" : $"SMOKE : ÉCHEC ({failures} contrôle(s))");
-        scene.GetTree().Quit(failures == 0 ? 0 : 1);
+        tree.Quit(failures == 0 ? 0 : 1);
     }
 
     private static bool Same(UnitState state, GridPosition position, Direction orientation, int tu, int energy) =>

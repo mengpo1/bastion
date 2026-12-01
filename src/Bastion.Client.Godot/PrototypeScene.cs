@@ -49,6 +49,12 @@ public partial class PrototypeScene : Node2D
 
     private Label _hud = null!;
 
+    /// <summary>
+    /// Vrai dès que le contrôle fumée a démarré : la scène du prototype, rechargée par la touche Échap de la scène de
+    /// bataille (lot 1Q), ne le relance pas.
+    /// </summary>
+    private static bool _smokeTestStarted;
+
     /// <summary>Numéro du scénario chargé : 1 à 4.</summary>
     internal int Scenario { get; private set; }
 
@@ -89,8 +95,9 @@ public partial class PrototypeScene : Node2D
             return;
         }
 
-        if (smokeTest)
+        if (smokeTest && !_smokeTestStarted)
         {
+            _smokeTestStarted = true;
             _ = SmokeTest.RunAsync(this);
         }
     }
@@ -120,6 +127,11 @@ public partial class PrototypeScene : Node2D
             else if (ScenarioKey(key) is int scenario)
             {
                 LoadScenario(scenario, scenario == TurnScenario ? TurnScenarioInitialMessage : $"Scénario {scenario} chargé (touche {scenario}).");
+            }
+            else if (key.Keycode == Key.Key5 || key.PhysicalKeycode == Key.Key5)
+            {
+                // Lot 1Q : scène de bataille de MEC-0006 (tranche I1). Touche 5 reconnue aussi par sa position (AZERTY : « ( »).
+                GetTree().ChangeSceneToFile(BattleScene.ScenePath);
             }
         }
     }
@@ -353,6 +365,7 @@ public partial class PrototypeScene : Node2D
             $"Chemin du dernier ordre exécuté : {LastPath}\n\n" +
             $"Dernier résultat : {LastResult}\n\n" +
             "1 à 4 : choisir le scénario\n" +
+            "5 : scène de bataille (MEC-0006)\n" +
             "Clic gauche : ordre de déplacement\n" +
             (Turns is null ? string.Empty : "T : terminer le tour\n") +
             "R : réinitialiser le scénario (débogage)";

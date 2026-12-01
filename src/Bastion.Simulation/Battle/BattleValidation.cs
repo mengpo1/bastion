@@ -1,0 +1,370 @@
+using Bastion.Simulation.Movement;
+using Bastion.Simulation.Movement.Geometry;
+
+namespace Bastion.Simulation.Battle;
+
+/// <summary>
+/// Validation atomique d'un scénario (M6-C01, A-10.6, CT-02) : toutes les erreurs sont collectées avant toute
+/// création ; un scénario qui en compte au moins une ne produit aucun état. Les exceptions sont réservées aux
+/// arguments nuls.
+/// </summary>
+/// <remarks>
+/// Un contrôle qui suppose une donnée valide n'est fait que si elle l'est : l'emprise n'est comparée à la carte que si
+/// la case est sur la carte et franchissable, comme dans <c>MovementModel.CreateState</c>, et si l'orientation est
+/// connue ; deux unités ne sont comparées entre elles que si leur état est connu et conscient, leur orientation
+/// connue et leur case sur la carte.
+/// </remarks>
+internal static class BattleValidation
+{
+    internal static BattleCreation Create(BattleScenario scenario)
+    {
+        ArgumentNullException.ThrowIfNull(scenario);
+        TacticalMap map = scenario.Map ?? throw new ArgumentNullException(nameof(scenario), "Le scénario doit avoir une carte.");
+        SideRelations relations = scenario.Relations
+            ?? throw new ArgumentNullException(nameof(scenario), "Le scénario doit donner les relations entre les camps.");
+        IReadOnlyList<BattleUnitSetup> units = RequireElements(scenario.Units, "unités");
+        IReadOnlyList<DeclaredKnowledge> declarations = RequireElements(scenario.DeclaredKnowledge, "connaissances déclarées");
+        IReadOnlyList<UnknownFixedTerrain> unknownTerrain = RequireElements(scenario.UnknownFixedTerrain, "terrains inconnus");
+        foreach (BattleUnitSetup unit in units)
+        {
+            if (unit.Body is null || unit.Resources is null)
+            {
+                throw new ArgumentException($"L'unité « {unit.Id} » doit avoir une emprise et des ressources.", nameof(scenario));
+            }
+        }
+
+        var errors = new List<BattleSetupError>();
+        CheckIdentifiers(units, errors);
+        foreach (BattleUnitSetup unit in units)
+        {
+            CheckEnumerations(unit, errors);
+            CheckResources(unit, errors);
+        }
+
+        CheckPlacements(map, units, errors);
+        CheckOverlaps(map, units, errors);
+        CheckUnknownTerrain(unknownTerrain, errors);
+        CheckDeclarations(units, declarations, errors);
+        CheckRelations(relations, errors);
+
+        if (errors.Count > 0)
+        {
+            errors.Sort(CompareErrors);
+            return new BattleCreation(null, new ValueList<BattleSetupError>(errors));
+        }
+
+        var battleUnits = new ValueList<BattleUnit>(units.Select(BattleUnit.From).OrderBy(unit => unit.Id));
+        var orderedDeclarations = new ValueList<DeclaredKnowledge>(
+            declarations.OrderBy(declaration => declaration.Observer).ThenBy(declaration => declaration.Unit));
+        var state = new BattleState(map, relations, battleUnits, orderedDeclarations, 1, Side.Player, BattleStatus.Created, null);
+        return new BattleCreation(state, new ValueList<BattleSetupError>([]));
+    }
+
+    private static IReadOnlyList<T> RequireElements<T>(IReadOnlyList<T>? list, string what)
+        where T : class
+    {
+        if (list is null)
+        {
+            throw new ArgumentNullException("scenario", $"La liste des {what} du scénario est nulle.");
+        }
+
+        if (list.Any(element => element is null))
+        {
+            throw new ArgumentException($"La liste des {what} du scénario contient un élément nul.", "scenario");
+        }
+
+        return list;
+    }
+
+    /// <summary>Identifiants vides ou blancs, puis identifiants portés par plusieurs unités (A-10.6, TJ-27).</summary>
+    private static void CheckIdentifiers(IReadOnlyList<BattleUnitSetup> units, List<BattleSetupError> errors)
+    {
+        foreach (BattleUnitSetup unit in units.Where(unit => string.IsNullOrWhiteSpace(unit.Id.Value)))
+        {
+            errors.Add(Error(
+                BattleSetupErrorCode.EmptyUnitId,
+                $"Identifiant d'unité vide ou blanc : « {unit.Id} », unité placée en {unit.Position}.",
+                unit.Id));
+        }
+
+        IEnumerable<IGrouping<UnitId, BattleUnitSetup>> duplicates = units
+            .Where(unit => !string.IsNullOrWhiteSpace(unit.Id.Value))
+            .GroupBy(unit => unit.Id)
+            .Where(group => group.Count() > 1);
+        foreach (IGrouping<UnitId, BattleUnitSetup> group in duplicates)
+        {
+            errors.Add(Error(
+                BattleSetupErrorCode.DuplicateUnitId,
+                $"L'identifiant « {group.Key} » est porté par {group.Count()} unités : chaque unité doit avoir un identifiant unique.",
+                group.Key));
+        }
+    }
+
+    private static void CheckEnumerations(BattleUnitSetup unit, List<BattleSetupError> errors)
+    {
+        if (!Enum.IsDefined(unit.Side))
+        {
+            errors.Add(Error(BattleSetupErrorCode.UnknownSide, $"Unité « {unit.Id} » : camp inconnu ({(int)unit.Side}).", unit.Id));
+        }
+
+        if (!Enum.IsDefined(unit.Condition))
+        {
+            errors.Add(Error(BattleSetupErrorCode.UnknownCondition, $"Unité « {unit.Id} » : état tactique inconnu ({(int)unit.Condition}).", unit.Id));
+        }
+
+        if (!Enum.IsDefined(unit.Posture))
+        {
+            errors.Add(Error(BattleSetupErrorCode.UnknownPosture, $"Unité « {unit.Id} » : posture inconnue ({(int)unit.Posture}).", unit.Id));
+        }
+
+        if (!Enum.IsDefined(unit.Orientation))
+        {
+            errors.Add(Error(
+                BattleSetupErrorCode.UnknownOrientation,
+                $"Unité « {unit.Id} » : orientation inconnue ({(int)unit.Orientation}) ; l'une des huit directions est attendue.",
+                unit.Id));
+        }
+    }
+
+    /// <summary>Paramètres et soldes de ressources, contrôlés comme dans MEC-0004 §3.2, sans écrêtage (T1K-34, T1K-83).</summary>
+    private static void CheckResources(BattleUnitSetup unit, List<BattleSetupError> errors)
+    {
+        UnitResources resources = unit.Resources;
+        var parameters = new List<string>();
+        if (resources.MaxTu <= 0)
+        {
+            parameters.Add($"plafond de TU {resources.MaxTu} (strictement positif attendu)");
+        }
+
+        if (resources.TuRecovery < 0)
+        {
+            parameters.Add($"récupération de TU {resources.TuRecovery} (positive ou nulle attendue)");
+        }
+
+        if (resources.MaxEnergy <= 0)
+        {
+            parameters.Add($"plafond d'énergie {resources.MaxEnergy} (strictement positif attendu)");
+        }
+
+        if (resources.EnergyRecovery < 0)
+        {
+            parameters.Add($"récupération d'énergie {resources.EnergyRecovery} (positive ou nulle attendue)");
+        }
+
+        if (parameters.Count > 0)
+        {
+            errors.Add(Error(
+                BattleSetupErrorCode.InvalidResourceParameter,
+                $"Unité « {unit.Id} » : paramètres de ressources invalides : {string.Join(" ; ", parameters)} (MEC-0004, §3.2).",
+                unit.Id));
+        }
+
+        var balances = new List<string>();
+        if (resources.Tu < 0 || resources.Tu > resources.MaxTu)
+        {
+            balances.Add($"{resources.Tu} TU pour un plafond de {resources.MaxTu}");
+        }
+
+        if (resources.Energy < 0 || resources.Energy > resources.MaxEnergy)
+        {
+            balances.Add($"{resources.Energy} d'énergie pour un plafond de {resources.MaxEnergy}");
+        }
+
+        if (balances.Count > 0)
+        {
+            errors.Add(Error(
+                BattleSetupErrorCode.ResourceOutOfBounds,
+                $"Unité « {unit.Id} » : soldes hors des bornes, sans écrêtage : {string.Join(" ; ", balances)}. "
+                + "Chaque solde doit être compris entre 0 et son plafond (MEC-0004, §3.2).",
+                unit.Id));
+        }
+    }
+
+    /// <summary>
+    /// Case et emprise au repos contre la carte, par le code de MEC-0003 appelé sans modification
+    /// (<c>StepGeometry.RestIsFree</c>), une instance par emprise distincte (A-3, CT-12).
+    /// </summary>
+    private static void CheckPlacements(TacticalMap map, IReadOnlyList<BattleUnitSetup> units, List<BattleSetupError> errors)
+    {
+        var geometries = new Dictionary<UnitBody, StepGeometry>();
+        foreach (BattleUnitSetup unit in units)
+        {
+            if (!map.Contains(unit.Position))
+            {
+                errors.Add(Error(
+                    BattleSetupErrorCode.PositionOutsideMap,
+                    $"Unité « {unit.Id} » : la case {unit.Position} est hors de la carte ({map.Columns} × {map.Rows}).",
+                    unit.Id));
+                continue;
+            }
+
+            if (map.IsBlocked(unit.Position))
+            {
+                errors.Add(Error(
+                    BattleSetupErrorCode.PositionOnImpassableCell,
+                    $"Unité « {unit.Id} » : la case {unit.Position} est infranchissable.",
+                    unit.Id));
+                continue;
+            }
+
+            if (!Enum.IsDefined(unit.Orientation))
+            {
+                continue;
+            }
+
+            if (!geometries.TryGetValue(unit.Body, out StepGeometry? geometry))
+            {
+                geometry = new StepGeometry(map, unit.Body);
+                geometries.Add(unit.Body, geometry);
+            }
+
+            if (!geometry.RestIsFree(unit.Position, unit.Orientation))
+            {
+                errors.Add(Error(
+                    BattleSetupErrorCode.FootprintOverlapsFixedObstacle,
+                    $"Unité « {unit.Id} » : en {unit.Position}, orientée {unit.Orientation}, son emprise de "
+                    + $"{unit.Body.WidthMm} × {unit.Body.DepthMm} mm chevauche un obstacle fixe (mur, case infranchissable ou bord de la carte).",
+                    unit.Id));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Chevauchement intérieur entre deux unités conscientes, aptes ou inaptes (L878, A-5, B-5, TJ-22), par la
+    /// relation statique exacte du noyau ; le contact est admis. Les corps inconscients ou morts ne sont pas comparés :
+    /// leur chevauchement avec une autre unité est admis (section 2 de MEC-0005, point 2). Toutes les paires sont
+    /// comparées, sans préfiltre.
+    /// </summary>
+    private static void CheckOverlaps(TacticalMap map, IReadOnlyList<BattleUnitSetup> units, List<BattleSetupError> errors)
+    {
+        var conscious = units
+            .Where(unit => Enum.IsDefined(unit.Condition) && unit.Condition.IsConscious()
+                && Enum.IsDefined(unit.Orientation) && map.Contains(unit.Position))
+            .Select(unit => (Unit: unit, Shape: UnitFootprints.Polygon(unit.Position, unit.Orientation, unit.Body, map.CellWidthMm)))
+            .ToList();
+        for (int first = 0; first < conscious.Count; first++)
+        {
+            for (int second = first + 1; second < conscious.Count; second++)
+            {
+                if (!UnitFootprints.Overlap(conscious[first].Shape, conscious[second].Shape))
+                {
+                    continue;
+                }
+
+                UnitId[] pair = [conscious[first].Unit.Id, conscious[second].Unit.Id];
+                Array.Sort(pair);
+                errors.Add(new BattleSetupError(
+                    BattleSetupErrorCode.ConsciousUnitsOverlap,
+                    $"Les unités conscientes « {pair[0]} » et « {pair[1]} » se chevauchent : le contact est admis, "
+                    + "un chevauchement intérieur ne l'est pas.",
+                    new ValueList<UnitId>(pair)));
+            }
+        }
+    }
+
+    /// <summary>Le terrain fixe est connu de tous les camps (B-7) : toute déclaration contraire est refusée (T1K-100 A).</summary>
+    private static void CheckUnknownTerrain(IReadOnlyList<UnknownFixedTerrain> unknownTerrain, List<BattleSetupError> errors)
+    {
+        foreach (UnknownFixedTerrain terrain in unknownTerrain)
+        {
+            string what = terrain.WallSide is Direction side
+                ? $"mur du côté {side} de la case {terrain.Cell}"
+                : $"case {terrain.Cell}";
+            errors.Add(new BattleSetupError(
+                BattleSetupErrorCode.UnknownFixedTerrain,
+                $"Terrain fixe déclaré inconnu du camp {SideText(terrain.Observer)} : {what}. "
+                + "Le terrain fixe est connu de tous les camps.",
+                new ValueList<UnitId>([])));
+        }
+    }
+
+    /// <summary>
+    /// Connaissances déclarées (A-10.4, 1P-Q6 b) : observateur connu, unité existante d'un autre camp, sans répétition.
+    /// </summary>
+    private static void CheckDeclarations(
+        IReadOnlyList<BattleUnitSetup> units, IReadOnlyList<DeclaredKnowledge> declarations, List<BattleSetupError> errors)
+    {
+        foreach (DeclaredKnowledge declaration in declarations)
+        {
+            string observer = SideText(declaration.Observer);
+            if (!Enum.IsDefined(declaration.Observer))
+            {
+                errors.Add(Error(
+                    BattleSetupErrorCode.UnknownSide,
+                    $"Déclaration de connaissance de l'unité « {declaration.Unit} » : camp observateur inconnu ({(int)declaration.Observer}).",
+                    declaration.Unit));
+            }
+
+            List<BattleUnitSetup> targets = units.Where(unit => unit.Id == declaration.Unit).ToList();
+            if (targets.Count == 0)
+            {
+                errors.Add(Error(
+                    BattleSetupErrorCode.DeclarationUnknownUnit,
+                    $"Déclaration du camp {observer} : l'unité « {declaration.Unit} » n'existe pas.",
+                    declaration.Unit));
+            }
+            else if (Enum.IsDefined(declaration.Observer) && targets.Any(unit => unit.Side == declaration.Observer))
+            {
+                errors.Add(Error(
+                    BattleSetupErrorCode.DeclarationOwnSide,
+                    $"Déclaration du camp {observer} : l'unité « {declaration.Unit} » appartient à ce camp.",
+                    declaration.Unit));
+            }
+        }
+
+        foreach (IGrouping<DeclaredKnowledge, DeclaredKnowledge> group in declarations.GroupBy(declaration => declaration).Where(group => group.Count() > 1))
+        {
+            errors.Add(Error(
+                BattleSetupErrorCode.DuplicateDeclaration,
+                $"Déclaration du camp {SideText(group.Key.Observer)} : l'unité « {group.Key.Unit} » est déclarée {group.Count()} fois.",
+                group.Key.Unit));
+        }
+    }
+
+    /// <summary>Un libellé non vide par paire de camps (QO-14) ; il n'est pas interprété.</summary>
+    private static void CheckRelations(SideRelations relations, List<BattleSetupError> errors)
+    {
+        foreach ((string pair, string? label) in new[]
+        {
+            ("Joueur–Hostile", relations.PlayerHostile),
+            ("Joueur–Neutre", relations.PlayerNeutral),
+            ("Hostile–Neutre", relations.HostileNeutral),
+        })
+        {
+            if (string.IsNullOrWhiteSpace(label))
+            {
+                errors.Add(new BattleSetupError(
+                    BattleSetupErrorCode.InvalidRelations,
+                    $"Relation {pair} : libellé vide ; le scénario doit donner un libellé pour chaque paire de camps.",
+                    new ValueList<UnitId>([])));
+            }
+        }
+    }
+
+    private static BattleSetupError Error(BattleSetupErrorCode code, string message, UnitId unit) =>
+        new(code, message, new ValueList<UnitId>([unit]));
+
+    private static string SideText(Side side) => Enum.IsDefined(side) ? BattleRules.Label(side) : $"inconnu ({(int)side})";
+
+    /// <summary>Ordre canonique des erreurs : code, puis identifiants (ordinaux), puis message (ordinal).</summary>
+    private static int CompareErrors(BattleSetupError first, BattleSetupError second)
+    {
+        int byCode = first.Code.CompareTo(second.Code);
+        if (byCode != 0)
+        {
+            return byCode;
+        }
+
+        for (int index = 0; index < Math.Min(first.Units.Count, second.Units.Count); index++)
+        {
+            int byUnit = first.Units[index].CompareTo(second.Units[index]);
+            if (byUnit != 0)
+            {
+                return byUnit;
+            }
+        }
+
+        int byCount = first.Units.Count.CompareTo(second.Units.Count);
+        return byCount != 0 ? byCount : string.CompareOrdinal(first.Message, second.Message);
+    }
+}

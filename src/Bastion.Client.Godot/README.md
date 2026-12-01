@@ -37,6 +37,110 @@ Les murs, les terrains et la case infranchissable sont lus dans la carte du mote
 
 La scène ne contient aucune règle : elle convertit les pixels en cases, transmet les ordres et affiche les résultats. Le déplacement est instantané. Dans le scénario 2, c'est le moteur qui décide si la case située derrière le mur reste atteignable par un autre chemin, et par lequel. Dans le scénario 4, les récupérations et le numéro de tour viennent du moteur de tours ; la scène ne les calcule pas.
 
+## Scène de bataille (MEC-0006, tranche I1 — lot 1Q)
+
+Depuis le lot 1Q, la **touche 5** du prototype ouvre une scène de bataille à trois camps : Joueur, Hostile et Neutre. Elle montre la tranche I1 de MEC-0006 : création de la bataille validée par le moteur, phases et tours, récupérations, suspensions, sélection et vue du Joueur. **Aucune marche n'existe dans cette tranche** : un clic sélectionne une unité, il ne la déplace pas. Les scénarios sont des données de test au sens d'A-10.4, dans `BattleScenarios.cs` ; toutes les règles viennent de `Bastion.Simulation.Battle`. La scène (`Battle.tscn`, script `BattleScene.cs`) convertit les clics en cases, appelle le moteur et dessine ce que contient la vue du Joueur.
+
+### Lancer et essayer la scène
+
+Depuis la racine du dépôt, avec `GODOT` défini comme à la section « Ouverture et lancement » :
+
+```bash
+dotnet build src/Bastion.Client.Godot/Bastion.Client.Godot.csproj
+"$GODOT" --path src/Bastion.Client.Godot
+```
+
+Le prototype s'ouvre sur son scénario 1 ; appuyer sur **5** ouvre la scène de bataille. Sous macOS, `GODOT=/Applications/Godot_mono.app/Contents/MacOS/Godot` (chemin non vérifié de façon indépendante), ou ouverture de `src/Bastion.Client.Godot/project.godot` dans l'éditeur, puis lancement du projet.
+
+### Commandes
+
+| Commande | Effet |
+|---|---|
+| **5** (dans le prototype) | ouvre la scène de bataille, sur la bataille principale |
+| **5**, **6**, **7** (dans la scène de bataille) | chargent la bataille principale, la variante 6, la variante 7, dans leur état de départ |
+| **clic gauche** sur une unité du Joueur | la sélectionne, si le moteur l'accepte ; sinon, le refus du moteur s'affiche et la sélection ne change pas |
+| **T** | termine la phase du Joueur : le moteur traite les phases Hostile et Neutre, puis ouvre le tour suivant ou suspend la bataille |
+| **R** | recrée le scénario courant (commande de débogage, pas une règle de gameplay) |
+| **Échap** | revient au prototype, sur son scénario 1 dans son état initial |
+
+Comme pour les touches 1 à 4, les touches 5, 6 et 7 sont reconnues par leur position sur un clavier AZERTY (« ( », « - » et « è » sans la touche Maj).
+
+### Données
+
+Carte de 8 × 6 cases de 1 500 mm : case infranchissable en (3,1), mur standard sur l'arête est de (2,0). Emprises en largeur × profondeur × hauteur (Q1.6). Toutes les unités ont 60 TU maximales et 60 récupérées, 100 d'énergie maximale et 20 récupérées (profil de test Q4.6). Relations entre camps : libellé « non décidée » pour chaque paire, sans effet (QO-14).
+
+| Unité | Camp | État | Posture | Case | Orientation | Emprise (mm) | TU, énergie | Connue du Joueur |
+|---|---|---|---|---|---|---|---|---|
+| P1 | Joueur | apte | debout | (1,4) | N | 600 × 600 × 1 800 | 30, 50 | propre |
+| P2 | Joueur | apte | debout | (2,4) | NE | 600 × 600 × 1 800 | 60, 100 | propre |
+| P3 | Joueur | apte | agenouillée | (3,5) | E | 600 × 600 × 1 200 | 0, 0 | propre |
+| P4 | Joueur | inapte | couchée | (1,2) | E | 1 200 × 600 × 500 | 10, 10 | propre |
+| P5 | Joueur | morte | couchée | (2,3) | NE | 1 200 × 600 × 500 | 0, 0 | propre |
+| H1 | Hostile | apte | debout | (5,1) | S | 600 × 600 × 1 800 | 60, 100 | déclarée |
+| H2 | Hostile | apte | debout | (6,1) | S | 600 × 600 × 1 800 | 60, 100 | **cachée** |
+| H3 | Hostile | apte | debout | (5,4) | N | 2 400 × 600 × 1 800, dépasse sa case | 60, 100 | déclarée |
+| H4 | Hostile | inconsciente | couchée | (6,3) | N | 1 200 × 600 × 500 | 0, 0 | déclarée |
+| H5 | Hostile | apte | debout | (4,0) | N | 1 500 × 600 × 1 800 | 60, 100 | déclarée |
+| N1 | Neutre | apte | debout | (7,5) | W | 600 × 600 × 1 800 | 60, 100 | déclarée |
+| N2 | Neutre | morte | couchée | (0,0) | SE | 1 200 × 600 × 500 | 0, 0 | déclarée |
+| N3 | Neutre | apte | debout | (5,0) | N | 1 500 × 600 × 1 800 | 60, 100 | déclarée ; au contact exact de H5 |
+
+**Emplacement de l'unité cachée H2 :** case **(6,1)**, à l'est de H1. Elle figure dans les données, mais pas dans la vue du Joueur : rien ne s'affiche en (6,1), et un clic sur cette case reçoit la même réponse qu'un clic sur une case vide.
+
+**Variantes**, mêmes unités :
+- **variante 6** : P1, P2 et P3 sont conscientes inaptes. Le Joueur n'a plus aucune unité apte ; H1, H2, H3, H5, N1 et N3 restent aptes ;
+- **variante 7** : celles de la variante 6, plus H1, H2, H3, H5, N1 et N3 conscientes inaptes. Aucun camp n'a d'unité apte.
+
+Dans les deux variantes, les trois phases passent seules et la bataille est suspendue au tour 1, avec le **même** message : « Bataille suspendue : aucune unité jouable. » La touche T y est refusée. Le moteur conserve en interne deux motifs distincts (B-3 pour la variante 6, A-10.3 pour la variante 7), mais aucun affichage ne les distingue, pour ne rien révéler des unités que le Joueur ne connaît pas (décision 1Q-A10.3 du propriétaire). Le panneau et le journal des deux variantes sont identiques, au nom du scénario près.
+
+### Affichage
+
+- **Carte** : grille ; case infranchissable en gris foncé barré ; mur en trait noir, à l'épaisseur donnée par le moteur.
+- **Unités** de la vue du Joueur, dessinées selon leur emprise réelle orientée (largeur perpendiculaire à la face, profondeur selon la face), en bleu pour le Joueur, en rouge pour Hostile, en jaune pour Neutre. Une unité apte est en couleur pleine, une inapte en couleur pâle ; un corps inconscient ou mort est barré, et un mort est gris. Sous l'identifiant, deux lettres indiquent l'état (A apte, I inapte, Z inconscient, M mort) et la posture (D debout, G agenouillé, C couché). Un trait blanc indique la face. L'unité sélectionnée est encadrée en vert.
+- **Sous la carte** : la légende, puis le journal du Joueur : les dix derniers événements qui lui sont visibles. Pour ses propres phases, il montre les récupérations de ses unités ; pour les phases Hostile et Neutre, seulement leur début et leur fin, sans détail par unité ni motif.
+- **À droite** : le scénario, le tour, la phase, le statut ou le message de suspension, l'unité sélectionnée (état, posture, TU et énergie avec leurs plafonds), le dernier résultat et les commandes.
+
+### Validation manuelle proposée
+
+1. Lancer le prototype : scénario 1 comme avant. Appuyer sur **5** : la scène de bataille s'ouvre.
+2. Vérifier la carte et les unités des trois camps avec leur emprise réelle : H3 dépasse sa case, P2 est orienté en diagonale, P5 est un corps couché orienté NE, H5 et N3 sont au contact. Le panneau affiche « Tour : 1 » et « Phase : Joueur » ; le journal montre les récupérations de l'entrée en phase : P1 de 30 à 60 TU et de 50 à 70 d'énergie, P2 inchangé, P3 de 0 à 60 TU et de 0 à 20 d'énergie, P4 de 10 à 60 TU et de 10 à 30 d'énergie. P5, mort, ne récupère pas.
+3. Cliquer sur P1 : il est sélectionné ; le panneau montre « consciente apte », « debout », 60 / 60 TU et 70 / 100 d'énergie. Cliquer sur P2 : la sélection change, rien d'autre.
+4. Cliquer sur P3, agenouillé et apte : sélectionnable. Cliquer sur P4 (inapte), sur P5 (mort), sur H4 (inconsciente, Hostile), sur H1 ou sur N1 : refus, avec son motif ; la sélection ne change pas.
+5. Appuyer sur **T** : le moteur produit onze événements visibles du Joueur (« Tour 1 — phase Joueur : fin. », début et fin des phases Hostile et Neutre, « Début du tour 2. », début de la phase Joueur du tour 2, puis les quatre récupérations de P1 à P4). Le journal ne garde que les dix derniers événements visibles : la ligne de fin de la phase Joueur en sort, et il commence à « Tour 1 — phase Hostile : début. ». Il montre, dans cet ordre :
+   - « Tour 1 — phase Hostile : début. » ;
+   - « Tour 1 — phase Hostile : fin. » ;
+   - « Tour 1 — phase Neutre : début. » ;
+   - « Tour 1 — phase Neutre : fin. » ;
+   - « Début du tour 2. » ;
+   - « Tour 2 — phase Joueur : début. » ;
+   - « Tour 2 — P1 récupère : TU 60 → 60, énergie 70 → 90. » ;
+   - « Tour 2 — P2 récupère : TU 60 → 60, énergie 100 → 100. » ;
+   - « Tour 2 — P3 récupère : TU 60 → 60, énergie 20 → 40. » ;
+   - « Tour 2 — P4 récupère : TU 60 → 60, énergie 30 → 50. »
+
+   P1 passe donc à 90 d'énergie. Le panneau affiche « Tour : 2 » et « Phase : Joueur ». Recommencer.
+6. Appuyer sur **6** : les phases passent seules ; message « Bataille suspendue : aucune unité jouable. », tour 1 ; T est refusée.
+7. Appuyer sur **7** : même message, « Bataille suspendue : aucune unité jouable. », tour 1 ; aucun autre libellé de suspension n'apparaît.
+8. **R** réinitialise la variante courante ; **5** revient à la bataille principale.
+9. H2, Hostile cachée, est en (6,1) : rien ne s'y affiche.
+10. **Échap** : retour au prototype, au scénario 1 ; les touches 1 à 4 se comportent comme avant.
+
+### Contrôle fumée de la scène de bataille
+
+Après les contrôles des scénarios 1 à 4, inchangés et dans le même ordre, le contrôle fumée enchaîne celui de la scène de bataille (`BattleSmokeTest.cs`) :
+1. les trois scénarios de la scène sont créés sans erreur par le moteur ;
+2. la touche 5, telle qu'un clavier AZERTY la transmet (« ( » à la position de la touche 5), ouvre la scène : tour 1, phase Joueur, journal de l'entrée en phase ; les unités dessinées sont celles de la vue du Joueur rendue par le moteur, au nombre de 12 ; H2 figure dans les données mais n'est ni dans la vue ni dans le dessin ;
+3. clic sur P1 : sélection ; clic sur H1 : refus du moteur ; clic sur la case de H2 : même réponse qu'une case vide ;
+4. touche T : tour 2, et le journal reçoit exactement les événements visibles du Joueur rendus par le moteur, sans détail des phases Hostile et Neutre ; touche R ;
+5. touche 6 (« - ») : trois phases passées, suspension au tour 1 avec le message unique ; les vues des camps remplissent les conditions du motif interne B-3 ; T est refusée ;
+6. touche 7 (« è ») : même message, tour 1 ; les vues remplissent les conditions du motif interne A-10.3 ; le statut et le journal sont identiques à ceux de la variante 6 ; le panneau et le journal n'affichent aucun autre libellé de suspension ; touche R ;
+7. touche 5, par son seul libellé : retour à la bataille principale ;
+8. touche Échap : retour au prototype, scénario 1 dans son état initial ; la scène du prototype, rechargée, ne relance pas le contrôle fumée.
+
+Le motif interne d'une suspension n'est accessible qu'aux tests .NET : le contrôle fumée vérifie les conditions de chaque motif dans les vues publiques des camps, et le message unique. Avec `--capture=<dossier>`, les images de cette partie sont nommées `bataille-NN-<étape>.png`.
+
+**Vérifié, et limites :** contrôle fumée en mode headless et captures sous Xvfb (rendu OpenGL 3 logiciel de Mesa), en local, lors de la production du lot 1Q. Les touches 5, 6 et 7 sont vérifiées par des événements simulés seulement ; aucun essai sur écran réel, avec un clavier ou une souris physiques, sous macOS ou sous Windows, n'a été fait par Claude Code. Sur un clavier AZERTY de Mac, la touche 6 donne « § » : la reconnaissance par position devrait la prendre en charge, sans vérification.
+
 ## Prérequis
 
 - **SDK .NET 10** (`global.json` du dépôt).
