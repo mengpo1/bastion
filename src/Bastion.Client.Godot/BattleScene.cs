@@ -16,10 +16,18 @@ namespace Bastion.Client;
 /// courante est tenue ici, et chaque sélection est validée par le moteur (QO-03).
 /// </summary>
 /// <remarks>
+/// <para>
 /// Conventions d'interaction reprises de Kowlting (addendum du mandat LOT-1R) : clic gauche au relâchement, sur la case
-/// de l'enfoncement ; clic droit qui désélectionne, sans jamais défaire un déplacement ; repère de sélection en carré
-/// jaune pur ; survol en contour jaune clair ; zone atteignable en vert sourd, le même ensemble servant au dessin et à
-/// l'acceptation du clic ; marche en un seul clic ; un seul message de résultat à la fois.
+/// de l'enfoncement ; clic droit qui désélectionne, sans jamais défaire un déplacement ; repère de sélection jaune pur ;
+/// survol jaune clair ; zone atteignable en vert sourd, le même ensemble servant au dessin et à l'acceptation du clic ;
+/// marche en un seul clic ; un seul message de résultat à la fois.
+/// </para>
+/// <para>
+/// Présentation (addendum correctif nº 2 du lot 1R) : plateau isométrique (<see cref="BattleBoard"/>, projection
+/// <see cref="ViewProjection"/>), commandes de vue (rotation, zoom, panoramique, recadrage, plein écran), bandeau
+/// d'unité et panneau de débogage (<see cref="BattleInterface"/>). Le panneau de débogage garde le texte du panneau et
+/// le journal du lot 1R, sans changement de contenu.
+/// </para>
 /// </remarks>
 public partial class BattleScene : Node2D
 {
@@ -31,32 +39,30 @@ public partial class BattleScene : Node2D
 
     private const int JournalLines = 10;
 
-    // Palette de Kowlting (conventions du LOT-1R) : fond sombre, sol gris bleuté, zone vert sourd, obstacles rouge
-    // brique, Joueur jaune, Hostile cramoisi ; corps en dalle sombre colorée selon le camp. Le Neutre, absent de
-    // Kowlting, reçoit un bleu azur qu'aucune marque de Kowlting n'emploie.
-    private static readonly Color BackgroundColor = new(0.04f, 0.04f, 0.05f);
-    private static readonly Color FloorColor = new(0.25f, 0.28f, 0.32f);
-    private static readonly Color GridLineColor = new(0.14f, 0.16f, 0.19f);
-    private static readonly Color ReachableColor = new(0.30f, 0.55f, 0.35f);
-    private static readonly Color ObstacleColor = new(0.55f, 0.20f, 0.18f);
-    private static readonly Color TraceColor = new(0.92f, 0.62f, 0.72f);
-    private static readonly Color TraceLineColor = new(0.55f, 0.18f, 0.35f);
-    private static readonly Color PlayerColor = new(0.85f, 0.75f, 0.20f);
-    private static readonly Color HostileColor = new(0.86f, 0.18f, 0.42f);
-    private static readonly Color NeutralColor = new(0.30f, 0.62f, 0.95f);
-    private static readonly Color PlayerBodyColor = new(0.50f, 0.50f, 0.53f);
-    private static readonly Color HostileBodyColor = new(0.12f, 0.36f, 0.40f);
-    private static readonly Color NeutralBodyColor = new(0.14f, 0.24f, 0.42f);
-    private static readonly Color SelectionColor = new(1f, 1f, 0f);
-    private static readonly Color HoverColor = new(0.95f, 0.95f, 0.35f);
-    private static readonly Color HeadingColor = new(1f, 1f, 1f);
-    private static readonly Color InkColor = new(0.03f, 0.03f, 0.04f);
-    private static readonly Color TextColor = new(1f, 1f, 1f);
+    /// <summary>Facteur d'un cran de molette, d'un bouton ou d'une touche de zoom.</summary>
+    internal const float ZoomStep = 1.15f;
+
+    /// <summary>Déplacement de la vue par une flèche, en pixels.</summary>
+    internal const float ArrowPanPixels = 48f;
+
+    /// <summary>Pixels de panoramique par unité de défilement à deux doigts (pavé tactile).</summary>
+    private const float PanGesturePixels = 32f;
+
+    /// <summary>Hauteur réservée aux étiquettes au-dessus des unités, dans le cadrage.</summary>
+    private const float LabelReservePixels = 28f;
+
+    /// <summary>Marges de la zone du plateau : bord gauche et droit, haut (sous le message), au-dessus du bandeau.</summary>
+    private const float AreaSideMargin = 16f;
+
+    private const float AreaTop = 64f;
 
     private readonly List<string> _journal = [];
-    private Label _hud = null!;
-    private Label _journalLabel = null!;
+    private BattleInterface _ui = null!;
+    private BattleBoard _board = null!;
+    private bool _leftPressed;
     private GridPosition? _pressedCell;
+    private bool _middlePressed;
+    private Vector2? _pointer;
     private BattleState? _zoneState;
 
     /// <summary>Touche du scénario chargé : 5, 6, 7 ou 8.</summary>
@@ -68,8 +74,11 @@ public partial class BattleScene : Node2D
     /// <summary>Vue du Joueur de l'état courant, rendue par le moteur.</summary>
     internal SideView View { get; private set; } = null!;
 
-    /// <summary>Unités dessinées : celles de la vue du Joueur, les corps en premier pour rester sous les autres.</summary>
-    internal IReadOnlyList<KnownUnit> DrawnUnits { get; private set; } = [];
+    /// <summary>
+    /// Unités réellement peintes par le plateau à son dernier dessin (<see cref="BattleBoard.LastPainted"/>), dans
+    /// l'ordre du peintre ; vide avant le premier dessin.
+    /// </summary>
+    internal IReadOnlyList<KnownUnit> DrawnUnits => _board?.LastPainted ?? [];
 
     /// <summary>Unité sélectionnée, acceptée par le moteur, ou <c>null</c>.</summary>
     internal UnitId? Selected { get; private set; }
@@ -89,7 +98,7 @@ public partial class BattleScene : Node2D
     /// </summary>
     internal IReadOnlyList<GridPosition> Trace { get; private set; } = [];
 
-    /// <summary>Case survolée par le pointeur, ou <c>null</c> hors de la carte.</summary>
+    /// <summary>Case survolée par le pointeur, ou <c>null</c> hors de la carte ou sur l'interface.</summary>
     internal GridPosition? Hovered { get; private set; }
 
     /// <summary>Dernier résultat affiché : un seul message à la fois, remplacé par le suivant.</summary>
@@ -101,164 +110,219 @@ public partial class BattleScene : Node2D
     /// </summary>
     internal IReadOnlyList<string> Journal => _journal;
 
-    internal string HudText => _hud.Text;
+    /// <summary>Texte du panneau du lot 1R, inchangé, montré dans le panneau de débogage et tenu à jour même masqué.</summary>
+    internal string HudText => _ui.Hud.Text;
 
-    internal string JournalText => _journalLabel.Text;
+    /// <summary>Journal affiché, inchangé, montré dans le panneau de débogage et tenu à jour même masqué.</summary>
+    internal string JournalText => _ui.Journal.Text;
+
+    /// <summary>Projection courante du plateau : orientation, zoom et panoramique.</summary>
+    internal ViewProjection Projection => _board.Projection;
+
+    /// <summary>Vrai tant que l'utilisateur n'a ni zoomé ni déplacé la vue : un redimensionnement recadre alors le plateau.</summary>
+    internal bool ViewFitted { get; private set; } = true;
+
+    internal BattleInterface Interface => _ui;
+
+    internal bool DebugVisible => _ui.DebugVisible;
+
+    /// <summary>Nombre de bascules du plein écran demandées (F11 ou bouton) : sans affichage, seule trace observable.</summary>
+    internal int FullscreenToggles { get; private set; }
+
+    internal string TurnText => _ui.Turn.Text;
+
+    internal string MessageText => _ui.Message.Text;
+
+    /// <summary>Zone utile du plateau : la fenêtre, moins le haut des messages et le bandeau.</summary>
+    internal Rect2 BoardArea
+    {
+        get
+        {
+            Vector2 size = GetViewportRect().Size;
+            return new Rect2(AreaSideMargin, AreaTop, size.X - (2f * AreaSideMargin),
+                size.Y - AreaTop - BattleInterface.BannerHeight - BattleInterface.Margin);
+        }
+    }
+
+    /// <summary>Cases infranchissables et murs dessinés atténués parce qu'ils masquent la case survolée ou une unité connue.</summary>
+    internal HashSet<(GridPosition Cell, Direction? Edge)> MaskingVolumes => _board.MaskingVolumes(Frame());
+
+    /// <summary>Unités non-Joueur dessinées atténuées parce qu'elles masquent la case survolée ou l'unité sélectionnée.</summary>
+    internal HashSet<UnitId> MaskingUnits => _board.MaskingUnits(Frame());
 
     public override void _Ready()
     {
-        _hud = GetNode<Label>("Hud");
-        _journalLabel = GetNode<Label>("Journal");
+        WindowSetup.AdaptOnce();
+        _ui = new BattleInterface(this, new BattleCommands(
+            EndTurn: EndPlayerPhase,
+            ToggleDebug: ToggleDebug,
+            RotateLeft: RotateLeft,
+            RotateRight: RotateRight,
+            ZoomIn: () => ZoomAtCenter(ZoomStep),
+            ZoomOut: () => ZoomAtCenter(1f / ZoomStep),
+            ToggleFullscreen: ToggleFullscreen,
+            PointerLeftBoard: PointerLeftBoard));
+        GetViewport().SizeChanged += OnViewportResized;
         Load(BattleScenarios.Main, "Bataille principale chargée (touche 5).");
     }
+
+    public override void _ExitTree() => GetViewport().SizeChanged -= OnViewportResized;
 
     public override void _UnhandledInput(InputEvent @event)
     {
         switch (@event)
         {
             // Clic gauche au relâchement, seulement si l'enfoncement visait la même case (convention de Kowlting).
+            // Un enfoncement sur l'interface n'atteint pas le plateau : son relâchement n'y produit rien.
             case InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } press:
-                _pressedCell = CellAt(press.Position);
+                _leftPressed = true;
+                _pressedCell = ClickedCell(press.Position);
                 break;
             case InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: false } release:
-                GridPosition? pressed = _pressedCell;
-                _pressedCell = null;
-                if (pressed is GridPosition cell && cell == CellAt(release.Position))
+                if (_leftPressed)
                 {
-                    LeftClick(cell);
+                    _leftPressed = false;
+                    GridPosition cell = ClickedCell(release.Position);
+                    if (cell == _pressedCell)
+                    {
+                        LeftClick(cell);
+                    }
                 }
 
                 break;
             case InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true }:
                 Deselect();
                 break;
-            case InputEventMouseMotion motion:
-                Hover(CellAt(motion.Position));
+            case InputEventMouseButton { ButtonIndex: MouseButton.Middle } middle:
+                _middlePressed = middle.Pressed;
                 break;
-            case InputEventKey { Pressed: true, Echo: false } key:
-                if (key.Keycode == Key.Escape)
+            case InputEventMouseButton { ButtonIndex: MouseButton.WheelUp or MouseButton.WheelDown, Pressed: true } wheel:
+                float notches = wheel.Factor > 0f ? wheel.Factor : 1f;
+                ZoomAt(wheel.Position, Mathf.Pow(ZoomStep, wheel.ButtonIndex == MouseButton.WheelUp ? notches : -notches));
+                break;
+            case InputEventMouseMotion motion:
+                if (_middlePressed || (motion.ButtonMask & MouseButtonMask.Middle) != 0)
                 {
-                    GetTree().ChangeSceneToFile(PrototypePath);
-                }
-                else if (key.Keycode == Key.R)
-                {
-                    // Commande de débogage, et non règle de gameplay : recrée et recommence le scénario courant.
-                    Load(Scenario, $"{Capitalized(BattleScenarios.Title(Scenario))} réinitialisée (touche R).");
-                }
-                else if (key.Keycode == Key.T)
-                {
-                    EndPlayerPhase();
-                }
-                else if (ScenarioKey(key) is int scenario)
-                {
-                    Load(scenario, $"{Capitalized(BattleScenarios.Title(scenario))} chargée (touche {scenario}).");
+                    PanBy(motion.Relative);
                 }
 
+                _pointer = motion.Position;
+                UpdateHover();
+                break;
+            case InputEventMagnifyGesture magnify when magnify.Factor > 0f:
+                ZoomAt(magnify.Position, magnify.Factor);
+                break;
+            case InputEventPanGesture pan:
+                PanBy(-pan.Delta * PanGesturePixels);
+                break;
+            case InputEventKey { Pressed: true } key:
+                KeyPressed(key);
                 break;
         }
     }
 
     public override void _Draw()
     {
-        TacticalMap map = View.Map;
-        DrawRect(new Rect2(Vector2.Zero, GetViewportRect().Size), BackgroundColor);
-        for (int row = 0; row < map.Rows; row++)
-        {
-            for (int column = 0; column < map.Columns; column++)
-            {
-                var cell = new GridPosition(column, row);
-                Rect2 rect = CellRect(cell);
-                Color fill = map.IsBlocked(cell) ? ObstacleColor
-                    : Trace.Contains(cell) ? TraceColor
-                    : Zone is { } zone && zone.Contains(cell) ? ReachableColor
-                    : FloorColor;
-                DrawRect(rect, fill);
-                DrawRect(rect, GridLineColor, filled: false, width: 1f);
-                if (map.IsBlocked(cell))
-                {
-                    DrawLine(rect.Position, rect.End, BackgroundColor, 2f);
-                    DrawLine(new Vector2(rect.End.X, rect.Position.Y), new Vector2(rect.Position.X, rect.End.Y), BackgroundColor, 2f);
-                }
-            }
-        }
-
-        // Murs : lus sur les arêtes est et sud de chaque case, tracés à l'épaisseur donnée par le moteur.
-        float scale = PixelsPerMillimetre(map);
-        for (int row = 0; row < map.Rows; row++)
-        {
-            for (int column = 0; column < map.Columns; column++)
-            {
-                var cell = new GridPosition(column, row);
-                Rect2 rect = CellRect(cell);
-                if (column + 1 < map.Columns && map.WallBetween(cell, Direction.E) is WallType east)
-                {
-                    DrawLine(new Vector2(rect.End.X, rect.Position.Y), rect.End, ObstacleColor, east.ThicknessMm * scale);
-                }
-
-                if (row + 1 < map.Rows && map.WallBetween(cell, Direction.S) is WallType south)
-                {
-                    DrawLine(new Vector2(rect.Position.X, rect.End.Y), rect.End, ObstacleColor, south.ThicknessMm * scale);
-                }
-            }
-        }
-
-        if (Trace.Count > 1)
-        {
-            DrawPolyline(Trace.Select(CellCenter).ToArray(), TraceLineColor, 3f);
-        }
-
-        foreach (KnownUnit unit in DrawnUnits)
-        {
-            DrawUnit(unit, scale);
-        }
-
-        if (Selected is UnitId selected && View.Units.FirstOrDefault(unit => unit.Id == selected) is { } selectedUnit)
-        {
-            DrawRect(CellRect(selectedUnit.Position).Grow(-2f), SelectionColor, filled: false, width: 3f);
-        }
-
-        // Le survol passe devant le repère de sélection (convention de Kowlting).
-        if (Hovered is GridPosition hovered)
-        {
-            DrawRect(CellRect(hovered).Grow(-5f), HoverColor, filled: false, width: 2f);
-        }
-
-        DrawLegend(map);
+        DrawRect(new Rect2(Vector2.Zero, GetViewportRect().Size), BattleBoard.BackgroundColor);
+        _board.Draw(this, Frame());
     }
 
     // ------------------------------------------------------------------------------------------------
-    // Projection : seul endroit où les cases deviennent des pixels, et inversement. Vue du dessus, case carrée.
-    // Un client isométrique ne changerait que ces fonctions et le dessin des emprises (DrawUnit).
+    // Visée : seul passage entre l'écran et les cases, par la projection du plateau.
     // ------------------------------------------------------------------------------------------------
 
-    private const float CellPixels = 60f;
-    private static readonly Vector2 GridOrigin = new(24f, 24f);
+    /// <summary>
+    /// Case visée par un point de l'écran : celle du soldat du Joueur (ni mort ni inconscient) dessiné le plus devant dont
+    /// la silhouette contient le point, sinon la case du sol sous le point ; <c>null</c> hors de la carte.
+    /// </summary>
+    internal GridPosition? PickAt(Vector2 screen) => _board.PickAt(View, screen);
 
-    /// <summary>Rectangle, en pixels, d'une case de la carte.</summary>
-    private static Rect2 CellRect(GridPosition cell) =>
-        new(GridOrigin + new Vector2(cell.Column, cell.Row) * CellPixels, CellPixels, CellPixels);
+    /// <summary>Centre du losange au sol d'une case, à l'écran, dans la vue courante.</summary>
+    internal Vector2 ScreenPointOf(GridPosition cell) => _board.ScreenPointOf(cell);
 
-    /// <summary>Centre, en pixels, d'une case de la carte.</summary>
-    internal static Vector2 CellCenter(GridPosition cell) => CellRect(cell).GetCenter();
+    /// <summary>
+    /// Case d'un enfoncement ou d'un relâchement du clic gauche : celle que vise <see cref="PickAt"/> ; hors de la
+    /// carte, la case brute, non bornée, du sol sous le pointeur. Comme au lot 1R, deux points hors de la carte ne font
+    /// un clic que s'ils sont dans la même case brute ; ce clic-là reçoit le message « Clic hors de la carte ».
+    /// </summary>
+    private GridPosition ClickedCell(Vector2 screen) => PickAt(screen) ?? Projection.CellAt(screen);
 
-    /// <summary>Case qui contient un point de l'écran : réciproque exacte de <see cref="CellRect"/>.</summary>
-    internal static GridPosition CellAt(Vector2 position)
+    private BoardFrame Frame()
     {
-        Vector2 local = (position - GridOrigin) / CellPixels;
-        return new GridPosition(Mathf.FloorToInt(local.X), Mathf.FloorToInt(local.Y));
+        Rect2 area = BoardArea;
+        return new BoardFrame(View, Zone, Trace, Selected, Hovered, DebugVisible, area.Position, area.Size);
     }
-
-    /// <summary>Échelle du dessin des volumes réels et des murs : pixels par millimètre.</summary>
-    private static float PixelsPerMillimetre(TacticalMap map) => CellPixels / map.CellWidthMm;
 
     // ------------------------------------------------------------------------------------------------
     // Commandes
     // ------------------------------------------------------------------------------------------------
 
+    private void KeyPressed(InputEventKey key)
+    {
+        // La répétition automatique ne sert qu'au déplacement de la vue par les flèches.
+        if (ArrowPan(key.Keycode) is Vector2 arrow)
+        {
+            PanBy(arrow);
+            return;
+        }
+
+        if (key.Echo)
+        {
+            return;
+        }
+
+        switch (key.Keycode)
+        {
+            case Key.Escape:
+                GetTree().ChangeSceneToFile(PrototypePath);
+                return;
+            case Key.R:
+                // Commande de débogage, et non règle de gameplay : recrée et recommence le scénario courant.
+                Load(Scenario, $"{Capitalized(BattleScenarios.Title(Scenario))} réinitialisée (touche R).");
+                return;
+            case Key.T:
+                EndPlayerPhase();
+                return;
+            case Key.Q:
+                RotateLeft();
+                return;
+            case Key.E:
+                RotateRight();
+                return;
+            case Key.KpAdd:
+                ZoomAtCenter(ZoomStep);
+                return;
+            case Key.KpSubtract:
+                ZoomAtCenter(1f / ZoomStep);
+                return;
+            case Key.Home:
+                ResetView();
+                return;
+            case Key.F11:
+                ToggleFullscreen();
+                return;
+        }
+
+        if (ScenarioKey(key) is int scenario)
+        {
+            Load(scenario, $"{Capitalized(BattleScenarios.Title(scenario))} chargée (touche {scenario}).");
+        }
+    }
+
+    /// <summary>Déplacement de la vue d'une flèche : la vue glisse vers la flèche, donc le plateau dans l'autre sens.</summary>
+    private static Vector2? ArrowPan(Key key) => key switch
+    {
+        Key.Left => new Vector2(ArrowPanPixels, 0f),
+        Key.Right => new Vector2(-ArrowPanPixels, 0f),
+        Key.Up => new Vector2(0f, ArrowPanPixels),
+        Key.Down => new Vector2(0f, -ArrowPanPixels),
+        _ => null,
+    };
+
     /// <summary>
     /// Scénario d'une touche 5 à 8 de la rangée des chiffres, reconnue par son libellé (clavier QWERTY) ou par sa
     /// position (clavier AZERTY, où ces touches donnent « ( », « - », « è » et « _ » sans la touche Maj) ; sinon
-    /// <c>null</c>.
+    /// <c>null</c>. Le « - » de la rangée des chiffres n'est donc pas une touche de zoom : seul le − du pavé l'est.
     /// </summary>
     private static int? ScenarioKey(InputEventKey key)
     {
@@ -275,6 +339,75 @@ public partial class BattleScene : Node2D
     }
 
     private static string Capitalized(string text) => char.ToUpperInvariant(text[0]) + text[1..];
+
+    private void RotateLeft() => ChangeView(Projection.RotateLeft, adjusts: false);
+
+    private void RotateRight() => ChangeView(Projection.RotateRight, adjusts: false);
+
+    private void ZoomAt(Vector2 screen, float factor) => ChangeView(() => Projection.ZoomAt(screen, factor), adjusts: true);
+
+    private void ZoomAtCenter(float factor) => ZoomAt(BoardArea.GetCenter(), factor);
+
+    private void PanBy(Vector2 delta) => ChangeView(() => Projection.Pan(delta), adjusts: true);
+
+    /// <summary>Recadre le plateau dans sa zone (touche Origine) : la vue suit de nouveau la taille de la fenêtre.</summary>
+    private void ResetView()
+    {
+        ViewFitted = true;
+        ChangeView(FitView, adjusts: false);
+    }
+
+    /// <summary>Change la vue, sans effet de jeu : la case survolée est relue sous le pointeur, puis le plateau redessiné.</summary>
+    private void ChangeView(Action change, bool adjusts)
+    {
+        change();
+        if (adjusts)
+        {
+            ViewFitted = false;
+        }
+
+        UpdateHover();
+        QueueRedraw();
+    }
+
+    private void FitView()
+    {
+        Rect2 area = BoardArea;
+        float tallest = View.Units.Select(unit => (float)unit.HeightMm).DefaultIfEmpty(0f).Max();
+        Projection.Fit(area.Position, area.Size, Mathf.Max(_board.WallHeightMm, tallest), LabelReservePixels);
+    }
+
+    private void OnViewportResized()
+    {
+        if (ViewFitted && _board is not null)
+        {
+            FitView();
+        }
+
+        UpdateHover();
+        QueueRedraw();
+    }
+
+    private void ToggleDebug()
+    {
+        _ui.SetDebugVisible(!_ui.DebugVisible);
+        QueueRedraw();
+    }
+
+    private void ToggleFullscreen()
+    {
+        FullscreenToggles++;
+        DisplayServer.WindowSetMode(DisplayServer.WindowGetMode() is DisplayServer.WindowMode.Fullscreen or DisplayServer.WindowMode.ExclusiveFullscreen
+            ? DisplayServer.WindowMode.Windowed
+            : DisplayServer.WindowMode.Fullscreen);
+    }
+
+    /// <summary>Le pointeur entre sur l'interface : plus aucune case n'est survolée.</summary>
+    private void PointerLeftBoard()
+    {
+        _pointer = null;
+        UpdateHover();
+    }
 
     /// <summary>Crée le scénario par le moteur, puis ouvre sa première phase ; la sélection et le journal repartent de zéro.</summary>
     private void Load(int scenario, string message)
@@ -295,6 +428,24 @@ public partial class BattleScene : Node2D
         _journal.Clear();
         AppendVisibleEvents(begun);
         LastResult = $"{message} {begun.Message}";
+
+        // La vue (orientation, zoom, panoramique) est gardée d'un scénario à l'autre tant que la carte a les mêmes
+        // dimensions ; une autre carte reçoit une vue neuve. Une vue que l'utilisateur n'a ni zoomée ni déplacée est
+        // recadrée sur le scénario chargé, dont les unités les plus hautes fixent la marge du haut.
+        TacticalMap map = State.Map;
+        if (_board is null || _board.Projection.Columns != map.Columns || _board.Projection.Rows != map.Rows
+            || _board.Projection.CellWidthMm != map.CellWidthMm)
+        {
+            _board = new BattleBoard(new ViewProjection(map.Columns, map.Rows, map.CellWidthMm));
+            ViewFitted = true;
+        }
+
+        View = State.ViewOf(Side.Player);
+        if (ViewFitted)
+        {
+            FitView();
+        }
+
         Refresh();
     }
 
@@ -320,10 +471,10 @@ public partial class BattleScene : Node2D
     /// de marche, que le moteur refuse et dont le refus s'affiche, sauf si la bataille n'a pas de marche : le clic garde
     /// alors son effet de la tranche I1.
     /// </summary>
-    private void LeftClick(GridPosition cell)
+    private void LeftClick(GridPosition? target)
     {
         Trace = [];
-        if (!View.Map.Contains(cell))
+        if (target is not GridPosition cell || !View.Map.Contains(cell))
         {
             LastResult = "Clic hors de la carte : aucune sélection.";
             Refresh();
@@ -424,10 +575,10 @@ public partial class BattleScene : Node2D
         Refresh();
     }
 
-    /// <summary>Survol : il ne décide, ne modifie et ne coûte rien ; il ne change que le contour dessiné.</summary>
-    private void Hover(GridPosition cell)
+    /// <summary>Survol : il ne décide, ne modifie et ne coûte rien ; il ne change que le dessin.</summary>
+    private void UpdateHover()
     {
-        GridPosition? hovered = View.Map.Contains(cell) ? cell : null;
+        GridPosition? hovered = _pointer is Vector2 pointer ? PickAt(pointer) : null;
         if (hovered != Hovered)
         {
             Hovered = hovered;
@@ -438,13 +589,13 @@ public partial class BattleScene : Node2D
     private void AppendVisibleEvents(BattleProgress progress) =>
         _journal.AddRange(progress.EventsVisibleTo(Side.Player).Select(phaseEvent => phaseEvent.Message));
 
-    /// <summary>Relit la vue du Joueur et, si besoin, la zone de l'unité sélectionnée, puis met à jour le panneau, le journal et le dessin.</summary>
+    /// <summary>
+    /// Relit la vue du Joueur et, si besoin, la zone de l'unité sélectionnée, puis met à jour le message, l'indicateur
+    /// de tour, le bandeau, le panneau et le journal de débogage, et le dessin.
+    /// </summary>
     private void Refresh()
     {
         View = State.ViewOf(Side.Player);
-        DrawnUnits = View.Units
-            .OrderBy(unit => unit.Condition is UnitCondition.Unconscious or UnitCondition.Dead ? 0 : 1)
-            .ToList();
         if (Selected is not UnitId walker)
         {
             Zone = null;
@@ -454,6 +605,14 @@ public partial class BattleScene : Node2D
             Zone = BattleRules.ComputeReachableZone(State, walker);
             _zoneState = State;
         }
+
+        _ui.Message.Text = LastResult;
+        bool suspended = State.Status == BattleStatus.Suspended;
+        _ui.SetTurn(suspended
+            ? $"Tour {State.Turn} — {BattleRules.SuspendedMessage}"
+            : State.ActiveSide == Side.Player ? $"Tour {State.Turn} — Phase du Joueur" : $"Tour {State.Turn} — Phase : {BattleRules.Label(State.ActiveSide)}",
+            suspended);
+        RefreshBanner();
 
         var hud = new StringBuilder();
         hud.Append("Bastion — scène de bataille (MEC-0006, tranches I1 et I2)\n");
@@ -487,10 +646,33 @@ public partial class BattleScene : Node2D
         hud.Append("7 : variante 7\n");
         hud.Append("8 : bataille de marche\n");
         hud.Append("Échap : retour au prototype");
-        _hud.Text = hud.ToString();
+        _ui.Hud.Text = hud.ToString();
 
-        _journalLabel.Text = "Journal du Joueur (événements visibles) :\n" + string.Join("\n", _journal.TakeLast(JournalLines));
+        _ui.Journal.Text = "Journal du Joueur (événements visibles) :\n" + string.Join("\n", _journal.TakeLast(JournalLines));
+        UpdateHover();
         QueueRedraw();
+    }
+
+    /// <summary>Bandeau : identité et ressources de l'unité sélectionnée, lues dans la vue du Joueur ; sinon une invite.</summary>
+    private void RefreshBanner()
+    {
+        if (Selected is UnitId selected && View.Units.FirstOrDefault(unit => unit.Id == selected) is { } unit)
+        {
+            UnitResources? resources = unit.Resources;
+            _ui.ShowUnit(
+                $"{unit.Id} — {BattleRules.Label(unit.Side)}",
+                $"État : {BattleRules.Label(unit.Condition)}\nPosture : {BattleRules.Label(unit.Posture)}",
+                resources is null ? "—" : $"{resources.Tu} / {resources.MaxTu}",
+                resources?.Tu ?? 0,
+                resources?.MaxTu ?? 1,
+                resources is null ? "—" : $"{resources.Energy} / {resources.MaxEnergy}",
+                resources?.Energy ?? 0,
+                resources?.MaxEnergy ?? 1);
+        }
+        else
+        {
+            _ui.ShowInvite("Aucune unité sélectionnée", "Clic gauche sur une unité du Joueur (jaune) pour la sélectionner.");
+        }
     }
 
     /// <summary>Pas du dernier déplacement tracé, avec le passage de chaque pas diagonal, ou « aucun ».</summary>
@@ -506,136 +688,5 @@ public partial class BattleScene : Node2D
         BattleStatus.AwaitingPlayer => "en attente des ordres du Joueur",
         BattleStatus.Suspended => BattleRules.SuspendedMessage,
         _ => status.ToString(),
-    };
-
-    /// <summary>
-    /// Dessine une unité selon son emprise réelle orientée (A8 : largeur perpendiculaire à la face, profondeur selon
-    /// la face), en couleur de son camp ; un corps en dalle sombre de la couleur de son camp, barrée ; marque d'état et
-    /// de posture, trait d'orientation.
-    /// </summary>
-    private void DrawUnit(KnownUnit unit, float scale)
-    {
-        float angle = (int)unit.Orientation * Mathf.Pi / 4f;
-        var forward = new Vector2(Mathf.Sin(angle), -Mathf.Cos(angle));
-        var right = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
-        Vector2 center = CellCenter(unit.Position);
-        Vector2 lateral = right * (unit.WidthMm * scale / 2f);
-        Vector2 longitudinal = forward * (unit.DepthMm * scale / 2f);
-        Vector2[] corners =
-        [
-            center + lateral + longitudinal,
-            center + lateral - longitudinal,
-            center - lateral - longitudinal,
-            center - lateral + longitudinal,
-        ];
-
-        Color side = SideColor(unit.Side);
-        bool body = unit.Condition is UnitCondition.Unconscious or UnitCondition.Dead;
-        Color fill = unit.Condition switch
-        {
-            UnitCondition.ConsciousFit => side,
-            UnitCondition.ConsciousUnfit => side.Lerp(FloorColor, 0.5f),
-            UnitCondition.Unconscious => BodyColor(unit.Side).Lerp(side, 0.35f),
-            _ => BodyColor(unit.Side),
-        };
-        DrawColoredPolygon(corners, fill);
-        DrawPolyline([.. corners, corners[0]], body ? side : side.Darkened(0.45f), body ? 1.5f : 2f);
-        if (body)
-        {
-            DrawLine(corners[0], corners[2], side, 1.5f);
-            DrawLine(corners[1], corners[3], side, 1.5f);
-        }
-
-        Vector2 tip = center + forward * (unit.DepthMm * scale / 2f + 6f);
-        DrawLine(center, tip, InkColor, 4f);
-        DrawLine(center, tip, HeadingColor, 2f);
-
-        Font font = ThemeDB.FallbackFont;
-        string mark = $"{ConditionMark(unit.Condition)} {PostureMark(unit.Posture)}";
-        DrawLabel(font, center + new Vector2(0f, -1f), unit.Id.ToString());
-        DrawLabel(font, center + new Vector2(0f, 11f), mark);
-    }
-
-    private void DrawLabel(Font font, Vector2 baseline, string text)
-    {
-        const int Size = 11;
-        const float Width = 60f;
-        Vector2 position = baseline - new Vector2(Width / 2f, 0f);
-        DrawStringOutline(font, position, text, HorizontalAlignment.Center, Width, Size, 3, InkColor);
-        DrawString(font, position, text, HorizontalAlignment.Center, Width, Size, TextColor);
-    }
-
-    /// <summary>Légende sous la carte : couleurs des camps, zone, chemin, repères, obstacles ; marques d'état et de posture.</summary>
-    private void DrawLegend(TacticalMap map)
-    {
-        Font font = ThemeDB.FallbackFont;
-        const int FontSize = 12;
-        const float Swatch = 14f;
-        float top = CellRect(new GridPosition(0, map.Rows)).Position.Y + 10f;
-        var entries = new (string Text, Color Color, bool Outline)[]
-        {
-            ("Joueur", PlayerColor, false),
-            ("Hostile", HostileColor, false),
-            ("Neutre", NeutralColor, false),
-            ("obstacle, mur", ObstacleColor, false),
-            ("zone atteignable", ReachableColor, false),
-            ("chemin exécuté", TraceColor, false),
-            ("sélection", SelectionColor, true),
-            ("survol", HoverColor, true),
-        };
-        for (int index = 0; index < entries.Length; index++)
-        {
-            var position = new Vector2(GridOrigin.X + index % 4 * 120f, top + index / 4 * 18f);
-            var rect = new Rect2(position, Swatch, Swatch);
-            if (entries[index].Outline)
-            {
-                DrawRect(rect, entries[index].Color, filled: false, width: 2f);
-            }
-            else
-            {
-                DrawRect(rect, entries[index].Color);
-            }
-
-            DrawString(font, position + new Vector2(Swatch + 6f, 12f), entries[index].Text, fontSize: FontSize);
-        }
-
-        string[] lines =
-        [
-            "État : A apte, I inapte, Z inconscient, M mort ; corps en dalle sombre barrée.",
-            "Posture : D debout, G agenouillé, C couché. Trait blanc : face.",
-        ];
-        for (int index = 0; index < lines.Length; index++)
-        {
-            DrawString(font, new Vector2(GridOrigin.X, top + 48f + index * 15f), lines[index], fontSize: FontSize);
-        }
-    }
-
-    private static Color SideColor(Side side) => side switch
-    {
-        Side.Player => PlayerColor,
-        Side.Hostile => HostileColor,
-        _ => NeutralColor,
-    };
-
-    private static Color BodyColor(Side side) => side switch
-    {
-        Side.Player => PlayerBodyColor,
-        Side.Hostile => HostileBodyColor,
-        _ => NeutralBodyColor,
-    };
-
-    private static string ConditionMark(UnitCondition condition) => condition switch
-    {
-        UnitCondition.ConsciousFit => "A",
-        UnitCondition.ConsciousUnfit => "I",
-        UnitCondition.Unconscious => "Z",
-        _ => "M",
-    };
-
-    private static string PostureMark(Posture posture) => posture switch
-    {
-        Posture.Standing => "D",
-        Posture.Kneeling => "G",
-        _ => "C",
     };
 }

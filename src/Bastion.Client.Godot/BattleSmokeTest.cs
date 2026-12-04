@@ -17,6 +17,12 @@ namespace Bastion.Client;
 /// sont contrôlées ici par les conditions de leur motif, lues dans les vues publiques des camps, et par le message
 /// unique de suspension (1Q-A10.3).
 /// </summary>
+/// <remarks>
+/// Depuis l'addendum correctif nº 2 du lot 1R, le plateau est isométrique : chaque clic vise un point rendu par la
+/// projection de la scène (<see cref="Aim"/>), dont la scène confirme qu'il désigne bien la case voulue
+/// (<see cref="BattleScene.PickAt"/>). Une dernière section contrôle la présentation : panneau de débogage, bandeau,
+/// bouton de fin de tour, commandes de vue, clic sur le bandeau, atténuation et fenêtre.
+/// </remarks>
 internal static class BattleSmokeTest
 {
     private static readonly UnitId P1 = new("P1");
@@ -113,7 +119,7 @@ internal static class BattleSmokeTest
 
         // Clic sur P1 : sélection acceptée par le moteur, sans changement d'état.
         BattleState beforeClicks = battle.State;
-        Click(root, BattleScene.CellCenter(new GridPosition(1, 4)));
+        Click(root, Aim(battle, new GridPosition(1, 4)));
         await Settle("clic-p1");
         Check(battle.Selected == P1 && ReferenceEquals(battle.State, beforeClicks)
             && battle.LastResult == BattleRules.CheckSelection(beforeClicks, P1).Message
@@ -123,14 +129,14 @@ internal static class BattleSmokeTest
 
         // Clic sur H1, déclarée connue : refus typé, sélection et état inchangés.
         SelectionResult expectedH1 = BattleRules.CheckSelection(beforeClicks, H1);
-        Click(root, BattleScene.CellCenter(new GridPosition(5, 1)));
+        Click(root, Aim(battle, new GridPosition(5, 1)));
         await Settle("clic-h1");
         Check(expectedH1.Refusal == BattleCommandRefusal.NotOwnUnit && battle.Selected == P1
             && ReferenceEquals(battle.State, beforeClicks) && battle.LastResult == expectedH1.Message,
             $"clic sur H1 : refus du moteur, sélection et état inchangés ({battle.LastResult})");
 
         // Case de H2, cachée : même réponse qu'une case vide ; le moteur traite H2 comme une unité inexistante.
-        Click(root, BattleScene.CellCenter(HiddenCell));
+        Click(root, Aim(battle, HiddenCell));
         await Settle("clic-h2");
         Check(battle.LastResult == $"Aucune unité connue en {HiddenCell} : aucune sélection." && battle.Selected == P1
             && BattleRules.CheckSelection(beforeClicks, BattleScenarios.HiddenUnit).Refusal == BattleCommandRefusal.UnknownUnit
@@ -234,6 +240,9 @@ internal static class BattleSmokeTest
 
         // Lot 1R (MEC-0006, tranche I2) : bataille de marche, après tous les contrôles de la tranche I1.
         await WalkAsync(tree, Check, Settle);
+
+        // Addendum correctif nº 2 du lot 1R : présentation, commandes de vue, bandeau, débogage, fenêtre.
+        await PresentationAsync(tree, Check, Settle);
         return failures;
 
         void CheckSuspended(int key, BattleProgress expected, string when)
@@ -302,7 +311,7 @@ internal static class BattleSmokeTest
         // Clic sur P2 : sélection ; la zone affichée est celle du moteur.
         BattleState state = scene.State;
         ReachableZone expectedZone = BattleRules.ComputeReachableZone(state, p2);
-        Click(root, BattleScene.CellCenter(new GridPosition(0, 3)));
+        Click(root, Aim(scene, new GridPosition(0, 3)));
         await settle("i2-clic-p2");
         ReachableZone? zone = scene.Zone;
         check(scene.Selected == p2 && ReferenceEquals(scene.State, state) && zone is { Accepted: true }
@@ -327,14 +336,14 @@ internal static class BattleSmokeTest
 
         // Clic droit : désélection, sans défaire le déplacement.
         state = scene.State;
-        RightClick(root, BattleScene.CellCenter(new GridPosition(6, 0)));
+        RightClick(root, Aim(scene, new GridPosition(6, 0)));
         await settle("i2-clic-droit");
         check(scene.Selected is null && scene.Zone is null && scene.Trace.Count == 0 && ReferenceEquals(scene.State, state)
             && scene.LastResult == "Aucune unité sélectionnée (clic droit)." && scene.HudText.Contains("Unité sélectionnée : aucune\n", StringComparison.Ordinal),
             "clic droit : désélection et trace effacée ; le déplacement de P2 n'est pas défait");
 
         // P1 contourne N1, puis passe en diagonale près de H2, orientée NE : passage retenu par le moteur.
-        Click(root, BattleScene.CellCenter(new GridPosition(0, 1)));
+        Click(root, Aim(scene, new GridPosition(0, 1)));
         await settle("i2-clic-p1");
         check(scene.Selected == p1 && scene.Zone is { Accepted: true }, $"clic sur P1 : sélection et zone ({scene.Zone?.Message})");
         await Walk(scene, p1, new GridPosition(3, 1), "i2-marche-n1", "autour de N1");
@@ -352,7 +361,7 @@ internal static class BattleSmokeTest
         state = scene.State;
         var besideH1 = new GridPosition(5, 4);
         WalkResult expectedOutside = BattleRules.OrderWalk(state, p1, besideH1);
-        Click(root, BattleScene.CellCenter(besideH1));
+        Click(root, Aim(scene, besideH1));
         await settle("i2-hors-zone");
         check(expectedOutside.Refusal == BattleCommandRefusal.DestinationOutsideZone && !scene.Zone!.Contains(besideH1)
             && !scene.Zone.Contains(new GridPosition(7, 4)) && ReferenceEquals(scene.State, state)
@@ -361,26 +370,26 @@ internal static class BattleSmokeTest
 
         // Clic au relâchement : enfoncement et relâchement sur deux cases différentes, aucun effet.
         string before = scene.LastResult;
-        Press(root, BattleScene.CellCenter(new GridPosition(2, 0)), true);
-        Press(root, BattleScene.CellCenter(new GridPosition(3, 0)), false);
+        Press(root, Aim(scene, new GridPosition(2, 0)), true);
+        Press(root, Aim(scene, new GridPosition(3, 0)), false);
         await settle("i2-glisser");
         check(ReferenceEquals(scene.State, state) && scene.Selected == p1 && scene.LastResult == before,
             "clic gauche enfoncé en (2,0) et relâché en (3,0) : aucun effet");
 
         // Survol : contour sur la case survolée, sans effet.
-        Move(root, BattleScene.CellCenter(new GridPosition(2, 0)));
+        Move(root, Aim(scene, new GridPosition(2, 0)));
         await settle("i2-survol");
         check(scene.Hovered == new GridPosition(2, 0) && ReferenceEquals(scene.State, state) && scene.LastResult == before,
             "survol de (2,0) : case survolée repérée, rien d'autre ne change");
 
         // P3, agenouillée : sélectionnable, mais tout ordre de marche est refusé, sans redressement.
-        Click(root, BattleScene.CellCenter(new GridPosition(0, 5)));
+        Click(root, Aim(scene, new GridPosition(0, 5)));
         await settle("i2-clic-p3");
         WalkResult expectedKneeling = BattleRules.OrderWalk(state, p3, new GridPosition(1, 4));
         check(scene.Selected == p3 && scene.Zone is { Refusal: BattleCommandRefusal.NotStanding }
             && scene.HudText.Contains($"  {BattleRules.ComputeReachableZone(state, p3).Message}\n", StringComparison.Ordinal),
             $"clic sur P3, agenouillée : sélection, zone refusée ({scene.Zone?.Message})");
-        Click(root, BattleScene.CellCenter(new GridPosition(1, 4)));
+        Click(root, Aim(scene, new GridPosition(1, 4)));
         await settle("i2-p3-refus");
         check(expectedKneeling.Refusal == BattleCommandRefusal.NotStanding && ReferenceEquals(scene.State, state)
             && scene.LastResult == expectedKneeling.Message
@@ -388,7 +397,7 @@ internal static class BattleSmokeTest
             $"P3 : ordre de marche refusé, posture non debout, état inchangé ({scene.LastResult})");
 
         // P4 : 24 TU par tour. Marches successives vers la case la plus coûteuse de la zone, jusqu'à l'épuisement.
-        Click(root, BattleScene.CellCenter(new GridPosition(1, 5)));
+        Click(root, Aim(scene, new GridPosition(1, 5)));
         await settle("i2-clic-p4");
         int walks = 0;
         while (scene.Zone is { Accepted: true, Cells.Count: > 0 } current && walks < 8)
@@ -418,7 +427,7 @@ internal static class BattleSmokeTest
         // Contact (étape 8 du livrable 4 du LOT-1P) : un pas N fait glisser P6 le long de P5, jusqu'au contact exact.
         state = scene.State;
         ReachableZone expectedSix = BattleRules.ComputeReachableZone(state, p6);
-        Click(root, BattleScene.CellCenter(new GridPosition(7, 3)));
+        Click(root, Aim(scene, new GridPosition(7, 3)));
         await settle("i2-clic-p6");
         check(scene.Selected == p6 && ReferenceEquals(scene.State, state) && scene.Zone is { Accepted: true } sixZone
             && sixZone.Cells.SequenceEqual(expectedSix.Cells) && scene.HudText.Contains("  case : (7,3), face : N\n", StringComparison.Ordinal),
@@ -447,7 +456,7 @@ internal static class BattleSmokeTest
             && sixAfter.Cells.All(cell => sixAfter.PathTo(cell)!.Steps.All(step => step == Direction.N)),
             $"après le contact : zone de P6 redessinée, celle du moteur, non vide, faite de seuls pas N ({sixAfter.Message})");
         ReachableZone fiveAfter = BattleRules.ComputeReachableZone(state, p5);
-        Click(root, BattleScene.CellCenter(five.Position));
+        Click(root, Aim(scene, five.Position));
         await settle("i2-clic-p5");
         check(scene.Selected == p5 && ReferenceEquals(scene.State, state) && scene.Zone is { Accepted: true } shownFive
             && shownFive.Cells.SequenceEqual(fiveAfter.Cells) && fiveAfter.Cells.Count > 0
@@ -475,7 +484,8 @@ internal static class BattleSmokeTest
             WalkResult expected = BattleRules.OrderWalk(input, walker, destination);
             bool inZone = battle.Zone is { } shown && shown.Contains(destination);
             int journal = battle.Journal.Count;
-            Click(root, BattleScene.CellCenter(destination));
+            Vector2 point = Aim(battle, destination);
+            Click(root, point);
             await settle(capture);
             KnownUnit moved = battle.State.ViewOf(Side.Player).Units.Single(unit => unit.Id == walker);
             UnitState final = expected.Order?.FinalState ?? throw new InvalidOperationException($"Ordre refusé par le moteur : {expected.Message}");
@@ -486,6 +496,485 @@ internal static class BattleSmokeTest
                 && battle.Trace.Count > 1 && battle.Trace[0] == input.ViewOf(Side.Player).Units.Single(unit => unit.Id == walker).Position
                 && battle.Trace[^1] == destination,
                 $"{walker} {what} : clic sur {destination}, dans la zone, résultat du moteur appliqué, tracé et journalisé ({battle.LastResult})");
+        }
+    }
+
+    /// <summary>
+    /// Contrôles de la présentation (addendum correctif nº 2 du lot 1R), depuis le prototype : fenêtre et projet ;
+    /// bataille de marche ; panneau de débogage masqué puis basculé par le seul bouton DEBUG (F3 sans effet), et
+    /// toujours tenu à jour ; indicateur de tour ; bandeau (invite, identité, ressources, unité entamée) ; bouton de fin
+    /// de tour équivalent à T ; rotations Q et E, zoom, pincement, panoramiques, recadrage, avec sélection et marche au
+    /// point projeté ; glissé hors de la carte sans effet ; boutons de vue et leurs légendes ; touche F11 ; clic sur le
+    /// bandeau sans effet sur le plateau ; survol effacé sur l'interface ; atténuation des volumes gênants ; suspension ;
+    /// retour au prototype.
+    /// </summary>
+    private static async Task PresentationAsync(SceneTree tree, Action<bool, string> check, Func<string, Task> settle)
+    {
+        Viewport root = tree.Root;
+        var p1 = new UnitId("P1");
+        var p2 = new UnitId("P2");
+
+        // Fenêtre : taille de base 1280 × 900, étirement des éléments du canevas ; aucune adaptation en contrôle fumée.
+        check((int)ProjectSettings.GetSetting("display/window/size/viewport_width") == 1280
+            && (int)ProjectSettings.GetSetting("display/window/size/viewport_height") == 900
+            && (string)ProjectSettings.GetSetting("display/window/stretch/mode") == "canvas_items"
+            && (string)ProjectSettings.GetSetting("display/window/stretch/aspect") == "expand",
+            "project.godot : fenêtre de base 1280 × 900, étirement canvas_items, aspect expand");
+        check(tree.Root.ContentScaleSize == WindowSetup.BaseSize && root.GetVisibleRect().Size == new Vector2(1280f, 900f)
+            && !WindowSetup.Applied,
+            $"fenêtre de contrôle : toile de {root.GetVisibleRect().Size}, base {tree.Root.ContentScaleSize}, adaptation à l'écran non appliquée en contrôle fumée");
+        (Vector2I one, Vector2I onePosition, Vector2I oneMinimum) = WindowSetup.Compute(WindowSetup.BaseSize, 1f, new Rect2I(0, 0, 1920, 1080));
+        (Vector2I small, _, _) = WindowSetup.Compute(WindowSetup.BaseSize, 1f, new Rect2I(0, 0, 1280, 900));
+        var retinaScreen = new Rect2I(0, 66, 3024, 1898);
+        (Vector2I retina, Vector2I retinaPosition, Vector2I retinaMinimum) = WindowSetup.Compute(WindowSetup.BaseSize, 2f, retinaScreen);
+        check(one == new Vector2I(1280, 900) && onePosition == new Vector2I(320, 90) && oneMinimum == new Vector2I(768, 540)
+            && small == new Vector2I(1152, 810)
+            && retina.X <= 0.9f * retinaScreen.Size.X && retina.Y <= 0.9f * retinaScreen.Size.Y && retina.X > 2 * 1152
+            && Mathf.Abs((retina.X * 900f) - (retina.Y * 1280f)) <= 1280f
+            && retinaPosition == retinaScreen.Position + ((retinaScreen.Size - retina) / 2) && retinaMinimum <= retina,
+            $"adaptation de la fenêtre : 1280 × 900 sur un écran 1920 × 1080 d'échelle 1, 1152 × 810 sur 1280 × 900, {retina} centrée sur un écran Retina d'échelle 2");
+
+        // Bataille de marche, ouverte depuis le prototype.
+        PressKey(root, Key.Key5, Key.Key5);
+        await settle("presentation-touche-5");
+        PressKey(root, Key.Key8, Key.Key8);
+        await settle("presentation-touche-8");
+        if (tree.CurrentScene is not BattleScene scene || scene.Scenario != BattleScenarios.Walk)
+        {
+            check(false, $"touches 5 puis 8 : bataille de marche attendue ({tree.CurrentScene?.Name ?? "aucune scène"})");
+            return;
+        }
+
+        BattleInterface ui = scene.Interface;
+        check(!scene.DebugVisible && scene.HudText.Contains("Scénario : bataille de marche (touche 8)\n", StringComparison.Ordinal)
+            && scene.JournalText.StartsWith("Journal du Joueur (événements visibles) :\n", StringComparison.Ordinal),
+            "panneau de débogage masqué au chargement ; panneau et journal du lot 1R tenus à jour");
+        check(scene.TurnText == "Tour 1 — Phase du Joueur" && scene.MessageText == scene.LastResult
+            && ui.MessagePanel.MouseFilter == Control.MouseFilterEnum.Ignore && ui.Message.AutowrapMode != TextServer.AutowrapMode.Off,
+            $"indicateur « {scene.TurnText} » ; message du dernier résultat affiché, replié, sans retenir les clics");
+        check(ui.IdentityText.Contains("Aucune unité sélectionnée", StringComparison.Ordinal) && ui.ResourcesText.Length == 0,
+            $"bandeau sans sélection : invite, sans ressources ({ui.IdentityText.Replace('\n', ' ')})");
+        check(ui.Banner.MouseFilter == Control.MouseFilterEnum.Stop && ui.DebugPanel.MouseFilter == Control.MouseFilterEnum.Stop
+            && ui.Root.MouseFilter == Control.MouseFilterEnum.Ignore && ui.TurnPanel.MouseFilter == Control.MouseFilterEnum.Ignore,
+            "filtres de souris : le bandeau et le panneau de débogage retiennent les clics ; la racine, le message et l'indicateur les laissent au plateau");
+
+        // Bouton DEBUG, seul à basculer le panneau ; la touche F3 n'a aucun effet, panneau ouvert ou fermé (décision
+        // DEC-CLAVIER de Kowlting, deuxième révision).
+        Click(root, ui.DebugButton.GetGlobalRect().GetCenter());
+        await settle("debug-ouvert");
+        bool byButton = scene.DebugVisible;
+        PressKey(root, Key.F3, Key.F3);
+        await settle("debug-f3-ouvert-sans-effet");
+        bool keptOpen = scene.DebugVisible;
+        Click(root, ui.DebugButton.GetGlobalRect().GetCenter());
+        await settle("debug-ferme");
+        bool closedByButton = !scene.DebugVisible;
+        PressKey(root, Key.F3, Key.F3);
+        await settle("debug-f3-ferme-sans-effet");
+        check(byButton && keptOpen && closedByButton && !scene.DebugVisible,
+            "bouton DEBUG : ouvre et ferme le panneau de débogage ; touche F3 sans effet, panneau ouvert ou fermé");
+
+        // Sélection de P2 : identité et ressources dans le bandeau.
+        BattleState state = scene.State;
+        KnownUnit two = state.ViewOf(Side.Player).Units.Single(unit => unit.Id == p2);
+        Click(root, Aim(scene, two.Position));
+        await settle("presentation-p2");
+        check(scene.Selected == p2
+            && ui.IdentityText == $"P2 — Joueur\nÉtat : {BattleRules.Label(two.Condition)}\nPosture : {BattleRules.Label(two.Posture)}"
+            && ui.ResourcesText == $"TU {two.Resources!.Tu} / {two.Resources.MaxTu}\nÉnergie {two.Resources.Energy} / {two.Resources.MaxEnergy}"
+            && (int)ui.TuGauge.Value == two.Resources.Tu && (int)ui.TuGauge.MaxValue == two.Resources.MaxTu
+            && (int)ui.EnergyGauge.Value == two.Resources.Energy && (int)ui.EnergyGauge.MaxValue == two.Resources.MaxEnergy,
+            $"bandeau de P2 : {ui.IdentityText.Replace('\n', ' ')} ; {ui.ResourcesText.Replace('\n', ' ')}, jauges assorties");
+
+        // Clic sur le bandeau : le plateau est d'abord glissé dessous (clic milieu), puis le clic n'y produit rien.
+        GridPosition under = scene.Zone!.Cells[^1];
+        Vector2 before = scene.ScreenPointOf(under);
+        Rect2 banner = ui.Banner.GetGlobalRect();
+        var target = new Vector2(banner.GetCenter().X - 240f, banner.Position.Y + 60f);
+        Vector2 dragFrom = scene.BoardArea.GetCenter() - ((target - before) / 2f);
+        Drag(root, dragFrom, dragFrom + (target - before));
+        await settle("bandeau-sous-plateau");
+        int journal = scene.Journal.Count;
+        string lastResult = scene.LastResult;
+        bool dragFollowed = scene.ScreenPointOf(under).DistanceTo(target) < 0.5f && !scene.ViewFitted;
+        bool underBanner = scene.PickAt(target) == under && dragFollowed;
+        Click(root, target);
+        await settle("clic-bandeau");
+        check(underBanner && ReferenceEquals(scene.State, state) && scene.Selected == p2 && scene.LastResult == lastResult
+            && scene.Journal.Count == journal && scene.Trace.Count == 0,
+            $"clic sur le bandeau, au-dessus de la case {under} de la zone : il n'atteint pas le plateau (aucune marche, rien ne change)");
+        PressKey(root, Key.Home, Key.Home);
+        await settle("touche-origine");
+        check(dragFollowed && scene.ViewFitted && scene.ScreenPointOf(under).DistanceTo(before) < 0.5f,
+            "clic milieu glissé : la vue suit le pointeur ; touche Origine : vue recadrée comme au chargement");
+
+        // Bouton de fin de tour : même méthode, même résultat que la touche T.
+        PressKey(root, Key.R, Key.R);
+        await settle("presentation-touche-r");
+        BattleState start = scene.State;
+        BattleProgress expectedEnd = BattleRules.EndPlayerPhase(start);
+        Click(root, ui.EndTurnButton.GetGlobalRect().GetCenter());
+        await settle("bouton-fin-de-tour");
+        (int Turn, string Result, string[] Journal) byButtonEnd = (scene.State.Turn, scene.LastResult, scene.Journal.ToArray());
+        PressKey(root, Key.R, Key.R);
+        await settle("presentation-touche-r-2");
+        PressKey(root, Key.T, Key.T);
+        await settle("presentation-touche-t");
+        (int Turn, string Result, string[] Journal) byKeyEnd = (scene.State.Turn, scene.LastResult, scene.Journal.ToArray());
+        check(byButtonEnd.Turn == expectedEnd.State.Turn && byButtonEnd.Turn == 2 && byButtonEnd.Result == expectedEnd.Message
+            && byKeyEnd.Turn == byButtonEnd.Turn && byKeyEnd.Result == byButtonEnd.Result && byKeyEnd.Journal.SequenceEqual(byButtonEnd.Journal)
+            && scene.TurnText == "Tour 2 — Phase du Joueur",
+            $"bouton de fin de tour : même effet que la touche T, celui du moteur (tour {byButtonEnd.Turn}, {byButtonEnd.Journal.Length} lignes de journal)");
+
+        // Rotation Q : un quart de tour vers la gauche ; le coin haut du plateau passe à gauche (sens de Kowlting).
+        PressKey(root, Key.R, Key.R);
+        await settle("presentation-touche-r-3");
+        var corner = new GridPosition(0, 0);
+        Vector2 cornerBefore = scene.ScreenPointOf(corner);
+        bool cornerOnTop = AllCells(scene).All(cell => scene.ScreenPointOf(cell).Y >= cornerBefore.Y);
+        PressKey(root, Key.Q, Key.Q);
+        await settle("vue-tournee");
+        Vector2 cornerAfter = scene.ScreenPointOf(corner);
+        check(scene.Projection.Rotation == 1 && cornerOnTop && AllCells(scene).All(cell => scene.ScreenPointOf(cell).X >= cornerAfter.X)
+            && scene.Selected is null && scene.LastResult.StartsWith("Bataille de marche réinitialisée (touche R).", StringComparison.Ordinal),
+            "touche Q : quart de tour vers la gauche, la case (0,0) passe du haut à la gauche ; rien d'autre ne change");
+        await SelectAtProjectedPoint(scene, p1, "q-clic-p1", "après Q");
+        await WalkTo(scene, p1, "q-marche-p1", "après Q");
+
+        // Glissé gauche entre deux points hors de la carte, dans deux cases brutes différentes : aucun effet, comme au
+        // lot 1R (la sélection, la trace et le message restent).
+        Vector2 offStart = scene.BoardArea.Position + new Vector2(4f, 4f);
+        Vector2 offEnd = scene.BoardArea.Position + new Vector2(200f, 4f);
+        bool offMap = scene.PickAt(offStart) is null && scene.PickAt(offEnd) is null
+            && scene.Projection.CellAt(offStart) != scene.Projection.CellAt(offEnd);
+        BattleState offState = scene.State;
+        GridPosition[] offTrace = [.. scene.Trace];
+        string offResult = scene.LastResult;
+        Press(root, offStart, true);
+        Move(root, offEnd);
+        Press(root, offEnd, false);
+        await settle("glisse-hors-carte");
+        check(offMap && offTrace.Length > 1 && ReferenceEquals(scene.State, offState) && scene.Selected == p1
+            && scene.Trace.SequenceEqual(offTrace) && scene.LastResult == offResult,
+            "glissé gauche entre deux points hors de la carte, dans deux cases brutes différentes : aucun effet (sélection, trace et message conservés)");
+
+        // Rotation E : retour à l'orientation initiale, puis un quart de tour vers la droite ; (0,0) passe à droite.
+        PressKey(root, Key.E, Key.E);
+        await settle("vue-e-initiale");
+        bool backToStart = scene.Projection.Rotation == 0;
+        PressKey(root, Key.E, Key.E);
+        await settle("vue-e-droite");
+        Vector2 cornerRight = scene.ScreenPointOf(corner);
+        check(backToStart && scene.Projection.Rotation == 3 && AllCells(scene).All(cell => scene.ScreenPointOf(cell).X <= cornerRight.X),
+            "touche E : quart de tour vers la droite ; deux E après Q : la case (0,0), en haut au départ, passe à droite");
+        await SelectAtProjectedPoint(scene, p2, "e-clic-p2", "après Q, E et E");
+        await WalkTo(scene, p2, "e-marche-p2", "après Q, E et E");
+
+        // Zoom à la molette, le pointeur sur P1 : vers le pointeur, dont le point du sol ne bouge pas.
+        KnownUnit first = scene.State.ViewOf(Side.Player).Units.Single(unit => unit.Id == p1);
+        Vector2 pointer = scene.Projection.Project(scene.Projection.CellCenterMm(first.Position), first.HeightMm * 0.6f);
+        Vector2 ground = scene.Projection.GroundAt(pointer);
+        float cellPixels = scene.Projection.CellPixels;
+        Wheel(root, pointer, MouseButton.WheelUp);
+        Wheel(root, pointer, MouseButton.WheelUp);
+        await settle("vue-zoomee");
+        check(Mathf.IsEqualApprox(scene.Projection.CellPixels, cellPixels * BattleScene.ZoomStep * BattleScene.ZoomStep)
+            && scene.Projection.GroundAt(pointer).DistanceTo(ground) < 1f && !scene.ViewFitted,
+            $"molette : zoom vers le pointeur ({cellPixels:0} → {scene.Projection.CellPixels:0} px par case), point du sol sous le pointeur fixe");
+        await SelectAtProjectedPoint(scene, p1, "zoom-clic-p1", "après le zoom");
+        await WalkTo(scene, p1, "zoom-marche-p1", "après le zoom");
+
+        // Bandeau d'une unité entamée : P1, après deux marches ; nombres et jauges, valeur et maximum, ceux de la vue du
+        // moteur pour l'unité sélectionnée.
+        KnownUnit worn = scene.State.ViewOf(Side.Player).Units.Single(unit => unit.Id == p1);
+        UnitResources spent = worn.Resources!;
+        check(scene.Selected == p1 && spent.Tu < spent.MaxTu && spent.Energy < spent.MaxEnergy
+            && ui.IdentityText == $"P1 — Joueur\nÉtat : {BattleRules.Label(worn.Condition)}\nPosture : {BattleRules.Label(worn.Posture)}"
+            && ui.ResourcesText == $"TU {spent.Tu} / {spent.MaxTu}\nÉnergie {spent.Energy} / {spent.MaxEnergy}"
+            && (int)ui.TuGauge.Value == spent.Tu && (int)ui.TuGauge.MaxValue == spent.MaxTu
+            && (int)ui.EnergyGauge.Value == spent.Energy && (int)ui.EnergyGauge.MaxValue == spent.MaxEnergy,
+            $"bandeau de P1 entamée, après deux marches : {ui.ResourcesText.Replace('\n', ' ')} ; nombres et jauges (valeur et maximum) de la vue du moteur");
+
+        // Pincement, défilement à deux doigts, flèches, pavé numérique : la vue seule change.
+        state = scene.State;
+        cellPixels = scene.Projection.CellPixels;
+        ground = scene.Projection.GroundAt(pointer);
+        root.PushInput(new InputEventMagnifyGesture { Position = pointer, Factor = 0.8f });
+        await settle("pincement");
+        bool pinched = Mathf.IsEqualApprox(scene.Projection.CellPixels, cellPixels * 0.8f) && scene.Projection.GroundAt(pointer).DistanceTo(ground) < 1f;
+        Vector2 origin = scene.Projection.Origin;
+        root.PushInput(new InputEventPanGesture { Position = pointer, Delta = new Vector2(1f, 0f) });
+        await settle("deux-doigts");
+        bool swiped = scene.Projection.Origin.X < origin.X && Mathf.IsEqualApprox(scene.Projection.Origin.Y, origin.Y);
+        origin = scene.Projection.Origin;
+        PressKey(root, Key.Left, Key.Left);
+        PressKey(root, Key.Up, Key.Up);
+        await settle("fleches");
+        bool arrows = scene.Projection.Origin == origin + new Vector2(BattleScene.ArrowPanPixels, BattleScene.ArrowPanPixels);
+        cellPixels = scene.Projection.CellPixels;
+        PressKey(root, Key.KpAdd, Key.KpAdd);
+        await settle("pave-plus");
+        bool keypad = Mathf.IsEqualApprox(scene.Projection.CellPixels, cellPixels * BattleScene.ZoomStep);
+        check(pinched && swiped && arrows && keypad && ReferenceEquals(scene.State, state) && scene.Selected == p1,
+            "pincement, défilement à deux doigts, flèches et + du pavé : zoom et panoramique, sans effet de jeu");
+        await SelectAtProjectedPoint(scene, p2, "vue-libre-clic-p2", "après pincement et panoramiques");
+
+        // Boutons de vue du bandeau, cliqués au centre de leur rectangle comme les autres boutons : tourner à gauche puis
+        // à droite, zoom avant puis arrière, plein écran deux fois (sans affichage, seule la demande de bascule s'observe).
+        state = scene.State;
+        int rotation = scene.Projection.Rotation;
+        Click(root, ui.RotateLeftButton.GetGlobalRect().GetCenter());
+        await settle("bouton-tourner-gauche");
+        bool turnedLeft = scene.Projection.Rotation == (rotation + 1) % ViewProjection.Orientations;
+        Click(root, ui.RotateRightButton.GetGlobalRect().GetCenter());
+        await settle("bouton-tourner-droite");
+        bool turnedRight = scene.Projection.Rotation == rotation;
+        cellPixels = scene.Projection.CellPixels;
+        Click(root, ui.ZoomInButton.GetGlobalRect().GetCenter());
+        await settle("bouton-zoom-avant");
+        bool zoomedIn = Mathf.IsEqualApprox(scene.Projection.CellPixels, cellPixels * BattleScene.ZoomStep);
+        Click(root, ui.ZoomOutButton.GetGlobalRect().GetCenter());
+        await settle("bouton-zoom-arriere");
+        bool zoomedOut = Mathf.IsEqualApprox(scene.Projection.CellPixels, cellPixels);
+        int toggles = scene.FullscreenToggles;
+        Click(root, ui.FullscreenButton.GetGlobalRect().GetCenter());
+        await settle("bouton-plein-ecran");
+        bool toggledOnce = scene.FullscreenToggles == toggles + 1;
+        Click(root, ui.FullscreenButton.GetGlobalRect().GetCenter());
+        await settle("bouton-plein-ecran-retour");
+        check(turnedLeft && turnedRight && zoomedIn && zoomedOut && toggledOnce && scene.FullscreenToggles == toggles + 2
+            && ReferenceEquals(scene.State, state) && scene.Selected == p2,
+            $"boutons de vue cliqués : tourner à gauche puis à droite (orientation {rotation} → {(rotation + 1) % ViewProjection.Orientations} → {rotation}), zoom avant puis arrière, plein écran deux fois (deux bascules demandées) ; sans effet de jeu");
+
+        // Légende « Vue » au survol de chaque bouton de vue : un texte court, distinct de l'infobulle native, qui garde
+        // le texte complet. Son étendue réelle (largeur mesurée avec la police et la taille effectives de la légende,
+        // centrée comme le Label la dessine) ne recoupe pas le texte « Fin de tour » et reste avant le bloc Ressources.
+        (Button Button, string Capture, string Caption, string Tooltip)[] hoveredButtons =
+        [
+            (ui.RotateLeftButton, "legende-tourner-gauche", "Tourner à gauche (Q)", "Tourner la vue à gauche (Q)"),
+            (ui.RotateRightButton, "legende-tourner-droite", "Tourner à droite (E)", "Tourner la vue à droite (E)"),
+            (ui.ZoomInButton, "legende-zoom-avant", "Zoom avant", "Zoom avant (molette, + du pavé numérique)"),
+            (ui.ZoomOutButton, "legende-zoom-arriere", "Zoom arrière", "Zoom arrière (molette, − du pavé numérique)"),
+            (ui.FullscreenButton, "legende-plein-ecran", "Plein écran (F11)", "Plein écran (F11)"),
+        ];
+        (float Left, float Right) endTurnText = TextSpan(ui.EndTurnCaption);
+        float resourcesLeft = ui.ResourcesBlock.GetGlobalRect().Position.X;
+        bool captionsFit = endTurnText.Right > endTurnText.Left;
+        float leftMargin = float.MaxValue;
+        float rightMargin = float.MaxValue;
+        foreach ((Button button, string capture, string caption, string tooltip) in hoveredButtons)
+        {
+            Move(root, button.GetGlobalRect().GetCenter());
+            await settle(capture);
+            (float textLeft, float textRight) = TextSpan(ui.ViewCaption);
+            leftMargin = Math.Min(leftMargin, textLeft - endTurnText.Right);
+            rightMargin = Math.Min(rightMargin, resourcesLeft - textRight);
+            captionsFit &= ui.ViewCaption.Text == caption && button.TooltipText == tooltip
+                && textRight > textLeft && textLeft > endTurnText.Right && textRight < resourcesLeft;
+        }
+
+        check(captionsFit && ReferenceEquals(scene.State, state) && scene.Selected == p2,
+            $"légende « Vue » au survol des cinq boutons de vue : « Tourner à gauche (Q) », « Tourner à droite (E) », « Zoom avant », « Zoom arrière », « Plein écran (F11) », infobulles natives complètes ; texte mesuré entre « Fin de tour » et le bloc Ressources, sans chevauchement (marges minimales : {leftMargin:0} px à gauche, {rightMargin:0} px à droite)");
+
+        // Touche F11, par le même chemin que les autres touches : même bascule que le bouton plein écran (sans
+        // affichage, seule la demande de bascule s'observe), sans effet de jeu.
+        int keyToggles = scene.FullscreenToggles;
+        PressKey(root, Key.F11, Key.F11);
+        await settle("touche-f11");
+        bool keyToggledOnce = scene.FullscreenToggles == keyToggles + 1;
+        PressKey(root, Key.F11, Key.F11);
+        await settle("touche-f11-retour");
+        check(keyToggledOnce && scene.FullscreenToggles == keyToggles + 2 && ReferenceEquals(scene.State, state) && scene.Selected == p2,
+            "touche F11 appuyée deux fois : deux bascules du plein écran demandées, comme par le bouton ; sans effet de jeu");
+
+        // Atténuation, en orientation initiale (R garde la vue ; Q revient à l'orientation 0). Sans survol ni sélection,
+        // les volumes placés devant une unité connue, corps compris, sont atténués : la case (3,4) et le mur est de
+        // (2,5). La case (2,3), survolée, atténue en plus (3,3) ; la case (6,0), que rien ne masque, rien de plus.
+        PressKey(root, Key.R, Key.R);
+        PressKey(root, Key.Home, Key.Home);
+        PressKey(root, Key.Q, Key.Q);
+        await settle("presentation-touche-r-4");
+        Move(root, scene.BoardArea.Position + new Vector2(4f, 4f));
+        await settle("attenuation-sans-survol");
+        HashSet<(GridPosition Cell, Direction? Edge)> unhoveredMasking = scene.MaskingVolumes;
+        bool unhovered = scene.Hovered is null && scene.MaskingUnits.Count == 0;
+        var behind = new GridPosition(2, 3);
+        Move(root, Aim(scene, behind));
+        await settle("attenuation");
+        HashSet<(GridPosition Cell, Direction? Edge)> masking = scene.MaskingVolumes;
+        bool hoveredBehind = scene.Hovered == behind && scene.MaskingUnits.Count == 0;
+        Move(root, Aim(scene, new GridPosition(6, 0)));
+        await settle("sans-attenuation");
+        (GridPosition, Direction?)[] ahead = [(new GridPosition(3, 4), null), (new GridPosition(2, 5), Direction.E)];
+        check(scene.Projection.Rotation == 0 && scene.ViewFitted && unhovered && hoveredBehind
+            && unhoveredMasking.SetEquals(ahead) && masking.SetEquals([.. ahead, (new GridPosition(3, 3), null)])
+            && scene.Hovered == new GridPosition(6, 0) && scene.MaskingVolumes.SetEquals(ahead) && scene.MaskingUnits.Count == 0,
+            $"atténuation sans survol : la case infranchissable (3,4) et le mur est de (2,5), placés devant des unités connues ; survol de {behind} : la case (3,3) aussi ; survol de (6,0) : rien de plus");
+
+        // Case (4,2), derrière H1 : le centre de son losange, sous la silhouette de H1, vise la case du sol ; H1, qui la
+        // masque, est seule atténuée.
+        var hidden = new GridPosition(4, 2);
+        Move(root, scene.ScreenPointOf(hidden));
+        await settle("survol-derriere-h1");
+        check(scene.Hovered == hidden && scene.MaskingUnits.SetEquals([H1]) && scene.Selected is null,
+            $"survol du centre de {hidden}, derrière H1 : la case du sol est visée ; seule H1, placée devant, est atténuée");
+
+        // Survol d'une unité, par un point de sa silhouette : sa case est survolée (étiquette détaillée), sans effet de jeu.
+        state = scene.State;
+        string result = scene.LastResult;
+        KnownUnit hovered = state.ViewOf(Side.Player).Units.Single(unit => unit.Id == p1);
+        Vector2 torso = scene.Projection.Project(scene.Projection.CellCenterMm(hovered.Position), hovered.HeightMm * 0.6f);
+        Move(root, torso);
+        await settle("survol-unite");
+        check(scene.Hovered == hovered.Position && ReferenceEquals(scene.State, state) && scene.LastResult == result && scene.Selected is null,
+            $"survol du torse de P1 : sa case {hovered.Position} est survolée, rien d'autre ne change");
+
+        // Le pointeur quitte le plateau pour le bandeau, puis, revenu sur le plateau, pour le bouton DEBUG : chaque fois,
+        // plus aucune case n'est survolée.
+        Rect2 bannerRect = ui.Banner.GetGlobalRect();
+        Move(root, new Vector2(bannerRect.Position.X + 40f, bannerRect.GetCenter().Y));
+        await settle("survol-vers-bandeau");
+        bool clearedOnBanner = scene.Hovered is null;
+        Move(root, torso);
+        await settle("survol-retour-plateau");
+        bool hoveredAgain = scene.Hovered == hovered.Position;
+        Move(root, ui.DebugButton.GetGlobalRect().GetCenter());
+        await settle("survol-vers-debug");
+        check(clearedOnBanner && hoveredAgain && scene.Hovered is null && ReferenceEquals(scene.State, state) && !scene.DebugVisible,
+            "survol effacé quand le pointeur passe du plateau au bandeau, puis du plateau au bouton DEBUG");
+
+        // Suspension : l'indicateur de tour le dit.
+        PressKey(root, Key.Key6, Key.Key6);
+        await settle("presentation-touche-6");
+        check(scene.TurnText == $"Tour 1 — {BattleRules.SuspendedMessage}" && scene.Interface.IdentityText.Contains("Aucune unité sélectionnée", StringComparison.Ordinal),
+            $"variante 6 : l'indicateur dit la suspension (« {scene.TurnText} »)");
+
+        // Touche Échap : retour au prototype.
+        PressKey(root, Key.Escape, Key.Escape);
+        await settle("presentation-touche-echap");
+        check(tree.CurrentScene is PrototypeScene { Scenario: 1 }, $"touche Échap : retour au prototype ({tree.CurrentScene?.Name ?? "aucune scène"})");
+
+        // Sélection par un clic au point projeté du torse de l'unité, dans la vue courante ; si une unité dessinée devant
+        // couvre ce point, un autre point projeté de sa silhouette (plus haut, plus bas, sur un côté) que la scène lui
+        // attribue.
+        async Task SelectAtProjectedPoint(BattleScene battle, UnitId id, string capture, string when)
+        {
+            KnownUnit unit = battle.State.ViewOf(Side.Player).Units.Single(known => known.Id == id);
+            Vector2 ground = battle.Projection.CellCenterMm(unit.Position);
+            float side = Mathf.Min(unit.WidthMm, unit.DepthMm) * 0.3f;
+            Vector2[] offsets = [Vector2.Zero, new(side, 0f), new(-side, 0f), new(0f, side), new(0f, -side)];
+            (float Share, Vector2 Point)[] candidates =
+                (from height in new[] { 0.6f, 0.75f, 0.45f, 0.9f, 0.3f }
+                 from offset in offsets
+                 select (height, battle.Projection.Project(ground + offset, unit.HeightMm * height))).ToArray();
+            (float share, Vector2 point) = candidates.FirstOrDefault(candidate => battle.PickAt(candidate.Point) == unit.Position, candidates[0]);
+            BattleState input = battle.State;
+            Click(root, point);
+            await settle(capture);
+            check(battle.PickAt(point) == unit.Position && battle.Selected == id && ReferenceEquals(battle.State, input)
+                && battle.LastResult == BattleRules.CheckSelection(input, id).Message,
+                $"{when} : clic au point projeté de {id} à {share:0.00} de sa hauteur ({point.Round()}) : sa case {unit.Position} est visée, {id} sélectionnée");
+        }
+
+        // Marche vers la case la plus proche de la zone, visée dans la vue courante ; l'attendu est celui du moteur.
+        async Task WalkTo(BattleScene battle, UnitId walker, string capture, string when)
+        {
+            BattleState input = battle.State;
+            GridPosition destination = battle.Zone!.Cells.OrderBy(cell => battle.Zone.PathTo(cell)!.Tu).ThenBy(cell => cell.Row).ThenBy(cell => cell.Column).First();
+            WalkResult expected = BattleRules.OrderWalk(input, walker, destination);
+            Vector2 point = Aim(battle, destination);
+            Click(root, point);
+            await settle(capture);
+            KnownUnit moved = battle.State.ViewOf(Side.Player).Units.Single(unit => unit.Id == walker);
+            check(expected.Accepted && battle.LastResult == expected.Message && moved.Position == destination
+                && battle.Trace.Count > 1 && battle.Trace[^1] == destination,
+                $"{when} : clic sur la case {destination} de la zone, visée au point {point.Round()} : marche de {walker} rendue par le moteur ({battle.LastResult})");
+        }
+    }
+
+    /// <summary>
+    /// Étendue horizontale, à l'écran, du texte d'une étiquette centrée sur une ligne : largeur mesurée avec la police et
+    /// la taille effectives de l'étiquette, centrée dans son rectangle courant comme le Label la dessine.
+    /// </summary>
+    private static (float Left, float Right) TextSpan(Label label)
+    {
+        Font font = label.GetThemeFont("font");
+        int size = label.GetThemeFontSize("font_size");
+        float width = font.GetStringSize(label.Text, HorizontalAlignment.Left, -1, size).X;
+        float center = label.GetGlobalRect().GetCenter().X;
+        return label.HorizontalAlignment == HorizontalAlignment.Center
+            ? (center - (width / 2f), center + (width / 2f))
+            : (float.NaN, float.NaN);
+    }
+
+    /// <summary>
+    /// Point de l'écran qui vise la case <paramref name="cell"/> dans la vue courante de la scène : le centre de son
+    /// losange au sol si la scène le confirme, sinon le point du losange le plus proche de ce centre que la scène
+    /// attribue à la case (une silhouette placée devant peut en couvrir une partie). Aucun point : exception.
+    /// </summary>
+    private static Vector2 Aim(BattleScene scene, GridPosition cell) =>
+        TryAim(scene, cell) ?? throw new InvalidOperationException($"Aucun point de l'écran ne vise la case {cell} dans la vue courante.");
+
+    private static Vector2? TryAim(BattleScene scene, GridPosition cell)
+    {
+        Vector2 center = scene.ScreenPointOf(cell);
+        if (scene.PickAt(center) == cell)
+        {
+            return center;
+        }
+
+        const int Samples = 19;
+        float width = scene.Projection.CellWidthMm;
+        Vector2 groundCenter = scene.Projection.CellCenterMm(cell);
+        IEnumerable<Vector2> candidates =
+            from i in Enumerable.Range(0, Samples)
+            from j in Enumerable.Range(0, Samples)
+            let offset = new Vector2(((i + 0.5f) / Samples) - 0.5f, ((j + 0.5f) / Samples) - 0.5f) * width * 0.96f
+            let screen = scene.Projection.Project(groundCenter + offset)
+            orderby screen.DistanceSquaredTo(center)
+            select screen;
+        foreach (Vector2 candidate in candidates)
+        {
+            if (scene.PickAt(candidate) == cell)
+            {
+                return candidate;
+            }
+        }
+
+        return null;
+    }
+
+    private static IEnumerable<GridPosition> AllCells(BattleScene scene) =>
+        from row in Enumerable.Range(0, scene.View.Map.Rows)
+        from column in Enumerable.Range(0, scene.View.Map.Columns)
+        select new GridPosition(column, row);
+
+    /// <summary>Glissé au bouton du milieu, de <paramref name="from"/> à <paramref name="to"/>.</summary>
+    private static void Drag(Viewport root, Vector2 from, Vector2 to)
+    {
+        root.PushInput(new InputEventMouseButton { ButtonIndex = MouseButton.Middle, Pressed = true, Position = from, GlobalPosition = from });
+        root.PushInput(new InputEventMouseMotion
+        {
+            Position = to,
+            GlobalPosition = to,
+            Relative = to - from,
+            ButtonMask = MouseButtonMask.Middle,
+        });
+        root.PushInput(new InputEventMouseButton { ButtonIndex = MouseButton.Middle, Pressed = false, Position = to, GlobalPosition = to });
+    }
+
+    private static void Wheel(Viewport root, Vector2 position, MouseButton button)
+    {
+        foreach (bool pressed in new[] { true, false })
+        {
+            root.PushInput(new InputEventMouseButton
+            {
+                ButtonIndex = button,
+                Pressed = pressed,
+                Factor = 1f,
+                Position = position,
+                GlobalPosition = position,
+            });
         }
     }
 

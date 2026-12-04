@@ -1,0 +1,724 @@
+using Bastion.Simulation.Battle;
+using Bastion.Simulation.Movement;
+using Godot;
+using Side = Bastion.Simulation.Battle.Side;
+
+namespace Bastion.Client;
+
+/// <summary>Ce que le plateau montre à une image : vue du Joueur, zone, trace, sélection, survol, débogage, zone utile.</summary>
+internal sealed record BoardFrame(
+    SideView View,
+    ReachableZone? Zone,
+    IReadOnlyList<GridPosition> Trace,
+    UnitId? Selected,
+    GridPosition? Hovered,
+    bool Debug,
+    Vector2 AreaPosition,
+    Vector2 AreaSize);
+
+/// <summary>
+/// Plateau isométrique de la scène de bataille (addendum correctif nº 2 du lot 1R) : volumes, ordre du peintre, choix
+/// de la case visée par un clic et dessin. Il dessine ce que la vue du Joueur et les résultats du moteur contiennent,
+/// et ne décide d'aucune règle : la zone, le chemin, les coûts et les refus viennent de <c>BattleRules</c>. Les
+/// volumes sont tirés des millimètres du moteur (emprise orientée, hauteur, épaisseur des murs) et passent tous par
+/// <see cref="ViewProjection"/>.
+/// </summary>
+/// <remarks>
+/// Langage visuel de Kowlting (<c>src/rendu/plateau.lua</c>), valeurs reprises par leur nom : sol, zone, murs, ombrage
+/// des faces, tête, boîtes filaires de la sélection et du survol, atténuation des volumes gênants. Tri de profondeur : le
+/// sol de toutes les cases d'abord, puis tous les volumes, triés par la profondeur projetée de leur centre au sol, de
+/// l'arrière vers l'avant. Ce tri par centre est exact pour des volumes contenus dans leur case ; pour une grande
+/// emprise (H1, H2, H3 de la bataille principale) ou un mur long d'une case, il peut se tromper quand deux volumes
+/// voisins se recouvrent à l'écran : limite acceptée par le cadrage.
+/// </remarks>
+internal sealed class BattleBoard
+{
+    // Palette de Kowlting (src/rendu/plateau.lua), reprise par le nom de chaque valeur. Le Neutre, absent de Kowlting,
+    // garde le bleu azur du lot 1R ; le chemin exécuté garde le rose du chemin adverse de Kowlting.
+    internal static readonly Color BackgroundColor = new(0.02f, 0.02f, 0.03f);
+    internal static readonly Color FloorColor = new(0.25f, 0.28f, 0.32f); // COULEUR_CASE
+    internal static readonly Color GridLineColor = new(0.10f, 0.10f, 0.12f); // COULEUR_TRAIT
+    internal static readonly Color ReachableColor = new(0.30f, 0.55f, 0.35f); // COULEUR_ZONE
+    internal static readonly Color ObstacleColor = new(0.55f, 0.20f, 0.18f); // COULEUR_MUR
+    internal static readonly Color ObstacleOutlineColor = new(0.12f, 0.05f, 0.05f); // COULEUR_MUR_CONTOUR
+    internal static readonly Color TraceColor = new(0.92f, 0.62f, 0.72f); // COULEUR_CHEMIN_ENNEMI
+    internal static readonly Color TraceLineColor = new(0.55f, 0.18f, 0.35f);
+    internal static readonly Color PlayerColor = new(0.85f, 0.75f, 0.20f); // COULEUR_PION
+    internal static readonly Color HostileColor = new(0.86f, 0.18f, 0.42f); // COULEUR_ADVERSAIRE
+    internal static readonly Color NeutralColor = new(0.30f, 0.62f, 0.95f);
+    internal static readonly Color PlayerBodyColor = new(0.50f, 0.50f, 0.53f); // COULEUR_CORPS_PERSONNAGE
+    internal static readonly Color HostileBodyColor = new(0.12f, 0.36f, 0.40f); // COULEUR_CORPS
+    internal static readonly Color NeutralBodyColor = new(0.14f, 0.24f, 0.42f);
+    internal static readonly Color HeadColor = new(0.95f, 0.88f, 0.72f); // COULEUR_TETE
+    internal static readonly Color SelectionColor = new(1f, 1f, 0f); // COULEUR_MARQUEUR_DE_SELECTION
+    internal static readonly Color HoverColor = new(0.95f, 0.95f, 0.35f); // COULEUR_CURSEUR
+    internal static readonly Color InkColor = new(0.03f, 0.03f, 0.04f);
+    internal static readonly Color TextColor = new(1f, 1f, 1f);
+
+    private static readonly Color PlayerOutline = new(0.22f, 0.19f, 0.05f); // COULEUR_PION_CONTOUR
+    private static readonly Color HostileOutline = new(0.30f, 0.04f, 0.14f); // COULEUR_ADVERSAIRE_CONTOUR
+    private static readonly Color NeutralOutline = new(0.05f, 0.14f, 0.28f);
+    private static readonly Color PlayerBodyOutline = new(0.22f, 0.22f, 0.24f); // COULEUR_CORPS_PERSONNAGE_CONTOUR
+    private static readonly Color HostileBodyOutline = new(0.03f, 0.12f, 0.14f); // COULEUR_CORPS_CONTOUR
+    private static readonly Color NeutralBodyOutline = new(0.04f, 0.08f, 0.16f);
+    private static readonly Color CompassColor = new(0.70f, 0.72f, 0.76f);
+
+    // Ombrage des faces (K_DESSUS, K_FACE_X, K_FACE_Y) et atténuation des arêtes hautes des boîtes (K_ARETE_HAUTE).
+    private const float TopShade = 1.00f;
+    private const float LighterFaceShade = 0.74f;
+    private const float DarkerFaceShade = 0.52f;
+    private const float UpperEdgeShade = 0.55f;
+
+    // Hauteurs, en cases : HAUTEUR_MUR, HAUTEUR_CURSEUR, HAUTEUR_CORPS.
+    private const float WallHeightCells = 0.95f;
+    private const float CursorHeightCells = 1.00f;
+    private const float CorpseHeightCells = 0.08f;
+
+    // Murs gênants, politique TRANSPARENT : ALPHA_MUR_ATTENUE et ALPHA_TRAIT_MUR_ATTENUE.
+    private const float MaskingFaceAlpha = 0.32f;
+    private const float MaskingLineAlpha = 0.55f;
+
+    // Silhouette : jambes jusqu'à 0,42 de la hauteur (PROPORTION_HAUT_JAMBES), plus étroites que le torse ; tête de
+    // 180 mm de rayon, environ 0,10 de la hauteur d'un soldat debout (PROPORTION_RAYON_TETE). Calibration à l'œil.
+    private const float LegsTopShare = 0.42f;
+    private const float LegsFootprintShare = 0.62f;
+    private const float HeadRadiusMm = 180f;
+    private const float HeadScreenShare = 0.85f;
+    private const float ProneBodyShare = 0.62f;
+
+    // Marge de la boîte de sélection autour de l'emprise, et sa hauteur relative à celle de l'unité.
+    private const float SelectionMarginMm = 90f;
+    private const float SelectionHeightShare = 1.06f;
+
+    internal const int LabelFontSize = 16;
+    internal const int DetailFontSize = 15;
+
+    private enum Rank
+    {
+        Obstacle,
+        Wall,
+        Corpse,
+        Unit,
+        Selection,
+        Hover,
+    }
+
+    internal BattleBoard(ViewProjection projection) => Projection = projection;
+
+    internal ViewProjection Projection { get; }
+
+    /// <summary>
+    /// Unités réellement peintes par le dernier <see cref="Draw"/>, dans l'ordre du peintre ; vide avant le premier
+    /// dessin. Le contrôle fumée y vérifie que le plateau ne peint que la vue du Joueur.
+    /// </summary>
+    internal IReadOnlyList<KnownUnit> LastPainted { get; private set; } = [];
+
+    /// <summary>Hauteur des cases infranchissables et des murs, en millimètres (0,95 case, HAUTEUR_MUR).</summary>
+    internal float WallHeightMm => WallHeightCells * Projection.CellWidthMm;
+
+    /// <summary>Centre d'une case au sol, à l'écran, selon la vue courante.</summary>
+    internal Vector2 ScreenPointOf(GridPosition cell) => Projection.Project(Projection.CellCenterMm(cell));
+
+    /// <summary>
+    /// Case visée par un point de l'écran. Si le point est sur la silhouette d'un soldat du Joueur, ni mort ni
+    /// inconscient (les seules unités qu'un clic peut sélectionner), c'est la case du soldat dessiné le plus devant ;
+    /// sinon, comme dans Kowlting, la case du sol sous le point, à z = 0, même derrière une unité Hostile ou Neutre ou
+    /// sur un corps ; <c>null</c> hors de la carte.
+    /// </summary>
+    internal GridPosition? PickAt(SideView view, Vector2 screen)
+    {
+        KnownUnit? best = null;
+        (float Depth, int Rank, int Sequence) bestKey = default;
+        for (int index = 0; index < view.Units.Count; index++)
+        {
+            KnownUnit unit = view.Units[index];
+            if (!HasClickPriority(unit) || !Contains(Silhouette(unit), screen))
+            {
+                continue;
+            }
+
+            (float, int, int) key = (Projection.Depth(CenterMm(unit)), (int)UnitRank(unit), index);
+            if (best is null || Compare(key, bestKey) > 0)
+            {
+                best = unit;
+                bestKey = key;
+            }
+        }
+
+        if (best is not null)
+        {
+            return best.Position;
+        }
+
+        GridPosition cell = Projection.CellAt(screen);
+        return view.Map.Contains(cell) ? cell : null;
+    }
+
+    /// <summary>
+    /// Cases infranchissables et murs qui masquent la case survolée ou une unité connue de la vue (corps compris) :
+    /// volumes plus proches de l'observateur dont la silhouette couvre un point de la cible. Ils sont peints atténués
+    /// (POLITIQUE_TRANSPARENT). Les murs sont désignés par leur case et leur arête (E ou S), les cases infranchissables
+    /// par leur case seule.
+    /// </summary>
+    internal HashSet<(GridPosition Cell, Direction? Edge)> MaskingVolumes(BoardFrame frame)
+    {
+        List<(float Depth, Vector2[] Points)> targets = HoveredTarget(frame);
+        targets.AddRange(frame.View.Units.Select(UnitTarget));
+        var masking = new HashSet<(GridPosition, Direction?)>();
+        foreach ((GridPosition cell, Direction? edge, Vector2[] foot) in StaticVolumes(frame.View.Map))
+        {
+            if (Masks(Projection.Depth(Centroid(foot)), Hull(foot, 0f, WallHeightMm), targets))
+            {
+                masking.Add((cell, edge));
+            }
+        }
+
+        return masking;
+    }
+
+    /// <summary>
+    /// Unités Hostiles ou Neutres, et corps de ces camps, qui masquent la case survolée ou l'unité sélectionnée : elles
+    /// sont peintes atténuées, comme les murs gênants. Les unités du Joueur restent opaques.
+    /// </summary>
+    internal HashSet<UnitId> MaskingUnits(BoardFrame frame)
+    {
+        List<(float Depth, Vector2[] Points)> targets = HoveredTarget(frame);
+        if (frame.Selected is UnitId selected && frame.View.Units.FirstOrDefault(unit => unit.Id == selected) is { } chosen)
+        {
+            targets.Add(UnitTarget(chosen));
+        }
+
+        return frame.View.Units
+            .Where(unit => unit.Side != Side.Player && Masks(Projection.Depth(CenterMm(unit)), Silhouette(unit), targets))
+            .Select(unit => unit.Id)
+            .ToHashSet();
+    }
+
+    /// <summary>Points de la case survolée : son centre et le milieu de chaque demi-diagonale du losange.</summary>
+    private List<(float Depth, Vector2[] Points)> HoveredTarget(BoardFrame frame)
+    {
+        var targets = new List<(float Depth, Vector2[] Points)>();
+        if (frame.Hovered is GridPosition hovered)
+        {
+            Vector2[] diamond = CellPolygon(hovered, 0f);
+            Vector2 center = ScreenPointOf(hovered);
+            targets.Add((Projection.Depth(Projection.CellCenterMm(hovered)),
+                [center, .. diamond.Select(corner => center.Lerp(corner, 0.5f))]));
+        }
+
+        return targets;
+    }
+
+    /// <summary>Points d'une unité : l'axe de sa case, au quart, à 0,6 et à 0,9 de son sommet dessiné.</summary>
+    private (float Depth, Vector2[] Points) UnitTarget(KnownUnit unit)
+    {
+        Vector2 ground = CenterMm(unit);
+        float top = TopMm(unit);
+        return (Projection.Depth(ground),
+            [Projection.Project(ground, top * 0.25f), Projection.Project(ground, top * 0.6f), Projection.Project(ground, top * 0.9f)]);
+    }
+
+    /// <summary>Un volume masque une cible s'il est plus proche de l'observateur et que sa silhouette couvre un de ses points.</summary>
+    private static bool Masks(float depth, Vector2[] hull, List<(float Depth, Vector2[] Points)> targets) =>
+        targets.Any(target => depth > target.Depth && target.Points.Any(point => Contains(hull, point)));
+
+    /// <summary>Dessine le plateau sur <paramref name="canvas"/>, pendant son <c>_Draw</c>.</summary>
+    internal void Draw(CanvasItem canvas, BoardFrame frame)
+    {
+        TacticalMap map = frame.View.Map;
+
+        // 1. Sol de toutes les cases : chemin exécuté, sinon zone, sinon sol ; trait sombre.
+        for (int row = 0; row < map.Rows; row++)
+        {
+            for (int column = 0; column < map.Columns; column++)
+            {
+                var cell = new GridPosition(column, row);
+                Color fill = frame.Trace.Contains(cell) ? TraceColor
+                    : frame.Zone is { } zone && zone.Contains(cell) ? ReachableColor
+                    : FloorColor;
+                Vector2[] diamond = CellPolygon(cell, 0f);
+                Fill(canvas, diamond, fill);
+                Outline(canvas, diamond, GridLineColor, 1f);
+            }
+        }
+
+        // 2. Trait fin du chemin exécuté, au niveau du sol, par les centres des cases parcourues.
+        if (frame.Trace.Count > 1)
+        {
+            canvas.DrawPolyline(frame.Trace.Select(ScreenPointOf).ToArray(), TraceLineColor,
+                Mathf.Max(2f, Projection.CellPixels * 0.025f), antialiased: true);
+        }
+
+        // 3. Volumes, triés par la profondeur de leur centre au sol, de l'arrière vers l'avant.
+        HashSet<(GridPosition, Direction?)> masking = MaskingVolumes(frame);
+        var items = new List<(float Depth, int Rank, int Sequence, Action Paint)>();
+        foreach ((GridPosition cell, Direction? edge, Vector2[] foot) in StaticVolumes(map))
+        {
+            bool masks = masking.Contains((cell, edge));
+            items.Add((Projection.Depth(Centroid(foot)), (int)(edge is null ? Rank.Obstacle : Rank.Wall), items.Count,
+                () => PaintBox(canvas, foot, 0f, WallHeightMm, ObstacleColor, ObstacleOutlineColor,
+                    masks ? MaskingFaceAlpha : 1f, masks ? MaskingLineAlpha : 1f)));
+        }
+
+        HashSet<UnitId> fading = MaskingUnits(frame);
+        var painted = new List<KnownUnit>();
+        for (int index = 0; index < frame.View.Units.Count; index++)
+        {
+            KnownUnit unit = frame.View.Units[index];
+            float depth = Projection.Depth(CenterMm(unit));
+            bool fades = fading.Contains(unit.Id);
+            Action paintUnit = () =>
+            {
+                PaintUnit(canvas, unit, fades ? MaskingFaceAlpha : 1f, fades ? MaskingLineAlpha : 1f);
+                painted.Add(unit);
+            };
+            items.Add((depth, (int)UnitRank(unit), index, paintUnit));
+            if (unit.Id == frame.Selected)
+            {
+                items.Add((depth, (int)Rank.Selection, index, () => PaintWireBox(canvas,
+                    Footprint(unit, 1f, SelectionMarginMm), unit.HeightMm * SelectionHeightShare, SelectionColor)));
+            }
+        }
+
+        if (frame.Hovered is GridPosition hoveredCell)
+        {
+            items.Add((Projection.Depth(Projection.CellCenterMm(hoveredCell)), (int)Rank.Hover, 0, () =>
+                PaintWireBox(canvas, CellSquare(hoveredCell), CursorHeightCells * Projection.CellWidthMm, HoverColor)));
+        }
+
+        items.Sort((left, right) => Compare((left.Depth, left.Rank, left.Sequence), (right.Depth, right.Rank, right.Sequence)));
+        foreach ((_, _, _, Action paint) in items)
+        {
+            paint();
+        }
+
+        LastPainted = painted;
+
+        // 4. Étiquettes, au-dessus de tout : identifiant court de chaque unité, détail de l'unité survolée.
+        Font font = ThemeDB.FallbackFont;
+        foreach (KnownUnit unit in frame.View.Units)
+        {
+            Vector2 top = Projection.Project(CenterMm(unit), TopMm(unit));
+            string text = frame.Debug ? $"{unit.Id} {ConditionMark(unit.Condition)} {PostureMark(unit.Posture)}" : unit.Id.ToString();
+            DrawOutlinedText(canvas, font, top + new Vector2(0f, -8f), text, LabelFontSize);
+        }
+
+        if (frame.Hovered is GridPosition detailed)
+        {
+            DrawDetail(canvas, font, frame, detailed);
+        }
+
+        // 5. Rose des vents, dans le coin bas gauche du plateau.
+        DrawCompass(canvas, font, frame.AreaPosition + new Vector2(42f, frame.AreaSize.Y - 42f));
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // Volumes
+    // ------------------------------------------------------------------------------------------------
+
+    /// <summary>Cases infranchissables (arête <c>null</c>) et murs des arêtes est et sud, avec leur emprise en millimètres.</summary>
+    private IEnumerable<(GridPosition Cell, Direction? Edge, Vector2[] Foot)> StaticVolumes(TacticalMap map)
+    {
+        float width = map.CellWidthMm;
+        for (int row = 0; row < map.Rows; row++)
+        {
+            for (int column = 0; column < map.Columns; column++)
+            {
+                var cell = new GridPosition(column, row);
+                if (map.IsBlocked(cell))
+                {
+                    yield return (cell, null, CellSquare(cell));
+                }
+
+                // Murs de Bastion : des arêtes de case, d'une épaisseur donnée par le moteur, en prismes minces le long
+                // de l'arête, de la hauteur d'une case infranchissable.
+                if (column + 1 < map.Columns && map.WallBetween(cell, Direction.E) is WallType east)
+                {
+                    float x = (column + 1) * width;
+                    float half = east.ThicknessMm / 2f;
+                    yield return (cell, Direction.E, Rectangle(x - half, row * width, x + half, (row + 1) * width));
+                }
+
+                if (row + 1 < map.Rows && map.WallBetween(cell, Direction.S) is WallType south)
+                {
+                    float y = (row + 1) * width;
+                    float half = south.ThicknessMm / 2f;
+                    yield return (cell, Direction.S, Rectangle(column * width, y - half, (column + 1) * width, y + half));
+                }
+            }
+        }
+    }
+
+    private static Rank UnitRank(KnownUnit unit) => IsBody(unit) ? Rank.Corpse : Rank.Unit;
+
+    private static bool IsBody(KnownUnit unit) => unit.Condition is UnitCondition.Unconscious or UnitCondition.Dead;
+
+    /// <summary>Seule la silhouette d'un soldat du Joueur, ni mort ni inconscient, retient le clic.</summary>
+    private static bool HasClickPriority(KnownUnit unit) => unit.Side == Side.Player && !IsBody(unit);
+
+    private Vector2 CenterMm(KnownUnit unit) => Projection.CellCenterMm(unit.Position);
+
+    /// <summary>Hauteur du sommet dessiné d'une unité : la dalle pour un corps, la hauteur du moteur sinon.</summary>
+    private float TopMm(KnownUnit unit) => IsBody(unit) ? CorpseHeightCells * Projection.CellWidthMm : unit.HeightMm;
+
+    /// <summary>
+    /// Emprise orientée d'une unité, en millimètres (A8) : largeur perpendiculaire à la face, profondeur selon la face,
+    /// centrée sur sa case ; réduite par <paramref name="share"/> ou élargie de <paramref name="marginMm"/>.
+    /// </summary>
+    private Vector2[] Footprint(KnownUnit unit, float share = 1f, float marginMm = 0f)
+    {
+        float angle = (int)unit.Orientation * Mathf.Pi / 4f;
+        var forward = new Vector2(Mathf.Sin(angle), -Mathf.Cos(angle));
+        var right = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+        Vector2 center = CenterMm(unit);
+        Vector2 lateral = right * ((unit.WidthMm * share / 2f) + marginMm);
+        Vector2 longitudinal = forward * ((unit.DepthMm * share / 2f) + marginMm);
+        return
+        [
+            center - lateral - longitudinal,
+            center + lateral - longitudinal,
+            center + lateral + longitudinal,
+            center - lateral + longitudinal,
+        ];
+    }
+
+    /// <summary>Silhouette d'une unité à l'écran : enveloppe convexe de la boîte de son emprise, du sol à son sommet.</summary>
+    private Vector2[] Silhouette(KnownUnit unit) => Hull(Footprint(unit), 0f, TopMm(unit));
+
+    private Vector2[] CellSquare(GridPosition cell)
+    {
+        float width = Projection.CellWidthMm;
+        return Rectangle(cell.Column * width, cell.Row * width, (cell.Column + 1) * width, (cell.Row + 1) * width);
+    }
+
+    private Vector2[] CellPolygon(GridPosition cell, float zMm) => CellSquare(cell).Select(corner => Projection.Project(corner, zMm)).ToArray();
+
+    private static Vector2[] Rectangle(float left, float top, float right, float bottom) =>
+        [new(left, top), new(right, top), new(right, bottom), new(left, bottom)];
+
+    private static Vector2 Centroid(Vector2[] points) => points.Aggregate(Vector2.Zero, (sum, point) => sum + point) / points.Length;
+
+    /// <summary>
+    /// Unité : un corps est une dalle basse de 0,08 case sur son emprise réelle (HAUTEUR_CORPS), dans la couleur de corps
+    /// de son camp ; sinon, jambes et torse en prismes de la couleur du camp, ternie si l'unité est inapte, puis une tête
+    /// crème cernée de sombre, avec un nez du côté de la face. Un soldat couché est une dalle, la tête du côté de la face.
+    /// Une unité qui masque la cible est peinte avec les opacités des murs gênants.
+    /// </summary>
+    private void PaintUnit(CanvasItem canvas, KnownUnit unit, float faceAlpha, float lineAlpha)
+    {
+        if (IsBody(unit))
+        {
+            PaintBox(canvas, Footprint(unit), 0f, TopMm(unit), BodyFill(unit), BodyOutline(unit.Side), faceAlpha, lineAlpha);
+            return;
+        }
+
+        Color side = SideColor(unit.Side);
+        Color fill = unit.Condition == UnitCondition.ConsciousFit ? side : side.Lerp(FloorColor, 0.5f);
+        Color outline = SideOutline(unit.Side);
+        float height = unit.HeightMm;
+        float radius = Mathf.Min(HeadRadiusMm, Mathf.Min(0.45f * Mathf.Min(unit.WidthMm, unit.DepthMm), 0.4f * height));
+        Vector2 center = CenterMm(unit);
+        Vector2 forward = Forward(unit.Orientation);
+        Vector2 headGround = center;
+        if (unit.Posture == Posture.Prone)
+        {
+            PaintBox(canvas, Footprint(unit), 0f, height * ProneBodyShare, fill, outline, faceAlpha, lineAlpha);
+            headGround = center + (forward * Mathf.Max(0f, (unit.DepthMm / 2f) - radius));
+        }
+        else
+        {
+            float legsTop = height * LegsTopShare;
+            float torsoTop = height - (1.8f * radius);
+            PaintBox(canvas, Footprint(unit, LegsFootprintShare), 0f, legsTop, fill, outline, faceAlpha, lineAlpha);
+            PaintBox(canvas, Footprint(unit), legsTop, torsoTop, fill, outline, faceAlpha, lineAlpha);
+        }
+
+        Vector2 head = Projection.Project(headGround, height - radius);
+        float pixels = radius * Projection.PixelsPerMm * HeadScreenShare;
+        Vector2 direction = (Projection.Project(headGround + (forward * 100f), height - radius) - head).Normalized();
+        canvas.DrawCircle(head, pixels, HeadColor with { A = faceAlpha });
+        canvas.DrawArc(head, pixels, 0f, Mathf.Tau, 32, outline with { A = lineAlpha }, 1.5f, antialiased: true);
+        PaintNose(canvas, head, direction, pixels, faceAlpha);
+    }
+
+    /// <summary>
+    /// Nez : un coin sombre posé sur la tête, qui en dépasse du côté de la face. Il est peint par-dessus la tête quelle
+    /// que soit l'orientation, pour que la face se lise aussi d'une unité tournée vers le fond.
+    /// </summary>
+    private static void PaintNose(CanvasItem canvas, Vector2 head, Vector2 direction, float radius, float alpha)
+    {
+        Vector2 across = new Vector2(-direction.Y, direction.X) * (radius * 0.5f);
+        Vector2 root = head + (direction * radius * 0.45f);
+        Vector2[] nose = [head + (direction * radius * 1.7f), root + across, root - across];
+        canvas.DrawColoredPolygon(nose, InkColor with { A = alpha });
+    }
+
+    private static Vector2 Forward(Direction orientation)
+    {
+        float angle = (int)orientation * Mathf.Pi / 4f;
+        return new Vector2(Mathf.Sin(angle), -Mathf.Cos(angle));
+    }
+
+    /// <summary>
+    /// Prisme d'emprise <paramref name="footMm"/>, de <paramref name="bottomMm"/> à <paramref name="topMm"/> : les faces
+    /// latérales tournées vers l'observateur (celles de la chaîne basse de l'emprise à l'écran), puis le dessus, chacune
+    /// cernée. Ombrage de Kowlting : dessus × 1,00 ; face de droite × 0,74 et face de gauche × 0,52, interpolées pour
+    /// une emprise orientée en diagonale.
+    /// </summary>
+    private void PaintBox(CanvasItem canvas, Vector2[] footMm, float bottomMm, float topMm, Color color, Color outline,
+        float faceAlpha = 1f, float lineAlpha = 1f)
+    {
+        Vector2[] bottom = footMm.Select(point => Projection.Project(point, bottomMm)).ToArray();
+        Vector2[] top = footMm.Select(point => Projection.Project(point, topMm)).ToArray();
+        if (SignedArea(bottom) < 0f)
+        {
+            Array.Reverse(bottom);
+            Array.Reverse(top);
+        }
+
+        Color line = outline with { A = lineAlpha };
+        for (int index = 0; index < bottom.Length; index++)
+        {
+            int next = (index + 1) % bottom.Length;
+            Vector2 start = bottom[index];
+            Vector2 end = bottom[next];
+            if (end.X - start.X < -0.01f)
+            {
+                Vector2[] face = [start, end, top[next], top[index]];
+                Fill(canvas, face, Shade(color, FaceShade(start, end)) with { A = faceAlpha });
+                Outline(canvas, face, line, 1f);
+            }
+        }
+
+        Fill(canvas, top, Shade(color, TopShade) with { A = faceAlpha });
+        Outline(canvas, top, line, 1f);
+    }
+
+    /// <summary>Boîte filaire (curseur, sélection) : arêtes du sol en pleine teinte, arêtes hautes et montants × 0,55.</summary>
+    private void PaintWireBox(CanvasItem canvas, Vector2[] footMm, float heightMm, Color color)
+    {
+        Vector2[] bottom = footMm.Select(point => Projection.Project(point)).ToArray();
+        Vector2[] top = footMm.Select(point => Projection.Project(point, heightMm)).ToArray();
+        Color upper = Shade(color, UpperEdgeShade);
+        Outline(canvas, top, upper, 2f);
+        for (int index = 0; index < bottom.Length; index++)
+        {
+            canvas.DrawLine(bottom[index], top[index], upper, 2f, antialiased: true);
+        }
+
+        Outline(canvas, bottom, color, 2.5f);
+    }
+
+    private static float FaceShade(Vector2 start, Vector2 end)
+    {
+        // Une arête de case vaut (±W/2, ±W/4) à l'écran : sa pente normalisée vaut ±0,447. Descendre vers la gauche,
+        // c'est la face de droite (K_FACE_X) ; monter vers la gauche, la face de gauche (K_FACE_Y).
+        Vector2 edge = end - start;
+        float slope = Mathf.Clamp(edge.Y / edge.Length() / 0.4472136f, -1f, 1f);
+        return ((LighterFaceShade + DarkerFaceShade) / 2f) + (slope * (LighterFaceShade - DarkerFaceShade) / 2f);
+    }
+
+    private static Color Shade(Color color, float factor) => new(color.R * factor, color.G * factor, color.B * factor, color.A);
+
+    private static Color SideColor(Side side) => side switch
+    {
+        Side.Player => PlayerColor,
+        Side.Hostile => HostileColor,
+        _ => NeutralColor,
+    };
+
+    private static Color SideOutline(Side side) => side switch
+    {
+        Side.Player => PlayerOutline,
+        Side.Hostile => HostileOutline,
+        _ => NeutralOutline,
+    };
+
+    private static Color BodyFill(KnownUnit unit)
+    {
+        Color body = unit.Side switch
+        {
+            Side.Player => PlayerBodyColor,
+            Side.Hostile => HostileBodyColor,
+            _ => NeutralBodyColor,
+        };
+        return unit.Condition == UnitCondition.Unconscious ? body.Lerp(SideColor(unit.Side), 0.35f) : body;
+    }
+
+    private static Color BodyOutline(Side side) => side switch
+    {
+        Side.Player => PlayerBodyOutline,
+        Side.Hostile => HostileBodyOutline,
+        _ => NeutralBodyOutline,
+    };
+
+    internal static string ConditionMark(UnitCondition condition) => condition switch
+    {
+        UnitCondition.ConsciousFit => "A",
+        UnitCondition.ConsciousUnfit => "I",
+        UnitCondition.Unconscious => "Z",
+        _ => "M",
+    };
+
+    internal static string PostureMark(Posture posture) => posture switch
+    {
+        Posture.Standing => "D",
+        Posture.Kneeling => "G",
+        _ => "C",
+    };
+
+    // ------------------------------------------------------------------------------------------------
+    // Étiquettes et rose des vents
+    // ------------------------------------------------------------------------------------------------
+
+    /// <summary>Étiquette détaillée des unités connues de la case survolée : identifiant, camp, état, posture.</summary>
+    private void DrawDetail(CanvasItem canvas, Font font, BoardFrame frame, GridPosition cell)
+    {
+        List<KnownUnit> here = frame.View.Units.Where(unit => unit.Position == cell).ToList();
+        if (here.Count == 0)
+        {
+            return;
+        }
+
+        string[] lines = here
+            .SelectMany(unit => new[]
+            {
+                $"{unit.Id} — {BattleRules.Label(unit.Side)}",
+                $"{BattleRules.Label(unit.Condition)}, {BattleRules.Label(unit.Posture)}",
+            })
+            .ToArray();
+        const float LineHeight = 20f;
+        const float Padding = 8f;
+        float width = lines.Max(line => font.GetStringSize(line, HorizontalAlignment.Left, -1f, DetailFontSize).X) + (2f * Padding);
+        float height = (lines.Length * LineHeight) + (2f * Padding);
+        KnownUnit tallest = here.OrderByDescending(TopMm).First();
+        Vector2 anchor = Projection.Project(CenterMm(tallest), TopMm(tallest)) + new Vector2(Projection.CellPixels * 0.22f, -height - 4f);
+        Vector2 areaEnd = frame.AreaPosition + frame.AreaSize;
+        anchor.X = Mathf.Clamp(anchor.X, frame.AreaPosition.X, Mathf.Max(frame.AreaPosition.X, areaEnd.X - width));
+        anchor.Y = Mathf.Clamp(anchor.Y, frame.AreaPosition.Y, Mathf.Max(frame.AreaPosition.Y, areaEnd.Y - height));
+        var box = new Rect2(anchor, width, height);
+        canvas.DrawRect(box, new Color(0f, 0f, 0f, 0.85f));
+        canvas.DrawRect(box, HoverColor, filled: false, width: 1f);
+        for (int index = 0; index < lines.Length; index++)
+        {
+            canvas.DrawString(font, anchor + new Vector2(Padding, Padding + 15f + (index * LineHeight)), lines[index],
+                HorizontalAlignment.Left, -1f, DetailFontSize, TextColor);
+        }
+    }
+
+    /// <summary>Rose des vents discrète : directions N, E, S et W de la carte, projetées selon la vue courante.</summary>
+    private void DrawCompass(CanvasItem canvas, Font font, Vector2 center)
+    {
+        const float Arm = 22f;
+        canvas.DrawCircle(center, 38f, new Color(0f, 0f, 0f, 0.45f));
+        Vector2 origin = Projection.CellCenterMm(new GridPosition(0, 0));
+        foreach ((string name, Direction direction) in new[] { ("N", Direction.N), ("E", Direction.E), ("S", Direction.S), ("W", Direction.W) })
+        {
+            (int columns, int rows) = direction.Offset();
+            Vector2 screen = (Projection.Project(origin + new Vector2(columns, rows)) - Projection.Project(origin)).Normalized();
+            bool north = direction == Direction.N;
+            canvas.DrawLine(center, center + (screen * Arm), north ? HoverColor : CompassColor, north ? 3f : 1.5f, antialiased: true);
+            DrawOutlinedText(canvas, font, center + (screen * (Arm + 8f)) + new Vector2(0f, 5f), name, 15, north ? HoverColor : CompassColor);
+        }
+    }
+
+    private static void DrawOutlinedText(CanvasItem canvas, Font font, Vector2 baselineCenter, string text, int size, Color? color = null)
+    {
+        const float Width = 120f;
+        Vector2 position = baselineCenter - new Vector2(Width / 2f, 0f);
+        canvas.DrawStringOutline(font, position, text, HorizontalAlignment.Center, Width, size, 4, InkColor);
+        canvas.DrawString(font, position, text, HorizontalAlignment.Center, Width, size, color ?? TextColor);
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // Géométrie plane de l'écran
+    // ------------------------------------------------------------------------------------------------
+
+    private static int Compare((float Depth, int Rank, int Sequence) left, (float Depth, int Rank, int Sequence) right)
+    {
+        int depth = left.Depth.CompareTo(right.Depth);
+        if (depth != 0)
+        {
+            return depth;
+        }
+
+        int rank = left.Rank.CompareTo(right.Rank);
+        return rank != 0 ? rank : left.Sequence.CompareTo(right.Sequence);
+    }
+
+    /// <summary>Enveloppe convexe, à l'écran, de la boîte d'emprise <paramref name="footMm"/> entre deux hauteurs.</summary>
+    private Vector2[] Hull(Vector2[] footMm, float bottomMm, float topMm) =>
+        ConvexHull(footMm.Select(point => Projection.Project(point, bottomMm))
+            .Concat(footMm.Select(point => Projection.Project(point, topMm))).ToArray());
+
+    /// <summary>Enveloppe convexe (chaîne monotone d'Andrew), dans le sens trigonométrique du repère de l'écran.</summary>
+    private static Vector2[] ConvexHull(Vector2[] points)
+    {
+        Vector2[] sorted = points.OrderBy(point => point.X).ThenBy(point => point.Y).ToArray();
+        var hull = new List<Vector2>();
+        foreach (IEnumerable<Vector2> pass in new[] { sorted, sorted.Reverse() })
+        {
+            int start = hull.Count;
+            foreach (Vector2 point in pass)
+            {
+                while (hull.Count >= start + 2 && Cross(hull[^2], hull[^1], point) <= 0f)
+                {
+                    hull.RemoveAt(hull.Count - 1);
+                }
+
+                hull.Add(point);
+            }
+
+            hull.RemoveAt(hull.Count - 1);
+        }
+
+        return hull.ToArray();
+    }
+
+    private static float Cross(Vector2 origin, Vector2 a, Vector2 b) => ((a.X - origin.X) * (b.Y - origin.Y)) - ((a.Y - origin.Y) * (b.X - origin.X));
+
+    /// <summary>Le point est-il dans le polygone convexe (bords compris) ?</summary>
+    private static bool Contains(Vector2[] convex, Vector2 point)
+    {
+        if (convex.Length < 3)
+        {
+            return false;
+        }
+
+        bool positive = false;
+        bool negative = false;
+        for (int index = 0; index < convex.Length; index++)
+        {
+            float cross = Cross(convex[index], convex[(index + 1) % convex.Length], point);
+            positive |= cross > 0f;
+            negative |= cross < 0f;
+        }
+
+        return !(positive && negative);
+    }
+
+    private static float SignedArea(Vector2[] polygon)
+    {
+        float sum = 0f;
+        for (int index = 0; index < polygon.Length; index++)
+        {
+            Vector2 a = polygon[index];
+            Vector2 b = polygon[(index + 1) % polygon.Length];
+            sum += (a.X * b.Y) - (b.X * a.Y);
+        }
+
+        return sum / 2f;
+    }
+
+    private static void Fill(CanvasItem canvas, Vector2[] polygon, Color color)
+    {
+        // Un polygone d'aire quasi nulle ferait échouer la triangulation de Godot : il n'est pas peint.
+        if (Mathf.Abs(SignedArea(polygon)) > 0.25f)
+        {
+            canvas.DrawColoredPolygon(polygon, color);
+        }
+    }
+
+    private static void Outline(CanvasItem canvas, Vector2[] polygon, Color color, float width) =>
+        canvas.DrawPolyline([.. polygon, polygon[0]], color, width, antialiased: true);
+}
