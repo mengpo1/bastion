@@ -5,16 +5,31 @@ using Side = Bastion.Simulation.Battle.Side;
 
 namespace Bastion.Client;
 
-/// <summary>Ce que le plateau montre à une image : vue du Joueur, zone, trace, sélection, survol, débogage, zone utile.</summary>
+/// <summary>
+/// Ce que le plateau montre à une image : vue du Joueur (sa carte), unités dessinées, zone, trace, sélection, survol,
+/// débogage, zone utile et, pendant la relecture d'un ordre (R2), portions marquées au sol. Hors relecture, les unités
+/// dessinées sont celles de la vue du Joueur ; pendant la relecture, celles de la vue du Joueur après le pas rejoué,
+/// plus les unités rencontrées pendant ce pas (<see cref="BattleScene.DisplayedUnits"/>).
+/// </summary>
 internal sealed record BoardFrame(
     SideView View,
+    IReadOnlyList<KnownUnit> Units,
     ReachableZone? Zone,
     IReadOnlyList<GridPosition> Trace,
     UnitId? Selected,
     GridPosition? Hovered,
     bool Debug,
     Vector2 AreaPosition,
-    Vector2 AreaSize);
+    Vector2 AreaSize,
+    IReadOnlyList<PortionMark> Portions);
+
+/// <summary>
+/// Portion d'un pas marquée au sol pendant la relecture d'un ordre (R2) : celle d'une rencontre ou d'une révélation par
+/// blocage, du centre de <paramref name="From"/> à celui de <paramref name="To"/>. Une rotation se fait sur place :
+/// <paramref name="From"/> et <paramref name="To"/> sont alors la case de départ du pas. Une branche de pas diagonal va
+/// de la case de départ à la case du passage retenu (première branche), ou de celle-ci à la case d'arrivée (seconde).
+/// </summary>
+internal readonly record struct PortionMark(StepPortion Portion, GridPosition From, GridPosition To);
 
 /// <summary>
 /// Plateau isométrique de la scène de bataille (addendum correctif nº 2 du lot 1R) : volumes, ordre du peintre, choix
@@ -54,6 +69,9 @@ internal sealed class BattleBoard
     internal static readonly Color HoverColor = new(0.95f, 0.95f, 0.35f); // COULEUR_CURSEUR
     internal static readonly Color InkColor = new(0.03f, 0.03f, 0.04f);
     internal static readonly Color TextColor = new(1f, 1f, 1f);
+
+    /// <summary>Marque au sol d'une portion de pas pendant la relecture : blanc cerné d'encre, distinct de la trace rose.</summary>
+    internal static readonly Color PortionColor = new(1f, 1f, 1f);
 
     private static readonly Color PlayerOutline = new(0.22f, 0.19f, 0.05f); // COULEUR_PION_CONTOUR
     private static readonly Color HostileOutline = new(0.30f, 0.04f, 0.14f); // COULEUR_ADVERSAIRE_CONTOUR
@@ -113,6 +131,12 @@ internal sealed class BattleBoard
     /// </summary>
     internal IReadOnlyList<KnownUnit> LastPainted { get; private set; } = [];
 
+    /// <summary>
+    /// Texte de l'étiquette détaillée peinte par le dernier <see cref="Draw"/>, ses lignes jointes, ou chaîne vide sans
+    /// étiquette. Le contrôle fumée y vérifie que le survol ne nomme aucune unité cachée.
+    /// </summary>
+    internal string LastDetail { get; private set; } = string.Empty;
+
     /// <summary>Hauteur des cases infranchissables et des murs, en millimètres (0,95 case, HAUTEUR_MUR).</summary>
     internal float WallHeightMm => WallHeightCells * Projection.CellWidthMm;
 
@@ -124,19 +148,20 @@ internal sealed class BattleBoard
 
     /// <summary>
     /// Case visée par un point de l'écran, au clic comme au survol (décision M2 du propriétaire, option B, règle à trois
-    /// niveaux). Parmi les unités de la vue dont la silhouette contient le point, la priorité la plus haute l'emporte
+    /// niveaux). Parmi les unités dessinées <paramref name="units"/>, celles de la vue du Joueur (une unité cachée n'est
+    /// pas dessinée, donc pas pointable : le point vise alors le sol), dont la silhouette contient le point, la priorité la plus haute l'emporte
     /// (<see cref="ClickPriority"/> : un soldat du Joueur ni mort ni inconscient, puis toute autre unité, corps compris), et, à
     /// priorité égale, l'unité dessinée le plus devant ; la case visée est celle de l'unité retenue. Sans silhouette sous
     /// le point, c'est la case du sol sous le point, à z = 0 ; <c>null</c> hors de la carte. Une case que des silhouettes
     /// couvrent entièrement se vise en tournant la vue.
     /// </summary>
-    internal GridPosition? PickAt(SideView view, Vector2 screen)
+    internal GridPosition? PickAt(IReadOnlyList<KnownUnit> units, TacticalMap map, Vector2 screen)
     {
         KnownUnit? best = null;
         (int Priority, float Depth, int Rank, int Sequence) bestKey = default;
-        for (int index = 0; index < view.Units.Count; index++)
+        for (int index = 0; index < units.Count; index++)
         {
-            KnownUnit unit = view.Units[index];
+            KnownUnit unit = units[index];
             if (!Contains(Silhouette(unit), screen))
             {
                 continue;
@@ -156,7 +181,7 @@ internal sealed class BattleBoard
         }
 
         GridPosition cell = Projection.CellAt(screen);
-        return view.Map.Contains(cell) ? cell : null;
+        return map.Contains(cell) ? cell : null;
     }
 
     /// <summary>
@@ -168,7 +193,7 @@ internal sealed class BattleBoard
     internal HashSet<(GridPosition Cell, Direction? Edge)> MaskingVolumes(BoardFrame frame)
     {
         List<(float Depth, Vector2[] Points)> targets = HoveredTarget(frame);
-        targets.AddRange(frame.View.Units.Select(UnitTarget));
+        targets.AddRange(frame.Units.Select(UnitTarget));
         var masking = new HashSet<(GridPosition, Direction?)>();
         foreach ((GridPosition cell, Direction? edge, Vector2[] foot) in StaticVolumes(frame.View.Map))
         {
@@ -188,12 +213,12 @@ internal sealed class BattleBoard
     internal HashSet<UnitId> MaskingUnits(BoardFrame frame)
     {
         List<(float Depth, Vector2[] Points)> targets = HoveredTarget(frame);
-        if (frame.Selected is UnitId selected && frame.View.Units.FirstOrDefault(unit => unit.Id == selected) is { } chosen)
+        if (frame.Selected is UnitId selected && frame.Units.FirstOrDefault(unit => unit.Id == selected) is { } chosen)
         {
             targets.Add(UnitTarget(chosen));
         }
 
-        return frame.View.Units
+        return frame.Units
             .Where(unit => unit.Side != Side.Player && Masks(Projection.Depth(CenterMm(unit)), Silhouette(unit), targets))
             .Select(unit => unit.Id)
             .ToHashSet();
@@ -254,6 +279,12 @@ internal sealed class BattleBoard
                 Mathf.Max(2f, Projection.CellPixels * 0.025f), antialiased: true);
         }
 
+        // 2 bis. Pendant la relecture d'un ordre (R2), portions du pas rejoué où une unité est rencontrée ou révélée.
+        foreach (PortionMark mark in frame.Portions)
+        {
+            PaintPortion(canvas, mark);
+        }
+
         // 3. Volumes, triés par la profondeur de leur centre au sol, de l'arrière vers l'avant.
         HashSet<(GridPosition, Direction?)> masking = MaskingVolumes(frame);
         var items = new List<(float Depth, int Rank, int Sequence, Action Paint)>();
@@ -267,9 +298,9 @@ internal sealed class BattleBoard
 
         HashSet<UnitId> fading = MaskingUnits(frame);
         var painted = new List<KnownUnit>();
-        for (int index = 0; index < frame.View.Units.Count; index++)
+        for (int index = 0; index < frame.Units.Count; index++)
         {
-            KnownUnit unit = frame.View.Units[index];
+            KnownUnit unit = frame.Units[index];
             float depth = Projection.Depth(CenterMm(unit));
             bool fades = fading.Contains(unit.Id);
             Action paintUnit = () =>
@@ -301,17 +332,14 @@ internal sealed class BattleBoard
 
         // 4. Étiquettes, au-dessus de tout : identifiant court de chaque unité, détail de l'unité survolée.
         Font font = ThemeDB.FallbackFont;
-        foreach (KnownUnit unit in frame.View.Units)
+        foreach (KnownUnit unit in frame.Units)
         {
             Vector2 top = Projection.Project(CenterMm(unit), TopMm(unit));
             string text = frame.Debug ? $"{unit.Id} {ConditionMark(unit.Condition)} {PostureMark(unit.Posture)}" : unit.Id.ToString();
             DrawOutlinedText(canvas, font, top + new Vector2(0f, -8f), text, LabelFontSize);
         }
 
-        if (frame.Hovered is GridPosition detailed)
-        {
-            DrawDetail(canvas, font, frame, detailed);
-        }
+        LastDetail = frame.Hovered is GridPosition detailed ? DrawDetail(canvas, font, frame, detailed) : string.Empty;
 
         // 5. Rose des vents, dans le coin bas gauche du plateau.
         DrawCompass(canvas, font, frame.AreaPosition + new Vector2(42f, frame.AreaSize.Y - 42f));
@@ -581,13 +609,17 @@ internal sealed class BattleBoard
     // Étiquettes et rose des vents
     // ------------------------------------------------------------------------------------------------
 
-    /// <summary>Étiquette détaillée des unités connues de la case survolée : identifiant, camp, état, posture.</summary>
-    private void DrawDetail(CanvasItem canvas, Font font, BoardFrame frame, GridPosition cell)
+    /// <summary>
+    /// Étiquette détaillée des unités dessinées sur la case survolée : identifiant, camp, état, posture et, pour une unité
+    /// d'un autre camp, la source de sa connaissance (<see cref="SourceText"/>). Rend ses lignes jointes, ou une chaîne
+    /// vide si la case ne porte aucune unité dessinée.
+    /// </summary>
+    private string DrawDetail(CanvasItem canvas, Font font, BoardFrame frame, GridPosition cell)
     {
-        List<KnownUnit> here = frame.View.Units.Where(unit => unit.Position == cell).ToList();
+        List<KnownUnit> here = frame.Units.Where(unit => unit.Position == cell).ToList();
         if (here.Count == 0)
         {
-            return;
+            return string.Empty;
         }
 
         string[] lines = here
@@ -595,7 +627,9 @@ internal sealed class BattleBoard
             {
                 $"{unit.Id} — {BattleRules.Label(unit.Side)}",
                 $"{BattleRules.Label(unit.Condition)}, {BattleRules.Label(unit.Posture)}",
+                SourceText(unit),
             })
+            .Where(line => line.Length > 0)
             .ToArray();
         const float LineHeight = 20f;
         const float Padding = 8f;
@@ -613,6 +647,55 @@ internal sealed class BattleBoard
         {
             canvas.DrawString(font, anchor + new Vector2(Padding, Padding + 15f + (index * LineHeight)), lines[index],
                 HorizontalAlignment.Left, -1f, DetailFontSize, TextColor);
+        }
+
+        return string.Join("\n", lines);
+    }
+
+    /// <summary>
+    /// Source de la connaissance d'une unité d'un autre camp, telle que la vue du Joueur la donne (M6-C14) : « Source :
+    /// déclarée », « blocage », « contact », ou plusieurs, dans l'ordre de la vue ; « rencontre » pendant le pas rejoué
+    /// où l'unité est rencontrée. Chaîne vide pour une unité du Joueur.
+    /// </summary>
+    internal static string SourceText(KnownUnit unit) =>
+        unit.Bases.Contains(KnowledgeBasis.Own) ? string.Empty : $"Source : {string.Join(", ", unit.Bases.Select(BasisLabel))}";
+
+    private static string BasisLabel(KnowledgeBasis basis) => basis switch
+    {
+        KnowledgeBasis.Declared => "déclarée",
+        KnowledgeBasis.Obstruction => "blocage",
+        KnowledgeBasis.Contact => "contact",
+        KnowledgeBasis.Encounter => "rencontre",
+        _ => "propre",
+    };
+
+    /// <summary>
+    /// Marque au sol d'une portion de pas (R2) : un trait blanc épais, cerné d'encre, d'un centre de case à l'autre, avec
+    /// un point à chaque bout ; pour une rotation, sur place, un anneau autour du centre de la case.
+    /// </summary>
+    private void PaintPortion(CanvasItem canvas, PortionMark mark)
+    {
+        float width = Mathf.Max(3f, Projection.CellPixels * 0.05f);
+        Vector2 from = ScreenPointOf(mark.From);
+        Vector2 to = ScreenPointOf(mark.To);
+        if (mark.From == mark.To)
+        {
+            Vector2 center = Projection.CellCenterMm(mark.From);
+            float radius = Projection.CellWidthMm * 0.32f;
+            Vector2[] ring = Enumerable.Range(0, 33)
+                .Select(index => Projection.Project(center + (Vector2.FromAngle(index * Mathf.Tau / 32f) * radius)))
+                .ToArray();
+            canvas.DrawPolyline(ring, InkColor, width + 3f, antialiased: true);
+            canvas.DrawPolyline(ring, PortionColor, width, antialiased: true);
+            return;
+        }
+
+        canvas.DrawLine(from, to, InkColor, width + 3f, antialiased: true);
+        canvas.DrawLine(from, to, PortionColor, width, antialiased: true);
+        foreach (Vector2 end in new[] { from, to })
+        {
+            canvas.DrawCircle(end, width * 1.4f, InkColor);
+            canvas.DrawCircle(end, width, PortionColor);
         }
     }
 

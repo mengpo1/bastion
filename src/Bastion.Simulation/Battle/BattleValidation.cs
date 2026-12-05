@@ -46,7 +46,6 @@ internal static class BattleValidation
         CheckUnknownTerrain(unknownTerrain, errors);
         CheckDeclarations(units, declarations, errors);
         CheckRelations(relations, errors);
-        CheckIncrementGuard(scenario.MovementRules, units, declarations, errors);
 
         if (errors.Count > 0)
         {
@@ -339,40 +338,6 @@ internal static class BattleValidation
                     BattleSetupErrorCode.InvalidRelations,
                     $"Relation {pair} : libellé vide ; le scénario doit donner un libellé pour chaque paire de camps.",
                     new ValueList<UnitId>([])));
-            }
-        }
-    }
-
-    /// <summary>
-    /// Garde d'incrément de la tranche I2 (LOT-1P, livrable 4, §3 ; MEC-0006, bloc 6) : un scénario qui fournit un
-    /// barème de marche doit déclarer connues du Joueur toutes ses unités non-Joueur (1P-Q6 b), corps compris. Elle
-    /// porte sur la définition du scénario, jamais sur une réponse à une commande, et ne restreint aucune dimension.
-    /// Une unité de camp inconnu relève déjà de <see cref="BattleSetupErrorCode.UnknownSide"/>.
-    /// </summary>
-    private static void CheckIncrementGuard(
-        MovementRules? movementRules,
-        IReadOnlyList<BattleUnitSetup> units,
-        IReadOnlyList<DeclaredKnowledge> declarations,
-        List<BattleSetupError> errors)
-    {
-        if (movementRules is null)
-        {
-            return;
-        }
-
-        var declaredToPlayer = declarations
-            .Where(declaration => declaration.Observer == Side.Player)
-            .Select(declaration => declaration.Unit)
-            .ToHashSet();
-        foreach (BattleUnitSetup unit in units.Where(unit => Enum.IsDefined(unit.Side) && unit.Side != Side.Player))
-        {
-            if (!declaredToPlayer.Contains(unit.Id))
-            {
-                errors.Add(Error(
-                    BattleSetupErrorCode.HiddenUnitsDeferredToI3,
-                    $"Unité « {unit.Id} » (camp {BattleRules.Label(unit.Side)}) non déclarée connue du Joueur dans un scénario "
-                    + "doté d'un barème de marche : unités cachées prises en charge à la tranche I3.",
-                    unit.Id));
             }
         }
     }

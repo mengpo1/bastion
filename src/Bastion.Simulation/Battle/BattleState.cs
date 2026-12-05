@@ -62,7 +62,10 @@ internal sealed record BattleUnit(
 public sealed class BattleState
 {
     private readonly HashSet<(Side Observer, UnitId Unit)> _declarations;
+    private readonly HashSet<UnitId> _obstructed;
+    private readonly HashSet<UnitId> _maintained;
 
+    /// <summary>État sans connaissance acquise : ni obstruction ni maintien (création, tranches I1 et I2).</summary>
     internal BattleState(
         TacticalMap map,
         SideRelations relations,
@@ -73,6 +76,26 @@ public sealed class BattleState
         Side activeSide,
         BattleStatus status,
         SuspensionReason? suspension)
+        : this(map, relations, units, declarations, movementRules, turn, activeSide, status, suspension, [], [])
+    {
+    }
+
+    /// <summary>
+    /// État complet. <paramref name="obstructions"/> et <paramref name="maintained"/> portent les connaissances acquises
+    /// par le Joueur (M6-C12, M6-C14) ; ils sont rangés dans l'ordre canonique.
+    /// </summary>
+    internal BattleState(
+        TacticalMap map,
+        SideRelations relations,
+        IReadOnlyList<BattleUnit> units,
+        IReadOnlyList<DeclaredKnowledge> declarations,
+        MovementRules? movementRules,
+        int turn,
+        Side activeSide,
+        BattleStatus status,
+        SuspensionReason? suspension,
+        IEnumerable<Obstruction> obstructions,
+        IEnumerable<UnitId> maintained)
     {
         Map = map;
         MovementRules = movementRules;
@@ -80,6 +103,10 @@ public sealed class BattleState
         Units = units;
         Declarations = declarations;
         _declarations = declarations.Select(declaration => (declaration.Observer, declaration.Unit)).ToHashSet();
+        Obstructions = new ValueList<Obstruction>(obstructions.Distinct().OrderBy(o => o.Revealer).ThenBy(o => o.Unit));
+        Maintained = new ValueList<UnitId>(maintained.Distinct().Order());
+        _obstructed = Obstructions.Select(obstruction => obstruction.Unit).ToHashSet();
+        _maintained = Maintained.ToHashSet();
         Turn = turn;
         ActiveSide = activeSide;
         Status = status;
@@ -107,8 +134,9 @@ public sealed class BattleState
     public TacticalMap Map { get; }
 
     /// <summary>
-    /// Barème de la marche donné par le scénario, ou <c>null</c> : sans barème, tout ordre de marche est refusé (garde
-    /// d'incrément de la tranche I2).
+    /// Barème de la marche donné par le scénario, ou <c>null</c> : sans barème, toute demande de zone et tout ordre de
+    /// marche sont refusés (<see cref="BattleCommandRefusal.NoMovementRules"/>). Le barème n'impose plus de déclarer
+    /// les unités non-Joueur : la garde d'incrément de la tranche I2 est supprimée en I3 (LOT-1S).
     /// </summary>
     internal MovementRules? MovementRules { get; }
 
@@ -122,9 +150,25 @@ public sealed class BattleState
     internal IReadOnlyList<DeclaredKnowledge> Declarations { get; }
 
     /// <summary>
+    /// Obstructions actives du Joueur (M6-C12) : paires (révélateur, unité révélée), rangées par révélateur puis par
+    /// unité. Une obstruction cesse au premier pas accepté de son révélateur (1P-Q9) ; ni la sélection, ni une fin de
+    /// phase, ni un changement de tour ne la modifient.
+    /// </summary>
+    internal IReadOnlyList<Obstruction> Obstructions { get; }
+
+    /// <summary>
+    /// Unités non-Joueur maintenues visibles par contact (M6-C14), dans l'ordre canonique, telles que le dernier pas
+    /// d'une unité du Joueur les a évaluées (R4) ; aucune autre commande ne les réévalue.
+    /// </summary>
+    internal IReadOnlyList<UnitId> Maintained { get; }
+
+    /// <summary>
     /// Vue d'un camp (M6-C08, CT-07) : la carte entière (B-7) ; ses unités, avec leurs ressources ; les unités des
-    /// autres camps qu'il a déclarées connues, sans leurs ressources ; aucune unité cachée. Chaque unité porte la source
-    /// de sa connaissance. Ordre canonique des identifiants.
+    /// autres camps qu'il connaît, sans leurs ressources ; aucune unité cachée. Le Joueur connaît une unité non-Joueur
+    /// par déclaration, obstruction ou contact maintenu (M6-C14) ; les autres camps ne connaissent que leurs
+    /// déclarations, puisqu'ils n'apprennent rien des déplacements du Joueur (bloc 9). Chaque unité figure une seule
+    /// fois, avec toutes ses sources actives, dans l'ordre de <see cref="KnowledgeBasis"/>. Ordre canonique des
+    /// identifiants. Aucune mémoire : une unité sans source n'y figure pas, sans marqueur ni dernière position (S12).
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">Camp hors de l'énumération.</exception>
     public SideView ViewOf(Side observer)
@@ -139,22 +183,55 @@ public sealed class BattleState
         {
             if (unit.Side == observer)
             {
-                known.Add(Describe(unit, unit.Resources, KnowledgeBasis.Own));
+                known.Add(Describe(unit, unit.Resources, [KnowledgeBasis.Own]));
+                continue;
             }
-            else if (_declarations.Contains((observer, unit.Id)))
+
+            var bases = new List<KnowledgeBasis>(3);
+            if (_declarations.Contains((observer, unit.Id)))
             {
-                known.Add(Describe(unit, null, KnowledgeBasis.Declared));
+                bases.Add(KnowledgeBasis.Declared);
+            }
+
+            if (observer == Side.Player && _obstructed.Contains(unit.Id))
+            {
+                bases.Add(KnowledgeBasis.Obstruction);
+            }
+
+            if (observer == Side.Player && _maintained.Contains(unit.Id))
+            {
+                bases.Add(KnowledgeBasis.Contact);
+            }
+
+            if (bases.Count > 0)
+            {
+                known.Add(Describe(unit, null, bases));
             }
         }
 
         return new SideView(observer, Map, new ValueList<KnownUnit>(known));
     }
 
-    /// <summary>Copie de l'état avec de nouvelles unités et un nouveau déroulement ; le reste est conservé.</summary>
-    internal BattleState With(IReadOnlyList<BattleUnit> units, int turn, Side activeSide, BattleStatus status, SuspensionReason? suspension) =>
-        new(Map, Relations, units, Declarations, MovementRules, turn, activeSide, status, suspension);
+    /// <summary>L'unité non-Joueur est-elle visible du Joueur : déclarée, obstruée ou maintenue (M6-C14) ?</summary>
+    internal bool IsVisibleToPlayer(BattleUnit unit) =>
+        unit.Side == Side.Player
+        || _declarations.Contains((Side.Player, unit.Id))
+        || _obstructed.Contains(unit.Id)
+        || _maintained.Contains(unit.Id);
 
-    private static KnownUnit Describe(BattleUnit unit, UnitResources? resources, KnowledgeBasis basis) =>
+    /// <summary>
+    /// Copie de l'état avec de nouvelles unités et un nouveau déroulement ; le reste, connaissances acquises comprises,
+    /// est conservé (M6-C12 (c), M6-C14 : une fin de phase ou un changement de tour ne les modifie pas).
+    /// </summary>
+    internal BattleState With(IReadOnlyList<BattleUnit> units, int turn, Side activeSide, BattleStatus status, SuspensionReason? suspension) =>
+        new(Map, Relations, units, Declarations, MovementRules, turn, activeSide, status, suspension, Obstructions, Maintained);
+
+    /// <summary>Copie de l'état après un pas : nouvelles unités et nouvelles connaissances acquises du Joueur.</summary>
+    internal BattleState WithKnowledge(IReadOnlyList<BattleUnit> units, IEnumerable<Obstruction> obstructions, IEnumerable<UnitId> maintained) =>
+        new(Map, Relations, units, Declarations, MovementRules, Turn, ActiveSide, Status, Suspension, obstructions, maintained);
+
+    /// <summary>Instantané d'une unité telle qu'un camp la connaît, avec les sources données.</summary>
+    internal static KnownUnit Describe(BattleUnit unit, UnitResources? resources, IEnumerable<KnowledgeBasis> bases) =>
         new(
             unit.Id,
             unit.Side,
@@ -166,5 +243,12 @@ public sealed class BattleState
             unit.Body.DepthMm,
             unit.Body.HeightMm,
             resources,
-            new ValueList<KnowledgeBasis>([basis]));
+            new ValueList<KnowledgeBasis>(bases));
 }
+
+/// <summary>
+/// Obstruction active (M6-C12) : l'unité <paramref name="Unit"/>, cachée au Joueur, a bloqué la première portion bloquée
+/// d'un pas refusé de son unité <paramref name="Revealer"/>. Donnée interne de l'état ; le Joueur n'en voit que la
+/// source <see cref="KnowledgeBasis.Obstruction"/>.
+/// </summary>
+internal readonly record struct Obstruction(UnitId Revealer, UnitId Unit);

@@ -11,7 +11,11 @@ namespace Bastion.Client;
 /// <item>Touches 5, 6 et 7 (tranche I1 ; mandat LOT-1Q-I1, §3.6), inchangées : carte de 8 × 6 cases de 1 500 mm,
 /// case infranchissable en (3,1), mur standard sur l'arête est de (2,0) ; sans barème de marche, H2 cachée.</item>
 /// <item>Touche 8 (tranche I2 ; mandat LOT-1R, §7 et §14) : bataille de marche, avec le barème initial de MEC-0003 et
-/// toutes les unités non-Joueur déclarées connues du Joueur (garde d'incrément de I2).</item>
+/// toutes les unités non-Joueur déclarées connues du Joueur (garde d'incrément de I2, supprimée par la tranche I3 ; les
+/// données de la touche 8 restent inchangées).</item>
+/// <item>Touche 9 (tranche I3 ; mandat LOT-1S, §11 et §17) : bataille à unités cachées, copie des données de
+/// <c>BattleHiddenDevelopmentTests.HiddenBattle()</c> (tests de la simulation), identiques à l'exception des libellés de
+/// relations (« non décidée », comme les touches 5 à 8) ; une seule unité non-Joueur déclarée.</item>
 /// </list>
 /// </summary>
 internal static class BattleScenarios
@@ -31,8 +35,11 @@ internal static class BattleScenarios
     /// <summary>Touche de la bataille de marche (tranche I2).</summary>
     internal const int Walk = 8;
 
+    /// <summary>Touche de la bataille à unités cachées (tranche I3).</summary>
+    internal const int Hidden = 9;
+
     /// <summary>Touches des scénarios de la scène, dans l'ordre.</summary>
-    internal static readonly int[] Keys = [Main, PlayerUnitsUnfit, AllUnitsUnfit, Walk];
+    internal static readonly int[] Keys = [Main, PlayerUnitsUnfit, AllUnitsUnfit, Walk, Hidden];
 
     /// <summary>Unité Hostile cachée au Joueur : présente dans les données, absente de la vue du Joueur.</summary>
     internal static readonly UnitId HiddenUnit = new("H2");
@@ -74,6 +81,31 @@ internal static class BattleScenarios
         Unit("N1", Side.Neutral, UnitCondition.ConsciousFit, Posture.Standing, 1, 1, Direction.S, Standing, 60, 100),
     ];
 
+    /// <summary>
+    /// Unités de la bataille à unités cachées (touche 9), dans l'ordre de <c>HiddenBattle()</c>. Joueur : P1 à P4 debout,
+    /// P2 à 24 TU par tour, P5 agenouillé. H4 seule est déclarée au Joueur ; H1 (garde du couloir), H2 (2 400 mm de large,
+    /// au contact de P3), H3, N1 (consciente inapte) et N2 (corps couché) sont cachées : le client ne les connaît que par
+    /// la vue du Joueur, quand une règle de la simulation les révèle.
+    /// </summary>
+    private static readonly BattleUnitSetup[] HiddenUnits =
+    [
+        Unit("P1", Side.Player, UnitCondition.ConsciousFit, Posture.Standing, 1, 1, Direction.E, Standing, 60, 100),
+        new(new UnitId("P2"), Side.Player, UnitCondition.ConsciousFit, Posture.Standing, new GridPosition(0, 4), Direction.E, Standing,
+            new UnitResources(24, 24, 100, 20, 24, 100)),
+        Unit("P3", Side.Player, UnitCondition.ConsciousFit, Posture.Standing, 7, 5, Direction.S, Standing, 60, 100),
+        Unit("P4", Side.Player, UnitCondition.ConsciousFit, Posture.Standing, 5, 3, Direction.E, Standing, 60, 100),
+        Unit("P5", Side.Player, UnitCondition.ConsciousFit, Posture.Kneeling, 0, 2, Direction.N, Kneeling, 60, 100),
+        Unit("H1", Side.Hostile, UnitCondition.ConsciousFit, Posture.Standing, 4, 1, Direction.W, Standing, 60, 100),
+        Unit("H2", Side.Hostile, UnitCondition.ConsciousFit, Posture.Standing, 7, 4, Direction.E, Wide, 60, 100),
+        Unit("H3", Side.Hostile, UnitCondition.ConsciousFit, Posture.Standing, 0, 3, Direction.S, Standing, 60, 100),
+        Unit("H4", Side.Hostile, UnitCondition.ConsciousFit, Posture.Standing, 3, 5, Direction.E, Wide, 60, 100),
+        Unit("N1", Side.Neutral, UnitCondition.ConsciousUnfit, Posture.Standing, 1, 3, Direction.S, Standing, 60, 100),
+        Unit("N2", Side.Neutral, UnitCondition.Dead, Posture.Prone, 2, 4, Direction.N, Lying, 0, 0),
+    ];
+
+    /// <summary>Seule unité non-Joueur déclarée connue du Joueur dans la bataille à unités cachées.</summary>
+    private static readonly string[] HiddenBattleDeclared = ["H4"];
+
     /// <summary>Unités de la bataille principale, dans l'ordre du tableau du mandat.</summary>
     private static readonly BattleUnitSetup[] MainUnits =
     [
@@ -106,18 +138,27 @@ internal static class BattleScenarios
         PlayerUnitsUnfit => "variante 6",
         AllUnitsUnfit => "variante 7",
         Walk => "bataille de marche",
-        _ => throw new ArgumentOutOfRangeException(nameof(key), key, "Scénario de bataille inconnu : 5, 6, 7 ou 8 attendu."),
+        Hidden => "bataille à unités cachées",
+        _ => throw new ArgumentOutOfRangeException(nameof(key), key, "Scénario de bataille inconnu : 5 à 9 attendu."),
     };
 
-    /// <summary>Scénario chargé par la touche 5, 6, 7 ou 8.</summary>
+    /// <summary>Scénario chargé par la touche 5, 6, 7, 8 ou 9.</summary>
     internal static BattleScenario For(int key) => key switch
     {
         Main => Build([]),
         PlayerUnitsUnfit => Build(UnfitInVariant6),
         AllUnitsUnfit => Build(UnfitInVariant7),
         Walk => BuildWalk(),
-        _ => throw new ArgumentOutOfRangeException(nameof(key), key, "Scénario de bataille inconnu : 5, 6, 7 ou 8 attendu."),
+        Hidden => BuildHidden(),
+        _ => throw new ArgumentOutOfRangeException(nameof(key), key, "Scénario de bataille inconnu : 5 à 9 attendu."),
     };
+
+    /// <summary>
+    /// Vrai si un ordre de marche de ce scénario est rejoué pas à pas (restitution R2, mandat LOT-1S §6) : seule la
+    /// bataille à unités cachées l'est ; les touches 5 à 8 gardent la marche instantanée validée de la tranche I2
+    /// (mandat LOT-1S, §11 : interactions validées préservées).
+    /// </summary>
+    internal static bool Replayed(int key) => key == Hidden;
 
     /// <summary>
     /// Bataille de marche : carte de 8 × 6 cases de 1 500 mm, cases infranchissables (3,3) et (3,4), mur standard sur
@@ -137,6 +178,25 @@ internal static class BattleScenarios
             .ToArray();
         var relations = new SideRelations("non décidée", "non décidée", "non décidée");
         return new BattleScenario(map, WalkUnits, relations, declared, [], MovementRules.Initial);
+    }
+
+    /// <summary>
+    /// Bataille à unités cachées (touche 9), copie de <c>HiddenBattle()</c> : carte de 10 × 8 cases de 1 500 mm, cases
+    /// infranchissables (2,0) à (5,0) et (2,2) à (5,2), qui forment un couloir sur la ligne 1, de la colonne 2 à la
+    /// colonne 5 ; aucun mur ; barème initial de MEC-0003. Relations : « non décidée », comme les touches 5 à 8 (libellés
+    /// sans effet, QO-14).
+    /// </summary>
+    private static BattleScenario BuildHidden()
+    {
+        var builder = new TacticalMapBuilder(10, 8, 1500m);
+        for (int column = 2; column <= 5; column++)
+        {
+            builder.Block(new GridPosition(column, 0)).Block(new GridPosition(column, 2));
+        }
+
+        DeclaredKnowledge[] declared = HiddenBattleDeclared.Select(id => new DeclaredKnowledge(Side.Player, new UnitId(id))).ToArray();
+        var relations = new SideRelations("non décidée", "non décidée", "non décidée");
+        return new BattleScenario(builder.Build(), HiddenUnits, relations, declared, [], MovementRules.Initial);
     }
 
     private static BattleScenario Build(string[] madeUnfit)

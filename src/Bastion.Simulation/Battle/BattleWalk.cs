@@ -1,16 +1,21 @@
 using Bastion.Simulation.Movement;
+using Bastion.Simulation.Movement.Geometry;
 
 namespace Bastion.Simulation.Battle;
 
 /// <summary>
-/// Marche multi-unités, occupants connus (MEC-0006, tranche I2 : M6-C09 à M6-C11). La recherche de chemin, les coûts,
-/// les rotations et le choix des passages sont ceux de MEC-0003 (<see cref="MovementModel"/>, A-3) : le modèle reçoit
-/// seulement, en plus des obstacles fixes, les volumes réels des autres unités conscientes (<see cref="UnitOccupants"/>).
-/// La planification (zone, chemin, passages) n'utilise que la vue du Joueur ; l'exécution contrôle chaque pas sur l'état
-/// réel (QO-16, M6-I09).
+/// Marche multi-unités (MEC-0006 : tranche I2, M6-C09 à M6-C11 ; tranche I3, M6-C12 à M6-C16). La recherche de chemin,
+/// les coûts, les rotations et le choix des passages sont ceux de MEC-0003 (<see cref="MovementModel"/>, A-3) : le modèle
+/// reçoit seulement, en plus des obstacles fixes, les volumes réels des autres unités conscientes
+/// (<see cref="UnitOccupants"/>). La planification (zone, chemin, passages) n'utilise que la vue du Joueur, unités
+/// révélées comprises ; l'exécution contrôle chaque pas sur l'état réel (QO-16, M6-I09), puis réévalue la connaissance
+/// du Joueur (R4) avant le pas suivant, sans jamais recalculer le chemin.
 /// </summary>
 internal static class BattleWalk
 {
+    /// <summary>Chemin planifié et passage retenu pour chacun de ses pas (<c>null</c> pour un pas orthogonal), figés (A-6).</summary>
+    internal sealed record WalkPlan(PlannedPath Path, IReadOnlyList<Direction?> Passages);
+
     internal static ReachableZone Zone(BattleState state, UnitId unit)
     {
         BattleCommandRefusal refusal = Check(state, unit);
@@ -31,13 +36,28 @@ internal static class BattleWalk
             return new WalkResult(state, unit, destination, refusal, null);
         }
 
+        WalkPlan? plan = Plan(state, unit, destination);
+        if (plan is null)
+        {
+            // Z1 : aucun pas n'est tenté, donc rien n'est révélé (M6-C09).
+            return new WalkResult(state, unit, destination, BattleCommandRefusal.DestinationOutsideZone, null);
+        }
+
+        return Execute(state, unit, destination, plan);
+    }
+
+    /// <summary>
+    /// Planification seule, sur la vue du Joueur : chemin vers <paramref name="destination"/> et passages retenus, ou
+    /// <c>null</c> hors de la zone (Z1). Précondition : l'ordre a passé les refus de <see cref="Check"/>.
+    /// </summary>
+    internal static WalkPlan? Plan(BattleState state, UnitId unit, GridPosition destination)
+    {
         BattleUnit walker = state.Units.Single(candidate => candidate.Id == unit);
         UnitState start = StartOf(walker);
         MovementModel planning = PlanningModel(state, walker);
         if (!planning.ComputeReachability(start).TryGetPath(destination, out PlannedPath? path))
         {
-            // Z1 : aucun pas n'est tenté.
-            return new WalkResult(state, unit, destination, BattleCommandRefusal.DestinationOutsideZone, null);
+            return null;
         }
 
         // Passages retenus par la planification, figés pour l'exécution (A-6) : ceux du plan de chaque pas du chemin.
@@ -51,29 +71,122 @@ internal static class BattleWalk
             orientation = step;
         }
 
-        PathOutcome execution = RealModel(state, walker).ExecutePath(start, path.Steps, passages);
-        var order = new OrderOutcome(destination, path, execution, execution.FinalState);
-        if (!execution.Steps.Any(step => step.Accepted))
+        return new WalkPlan(path, passages);
+    }
+
+    /// <summary>
+    /// Exécution pas à pas d'un plan sur l'état réel (M6-C10), avec réévaluation de la connaissance du Joueur après
+    /// chaque pas, accepté ou refusé, et seulement là (R4). Le premier pas refusé arrête l'ordre, sans nouveau calcul
+    /// de chemin, même si une unité vient d'être révélée (Q3.4, Q4.21, A-6).
+    /// </summary>
+    /// <remarks>
+    /// Appelée par <see cref="Order"/> avec le plan de la vue du Joueur. Les tests peuvent l'appeler avec un plan établi
+    /// sur une autre carte (MEC-0003 A4 (g), repris par B-4 : modification de carte entre planification et exécution
+    /// réservée aux essais), seul moyen de construire un pas refusé faute de TU ou d'énergie (M6-C12 (a)).
+    /// </remarks>
+    internal static WalkResult Execute(BattleState state, UnitId unit, GridPosition destination, WalkPlan plan)
+    {
+        int walkerIndex = IndexOf(state.Units, unit);
+        BattleUnit walker = state.Units[walkerIndex];
+        int width = state.Map.CellWidthMm;
+        MovementModel real = RealModel(state, walker);
+        var others = state.Units
+            .Where(other => other.Id != unit && other.Condition.IsConscious())
+            .Select(other => (Unit: other, Shape: Shape(other, width)))
+            .ToList();
+        var knownModels = new Dictionary<string, MovementModel>(StringComparer.Ordinal);
+
+        BattleState current = state;
+        UnitState position = StartOf(walker);
+        var realSteps = new List<StepOutcome>();
+        var toldSteps = new List<StepOutcome>();
+        var reports = new List<WalkStepReport>();
+        for (int index = 0; index < plan.Path.Steps.Count; index++)
         {
-            return new WalkResult(state, unit, destination, BattleCommandRefusal.None, order);
+            Direction direction = plan.Path.Steps[index];
+            Direction? passage = plan.Passages[index];
+            StepOutcome outcome = real.EvaluateStep(position, direction, passage);
+            BattleUnit mover = current.Units[walkerIndex];
+            HashSet<UnitId> visibleBefore = VisibleNonPlayer(current);
+
+            IReadOnlyList<RevealedUnit> encountered = [];
+            IReadOnlyList<RevealedUnit> obstructed = [];
+            BattleState next;
+            if (outcome.Accepted)
+            {
+                // 1. L'état physique avance ; 2. les obstructions dont le marcheur est le révélateur cessent (1P-Q9) ;
+                // 3. rencontres (M6-C13) ; 4. maintien (M6-C14) ; 5. visibles = déclarées ∪ obstruées ∪ maintenues.
+                UnitState after = outcome.State;
+                BattleUnit moved = mover with
+                {
+                    Position = after.Position,
+                    Orientation = after.Orientation,
+                    Resources = mover.Resources with { Tu = after.Tu, Energy = after.Energy },
+                };
+                var units = new ValueList<BattleUnit>(current.Units.Select((candidate, at) => at == walkerIndex ? moved : candidate));
+                encountered = Encounters(current, mover.Body, position, outcome, visibleBefore);
+                IEnumerable<UnitId> candidates = visibleBefore.Concat(encountered.Select(revealed => revealed.Unit.Id));
+                next = current.WithKnowledge(
+                    units,
+                    current.Obstructions.Where(obstruction => obstruction.Revealer != unit),
+                    Maintained(units, candidates, width));
+            }
+            else
+            {
+                // Le marcheur ne bouge pas et ne paie rien ; révélation par blocage selon M6-C12 (a) et (b) ; maintien
+                // parmi les unités visibles avant le pas.
+                obstructed = Obstructed(current, mover.Body, position, outcome, passage, others);
+                next = current.WithKnowledge(
+                    current.Units,
+                    current.Obstructions.Concat(obstructed.Select(revealed => new Obstruction(unit, revealed.Unit.Id))),
+                    Maintained(current.Units, visibleBefore, width));
+            }
+
+            StepOutcome told = Communicated(next, walker, position, direction, passage, outcome, knownModels);
+            HashSet<UnitId> visibleAfter = VisibleNonPlayer(next);
+            var disappeared = new ValueList<UnitId>(visibleBefore
+                .Concat(encountered.Select(revealed => revealed.Unit.Id))
+                .Where(id => !visibleAfter.Contains(id))
+                .Distinct()
+                .Order());
+            reports.Add(new WalkStepReport(
+                index,
+                told,
+                passage,
+                new ValueList<RevealedUnit>(encountered),
+                new ValueList<RevealedUnit>(obstructed),
+                disappeared,
+                next.ViewOf(Side.Player)));
+            realSteps.Add(outcome);
+            toldSteps.Add(told);
+            current = next;
+            if (!outcome.Accepted)
+            {
+                break;
+            }
+
+            position = outcome.State;
         }
 
-        UnitState final = execution.FinalState;
-        BattleUnit moved = walker with
-        {
-            Position = final.Position,
-            Orientation = final.Orientation,
-            Resources = walker.Resources with { Tu = final.Tu, Energy = final.Energy },
-        };
-        var units = new ValueList<BattleUnit>(state.Units.Select(candidate => candidate.Id == unit ? moved : candidate));
-        BattleState next = state.With(units, state.Turn, state.ActiveSide, state.Status, state.Suspension);
-        return new WalkResult(next, unit, destination, BattleCommandRefusal.None, order);
+        bool unchanged = !realSteps.Any(step => step.Accepted)
+            && current.Obstructions.SequenceEqual(state.Obstructions)
+            && current.Maintained.SequenceEqual(state.Maintained);
+        var order = new OrderOutcome(destination, plan.Path, new PathOutcome(position, toldSteps), position);
+        return new WalkResult(
+            unchanged ? state : current,
+            unit,
+            destination,
+            BattleCommandRefusal.None,
+            order,
+            reports,
+            new PathOutcome(position, realSteps));
     }
 
     /// <summary>
     /// Refus d'un ordre de marche, dans cet ordre : absence de barème (motif qui ne dépend que d'elle) ; refus de la
-    /// sélection (M6-C07 : bataille non commencée ou suspendue, unité inconnue, d'un autre camp ou non apte) ; posture
-    /// non debout (B-8), sans redressement automatique (1Q-T1).
+    /// sélection (M6-C07 : bataille non commencée ou suspendue, unité inconnue, d'un autre camp ou non apte ; une unité
+    /// cachée reçoit la même réponse qu'une unité inexistante, M6-C16) ; posture non debout (B-8), sans redressement
+    /// automatique (1Q-T1). Aucun de ces refus ne tente de pas, donc aucun ne révèle quoi que ce soit (1P-C-3).
     /// </summary>
     private static BattleCommandRefusal Check(BattleState state, UnitId unit)
     {
@@ -92,6 +205,148 @@ internal static class BattleWalk
             ? BattleCommandRefusal.None
             : BattleCommandRefusal.NotStanding;
     }
+
+    /// <summary>
+    /// Rencontres d'un pas accepté (M6-C13) : unités non-Joueur cachées avant le pas, conscientes ou non, que le volume
+    /// du marcheur touche, ou, pour un corps, touche ou recouvre, à un instant autre que l'instant initial du pas ; la
+    /// portion retenue est la première où cela arrive (R2). Une unité déjà visible n'est pas « rencontrée » : elle
+    /// relève du maintien. Aucun préfiltre (voir <see cref="PhysicalDetection"/>).
+    /// </summary>
+    private static List<RevealedUnit> Encounters(
+        BattleState current, UnitBody body, UnitState start, StepOutcome accepted, HashSet<UnitId> visibleBefore)
+    {
+        int width = current.Map.CellWidthMm;
+        var encountered = new List<RevealedUnit>();
+        foreach (BattleUnit other in current.Units.Where(other => other.Side != Side.Player && !visibleBefore.Contains(other.Id)))
+        {
+            if (PhysicalDetection.FirstMeeting(width, body, start, accepted, Shape(other, width)) is StepPortion portion)
+            {
+                encountered.Add(new RevealedUnit(BattleState.Describe(other, null, [KnowledgeBasis.Encounter]), portion));
+            }
+        }
+
+        return encountered;
+    }
+
+    /// <summary>
+    /// Révélation par blocage d'un pas refusé (M6-C12). (a) 1Q-QF1 : si le coût réel du pas, calculé même quand la
+    /// carte ou une unité refuse déjà le pas (A9), dépasse les TU ou l'énergie du marcheur, rien n'est révélé. (b) Sinon,
+    /// toutes les unités cachées qui bloquent la première portion physiquement bloquée sont révélées, sans ordre entre
+    /// elles (rendues dans l'ordre canonique), et aucune autre, même quand la carte bloque aussi cette portion.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// Pas refusé, payable, sans portion bloquée : contradiction avec les contrôles de MEC-0003, jamais attendue.
+    /// </exception>
+    private static List<RevealedUnit> Obstructed(
+        BattleState current,
+        UnitBody body,
+        UnitState start,
+        StepOutcome refused,
+        Direction? passage,
+        IReadOnlyList<(BattleUnit Unit, ConvexPolygon Shape)> others)
+    {
+        if (refused.Cost is StepCost cost && (cost.Tu > start.Tu || cost.Energy > start.Energy))
+        {
+            return [];
+        }
+
+        (StepPortion Portion, IReadOnlyList<BattleUnit> Blockers) blocked =
+            PhysicalDetection.FirstBlockedPortion(current.Map, body, start, refused.Direction, passage, others)
+            ?? throw new InvalidOperationException(
+                $"Pas {refused.Direction} refusé ({refused.Refusal}), payable, sans portion physiquement bloquée : contradiction.");
+        return blocked.Blockers
+            .Where(blocker => !current.IsVisibleToPlayer(blocker))
+            .Select(blocker => new RevealedUnit(BattleState.Describe(blocker, null, [KnowledgeBasis.Obstruction]), blocked.Portion))
+            .ToList();
+    }
+
+    /// <summary>
+    /// Maintien (M6-C14, 1P-Q11) : parmi les candidats non-Joueur, ceux qu'au moins une unité du Joueur, quel que soit
+    /// son état (lecture littérale de « au moins une unité du joueur »), touche ou recouvre aux positions données.
+    /// </summary>
+    private static List<UnitId> Maintained(IReadOnlyList<BattleUnit> units, IEnumerable<UnitId> candidates, int width)
+    {
+        var playerShapes = units.Where(unit => unit.Side == Side.Player).Select(unit => Shape(unit, width)).ToList();
+        var wanted = candidates.ToHashSet();
+        return units
+            .Where(unit => unit.Side != Side.Player && wanted.Contains(unit.Id))
+            .Where(unit => PhysicalDetection.IsTouchedByPlayer(Shape(unit, width), playerShapes))
+            .Select(unit => unit.Id)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Résultat communiqué d'un pas (M6-C16) : l'évaluation de MEC-0003 du même pas (même passage imposé, mêmes
+    /// ressources) contre la carte et les seules unités conscientes visibles du Joueur après la mise à jour de ce pas.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Pas accepté : les unités visibles sont des unités réelles, à leurs positions réelles, donc un sous-ensemble des
+    /// obstacles réels ; tout contrôle réussi sur l'état réel réussit sur la vue, et un demi-tour, horaire s'il est
+    /// libre en réalité, l'est aussi sur la vue. Le pas communiqué est donc le pas réel (même coût, sens, passage et
+    /// état) ; on le vérifie ici.
+    /// </para>
+    /// <para>
+    /// Pas refusé : c'est toujours un refus. Cas (b) : la première portion physiquement bloquée l'est par la carte,
+    /// connue (B-7), ou par des unités conscientes visibles ou révélées à ce pas, toutes visibles après lui ; l'ordre
+    /// des contrôles de MEC-0003 (case d'arrivée, rotation, passage) suit l'ordre physique des portions, à la case
+    /// d'arrivée près, qui relève de la carte ; un contrôle qui échoue sur l'état réel échoue donc aussi sur la vue, au
+    /// même rang : même motif. Cas (a), coût supérieur aux TU ou à l'énergie : si le refus réel tient à la carte ou à des
+    /// unités visibles, même motif ; s'il tient à une unité restée cachée, les contrôles physiques réussissent sur la
+    /// vue et le Joueur reçoit « TU insuffisantes » ou « énergie insuffisante ». Une évaluation sur la vue qui
+    /// accepterait le pas contredirait ce raisonnement : elle lève une exception, sans autre comportement de repli.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">Le pas communiqué contredit le pas réel.</exception>
+    private static StepOutcome Communicated(
+        BattleState next,
+        BattleUnit walker,
+        UnitState start,
+        Direction direction,
+        Direction? passage,
+        StepOutcome real,
+        Dictionary<string, MovementModel> knownModels)
+    {
+        List<BattleUnit> known = next.Units
+            .Where(other => other.Id != walker.Id && other.Condition.IsConscious() && next.IsVisibleToPlayer(other))
+            .ToList();
+        string key = string.Join("\n", known.Select(other => other.Id.Value));
+        if (!knownModels.TryGetValue(key, out MovementModel? model))
+        {
+            model = Model(next, walker, known.Select(other => (other.Position, other.Orientation, other.Body)));
+            knownModels.Add(key, model);
+        }
+
+        StepOutcome told = model.EvaluateStep(start, direction, passage);
+        if (real.Accepted)
+        {
+            return told == real
+                ? real
+                : throw new InvalidOperationException($"Pas accepté {direction} : le pas communiqué ({told.Message}) diffère du pas réel.");
+        }
+
+        return told.Accepted
+            ? throw new InvalidOperationException($"Pas {direction} refusé ({real.Refusal}) mais admis sur la vue du Joueur : contradiction.")
+            : told;
+    }
+
+    private static HashSet<UnitId> VisibleNonPlayer(BattleState state) =>
+        state.Units.Where(unit => unit.Side != Side.Player && state.IsVisibleToPlayer(unit)).Select(unit => unit.Id).ToHashSet();
+
+    private static int IndexOf(IReadOnlyList<BattleUnit> units, UnitId unit)
+    {
+        for (int index = 0; index < units.Count; index++)
+        {
+            if (units[index].Id == unit)
+            {
+                return index;
+            }
+        }
+
+        throw new InvalidOperationException($"Unité {unit} absente de la bataille.");
+    }
+
+    private static ConvexPolygon Shape(BattleUnit unit, int width) => UnitFootprints.Polygon(unit.Position, unit.Orientation, unit.Body, width);
 
     private static UnitState StartOf(BattleUnit walker) =>
         new(walker.Position, walker.Orientation, walker.Resources.Tu, walker.Resources.Energy);

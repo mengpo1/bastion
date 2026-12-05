@@ -1,5 +1,7 @@
 # Bastion — LOT-1R : clôture d'I2 et arbitrage M2
 
+**Suite (5 décembre 2026) :** la PR nº 39 a été fusionnée dans `main` (commit `9226cf893a3cafd4b31527c0af85b09d374151b7`). Le mandat LOT-1S (`docs/mandates/BASTION-MANDAT-LOT-1S-v1.0-transcription.md`, §1) consigne la validation par le propriétaire des six essais fonctionnels d'I2, des huit essais graphiques et ergonomiques, de la présentation inspirée de Kowlting comme base de développement, de l'arbitrage M2 (option B) et de la **règle de sélection et de survol à trois niveaux** : le point 1 du § 10 est donc accepté tel que décrit au § 2.3. Le mandat précise que cette règle concerne les modes actuels de sélection et de déplacement et ne préjuge pas des futures modalités de ciblage, de combat ou d'interaction. Le contenu ci-dessous n'est pas modifié.
+
 **Date :** 5 décembre 2026.
 
 **Mandat :** `docs/mandates/BASTION-MANDAT-LOT-1R-v1.0-CLOTURE-I2-M2-transcription.md`. C'est le message du propriétaire du 5 décembre 2026 à 16:12:28 UTC, transcrit mécaniquement et indexé dans `docs/mandates/README.md` avec son empreinte SHA-256 (`ce17ff21…`).
