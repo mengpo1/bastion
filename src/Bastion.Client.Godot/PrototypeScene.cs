@@ -81,6 +81,7 @@ public partial class PrototypeScene : Node2D
 
     public override void _Ready()
     {
+        WindowSetup.AdaptOnce();
         bool smokeTest = OS.GetCmdlineUserArgs().Contains("--smoke-test");
         try
         {

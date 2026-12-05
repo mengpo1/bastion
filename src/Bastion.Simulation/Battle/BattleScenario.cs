@@ -49,9 +49,16 @@ public sealed record UnknownFixedTerrain(Side Observer, GridPosition Cell, Direc
 /// déclarations de terrain inconnu. C'est une donnée de test au sens d'A-10.4 ; il est validé en entier par
 /// <see cref="BattleRules.Create"/>.
 /// </summary>
+/// <param name="MovementRules">
+/// Barème de la marche (MEC-0003), donnée facultative du scénario (garde d'incrément de la tranche I2, LOT-1P,
+/// livrable 4, §3). Sans barème, tout ordre de marche est refusé (<see cref="BattleCommandRefusal.NoMovementRules"/>)
+/// et des unités cachées sont admises, comme en I1. Avec un barème, toutes les unités non-Joueur doivent être déclarées
+/// connues du Joueur, sinon la création est refusée (<see cref="BattleSetupErrorCode.HiddenUnitsDeferredToI3"/>).
+/// </param>
 public sealed record BattleScenario(
     TacticalMap Map,
     IReadOnlyList<BattleUnitSetup> Units,
     SideRelations Relations,
     IReadOnlyList<DeclaredKnowledge> DeclaredKnowledge,
-    IReadOnlyList<UnknownFixedTerrain> UnknownFixedTerrain);
+    IReadOnlyList<UnknownFixedTerrain> UnknownFixedTerrain,
+    MovementRules? MovementRules = null);

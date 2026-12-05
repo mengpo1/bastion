@@ -39,7 +39,7 @@ La scène ne contient aucune règle : elle convertit les pixels en cases, transm
 
 ## Scène de bataille (MEC-0006, tranche I1 — lot 1Q)
 
-Depuis le lot 1Q, la **touche 5** du prototype ouvre une scène de bataille à trois camps : Joueur, Hostile et Neutre. Elle montre la tranche I1 de MEC-0006 : création de la bataille validée par le moteur, phases et tours, récupérations, suspensions, sélection et vue du Joueur. **Aucune marche n'existe dans cette tranche** : un clic sélectionne une unité, il ne la déplace pas. Les scénarios sont des données de test au sens d'A-10.4, dans `BattleScenarios.cs` ; toutes les règles viennent de `Bastion.Simulation.Battle`. La scène (`Battle.tscn`, script `BattleScene.cs`) convertit les clics en cases, appelle le moteur et dessine ce que contient la vue du Joueur.
+Depuis le lot 1Q, la **touche 5** du prototype ouvre une scène de bataille à trois camps : Joueur, Hostile et Neutre. Elle montre la tranche I1 de MEC-0006 : création de la bataille validée par le moteur, phases et tours, récupérations, suspensions, sélection et vue du Joueur. **Aucune marche n'existe dans cette tranche** : un clic sélectionne une unité, il ne la déplace pas. Depuis le lot 1R, la touche 8 de cette scène ouvre la bataille de marche de la tranche I2 (section suivante) ; les scénarios 5, 6 et 7 restent sans marche. Les scénarios sont des données de test au sens d'A-10.4, dans `BattleScenarios.cs` ; toutes les règles viennent de `Bastion.Simulation.Battle`. La scène (`Battle.tscn`, script `BattleScene.cs`) convertit les clics en cases, appelle le moteur et dessine ce que contient la vue du Joueur.
 
 ### Lancer et essayer la scène
 
@@ -58,12 +58,17 @@ Le prototype s'ouvre sur son scénario 1 ; appuyer sur **5** ouvre la scène de 
 |---|---|
 | **5** (dans le prototype) | ouvre la scène de bataille, sur la bataille principale |
 | **5**, **6**, **7** (dans la scène de bataille) | chargent la bataille principale, la variante 6, la variante 7, dans leur état de départ |
+| **8** (dans la scène de bataille, depuis le lot 1R) | charge la bataille de marche (section suivante) |
 | **clic gauche** sur une unité du Joueur | la sélectionne, si le moteur l'accepte ; sinon, le refus du moteur s'affiche et la sélection ne change pas |
+| **clic gauche** sur une case verte (depuis le lot 1R) | ordre de marche de l'unité sélectionnée, dans la bataille de marche (section suivante) |
+| **clic droit** (depuis le lot 1R) | désélectionne ; ne défait jamais un déplacement |
 | **T** | termine la phase du Joueur : le moteur traite les phases Hostile et Neutre, puis ouvre le tour suivant ou suspend la bataille |
 | **R** | recrée le scénario courant (commande de débogage, pas une règle de gameplay) |
 | **Échap** | revient au prototype, sur son scénario 1 dans son état initial |
 
-Comme pour les touches 1 à 4, les touches 5, 6 et 7 sont reconnues par leur position sur un clavier AZERTY (« ( », « - » et « è » sans la touche Maj).
+Comme pour les touches 1 à 4, les touches 5 à 8 sont reconnues par leur position sur un clavier AZERTY (« ( », « - », « è » et « _ » sans la touche Maj). Depuis le lot 1R, le clic gauche agit **au relâchement** du bouton, et seulement si le bouton a été enfoncé sur la même case (convention de Kowlting) ; un glisser d'une case à une autre ne fait rien.
+
+Dans les scénarios 5, 6 et 7, qui n'ont pas de barème de marche, un clic sur une case vide garde son effet de la tranche I1 (« aucune sélection ») ; le panneau indique, pour l'unité sélectionnée, que la marche est indisponible dans ce scénario.
 
 ### Données
 
@@ -95,8 +100,11 @@ Dans les deux variantes, les trois phases passent seules et la bataille est susp
 
 ### Affichage
 
-- **Carte** : grille ; case infranchissable en gris foncé barré ; mur en trait noir, à l'épaisseur donnée par le moteur.
-- **Unités** de la vue du Joueur, dessinées selon leur emprise réelle orientée (largeur perpendiculaire à la face, profondeur selon la face), en bleu pour le Joueur, en rouge pour Hostile, en jaune pour Neutre. Une unité apte est en couleur pleine, une inapte en couleur pâle ; un corps inconscient ou mort est barré, et un mort est gris. Sous l'identifiant, deux lettres indiquent l'état (A apte, I inapte, Z inconscient, M mort) et la posture (D debout, G agenouillé, C couché). Un trait blanc indique la face. L'unité sélectionnée est encadrée en vert.
+Depuis l'addendum correctif nº 2 du lot 1R, cet affichage est remplacé par la présentation isométrique décrite à la section « Bataille de marche », sous-section « Présentation », commune aux touches 5 à 8 ; le panneau, le journal et la légende ci-dessous sont dans le panneau de débogage (bouton **DEBUG**). La description qui suit est celle des lots 1Q et 1R.
+
+- **Carte** : grille ; case infranchissable en rouge brique, barrée d'une croix sombre, de la couleur du fond ; mur en trait rouge brique, à l'épaisseur donnée par le moteur.
+- **Unités** de la vue du Joueur, dessinées selon leur emprise réelle orientée (largeur perpendiculaire à la face, profondeur selon la face). Une unité apte est en couleur pleine, une inapte en couleur atténuée ; un corps inconscient ou mort est une dalle sombre barrée, de la teinte de son camp. Sous l'identifiant, deux lettres indiquent l'état (A apte, I inapte, Z inconscient, M mort) et la posture (D debout, G agenouillé, C couché). Un trait blanc indique la face.
+- **Palette** (depuis le lot 1R, dans la continuité de Kowlting) : fond sombre, sol gris bleuté, cases infranchissables et murs rouge brique, Joueur jaune, Hostile cramoisi, Neutre bleu azur ; corps gris (Joueur), sarcelle sombre (Hostile) ou bleu sombre (Neutre). L'unité sélectionnée est repérée par un carré jaune pur sur sa case ; la case survolée, par un contour jaune clair. Au lot 1Q, le Joueur était bleu, Hostile rouge, Neutre jaune, la sélection encadrée en vert.
 - **Sous la carte** : la légende, puis le journal du Joueur : les dix derniers événements qui lui sont visibles. Pour ses propres phases, il montre les récupérations de ses unités ; pour les phases Hostile et Neutre, seulement leur début et leur fin, sans détail par unité ni motif.
 - **À droite** : le scénario, le tour, la phase, le statut ou le message de suspension, l'unité sélectionnée (état, posture, TU et énergie avec leurs plafonds), le dernier résultat et les commandes.
 
@@ -140,6 +148,99 @@ Après les contrôles des scénarios 1 à 4, inchangés et dans le même ordre, 
 Le motif interne d'une suspension n'est accessible qu'aux tests .NET : le contrôle fumée vérifie les conditions de chaque motif dans les vues publiques des camps, et le message unique. Avec `--capture=<dossier>`, les images de cette partie sont nommées `bataille-NN-<étape>.png`.
 
 **Vérifié, et limites :** contrôle fumée en mode headless et captures sous Xvfb (rendu OpenGL 3 logiciel de Mesa), en local, lors de la production du lot 1Q. Les touches 5, 6 et 7 sont vérifiées par des événements simulés seulement ; aucun essai sur écran réel, avec un clavier ou une souris physiques, sous macOS ou sous Windows, n'a été fait par Claude Code. Sur un clavier AZERTY de Mac, la touche 6 donne « § » : la reconnaissance par position devrait la prendre en charge, sans vérification.
+
+**Essais manuels déclarés par le propriétaire.** Dans le mandat du lot 1R (1er décembre 2026, `docs/mandates/BASTION-MANDAT-LOT-1R-v1.0-transcription.md`, §1), le propriétaire déclare la tranche I1 validée et ses six essais manuels satisfaisants :
+1. affichage ;
+2. sélection ;
+3. fin de tour ;
+4. suspensions ;
+5. réinitialisation ;
+6. ergonomie générale.
+
+Ce sont des déclarations du propriétaire, distinctes des contrôles automatisés et non reproduites de façon indépendante. Ni le système, ni le commit essayé, ni les périphériques ne sont précisés.
+
+## Bataille de marche (MEC-0006, tranche I2 — lot 1R)
+
+Depuis le lot 1R, la **touche 8** de la scène de bataille charge une bataille où le Joueur fait marcher plusieurs soldats : tranche I2 de MEC-0006, occupants connus. La zone atteignable, les chemins, les rotations, les passages diagonaux, les coûts et les refus viennent du moteur (`BattleRules.ComputeReachableZone`, `BattleRules.OrderWalk`), qui reprend la marche de MEC-0003 en y ajoutant les volumes réels des autres unités conscientes ; les corps sont traversables. La scène n'en calcule rien.
+
+### Ouvrir la bataille de marche
+
+Lancer le prototype (section « Ouverture et lancement »), appuyer sur **5** pour ouvrir la scène de bataille, puis sur **8**. La fenêtre s'ouvre à 1 280 × 900 pixels, redimensionnable (`project.godot` : étirement `canvas_items`, aspect `expand`). À chaque lancement, une fois par processus, elle est adaptée à l'écran : taille multipliée par l'échelle de l'écran (2 sur un écran Retina, où Godot compte en pixels physiques), réduite en gardant ses proportions si elle dépasse 90 % de la zone utilisable, centrée, avec une taille minimale. Cette adaptation n'a pas lieu pendant le contrôle fumée ; en mode headless, la fenêtre racine, virtuelle, reçoit seulement la taille de base, sans lecture de l'écran.
+
+### Présentation (addendum correctif nº 2 du lot 1R)
+
+Depuis l'addendum correctif nº 2 du lot 1R, la scène de bataille (touches 5 à 8) a une présentation de jeu tactique, dans la continuité de Kowlting (couleurs, volumes, ombrage, boîtes de sélection et de survol, bandeau) :
+- **plateau isométrique** 2:1, dessiné en 2D, du fond vers l'avant (algorithme du peintre) ; sol gris bleuté, zone atteignable en vert, cases du dernier chemin exécuté en rose avec un trait fin au sol ;
+- **volumes** tirés des millimètres du moteur : cases infranchissables en cubes de brique, murs en prismes minces le long de l'arête, à l'épaisseur du moteur ; unités en prismes de leur emprise réelle orientée et de leur hauteur réelle (jambes, torse, tête crème ; un nez sombre indique la face) ; une agenouillée est plus basse, une couchée est une dalle ; une inapte a une couleur ternie ; un corps est une dalle basse dans la couleur de corps de son camp. Joueur jaune, Hostile cramoisi, Neutre bleu azur ;
+- **repères** : boîte filaire jaune pur autour de l'unité sélectionnée, boîte filaire jaune clair d'une case de haut sur la case survolée ; identifiant court (P1, H2…) au-dessus de chaque unité ; au survol d'une unité, une étiquette donne son identifiant, son camp, son état et sa posture ; les cubes et murs placés devant la case survolée ou devant une unité connue, corps compris, deviennent transparents, comme les unités Hostiles ou Neutres placées devant la case survolée ou l'unité sélectionnée ; les soldats du Joueur restent opaques ; une rose des vents, en bas à gauche, montre le Nord ;
+- **interface** : dernier résultat en haut à gauche ; « Tour N — Phase du Joueur » en haut à droite (en cramoisi, avec le message de suspension, quand la bataille est suspendue) et le bouton **DEBUG** ; en bas, un bandeau : identité de l'unité sélectionnée à gauche (identifiant et camp, état, posture), bouton de fin de tour et commandes de vue au centre, ressources à droite (TU et énergie, jauges et nombres). Sans sélection, une invite remplace ces informations ;
+- **débogage** : masqué par défaut, le panneau de débogage (bouton **DEBUG**, seul à l'ouvrir et à le fermer) montre sans changement le panneau et le journal du lot 1R, la légende des couleurs et des marques, et les commandes ; les étiquettes des unités y ajoutent les marques d'état et de posture (A, I, Z, M ; D, G, C).
+
+**Clic sur le plateau** (décision M2 du propriétaire, option B, règle à trois niveaux) : si le pointeur est sur la silhouette d'un soldat du Joueur ni mort ni inconscient, comme avant la décision, le clic vise la case de celui qui est dessiné le plus devant, même à travers une autre unité dessinée devant lui (d'un autre camp, ou un corps) ; sinon, s'il est sur la silhouette de toute autre unité, quels que soient son camp et son état, corps compris, la case de celle qui est dessinée le plus devant ; sinon, la case du sol sous le pointeur. Sur la dalle d'un corps, le clic vise donc la case du corps. Un clic sur une unité Hostile ou Neutre qui n'est pas un corps reçoit la réponse du moteur pour sa case (un refus), jamais une marche vers une case cachée derrière elle ; le survol désigne la même case que le clic. Une case que des silhouettes couvrent entièrement se vise en tournant la vue (Q / E) : ainsi (4,2), derrière H1 dans l'orientation initiale.
+
+### Commandes
+
+| Commande | Effet |
+|---|---|
+| **clic gauche** sur un soldat du Joueur | le sélectionne ; sa zone atteignable s'affiche en vert |
+| **clic gauche** sur une case verte | l'unité sélectionnée y marche, en un seul clic : le moteur exécute le chemin pas à pas ; les cases parcourues s'affichent en rose, jusqu'à l'action suivante |
+| **clic gauche** sur une autre case vide | ordre de marche refusé par le moteur ; le motif s'affiche (« destination hors de la zone atteignable », « posture non debout ») |
+| **clic droit** | désélectionne ; ne défait jamais un déplacement |
+| **T**, ou le bouton **Fin de tour** du bandeau | termine la phase du Joueur (même méthode) ; au tour suivant, chaque unité a récupéré ses TU et son énergie, plafonnées |
+| **Q** / **E**, ou les boutons de rotation | tourne la vue d'un quart de tour vers la gauche (sens antihoraire) / vers la droite (sens horaire) ; touches lues par leur libellé |
+| **molette**, **pincement** (pavé tactile), **+** / **−** du pavé numérique, ou les boutons loupe | zoom ; la molette et le pincement zooment vers le pointeur |
+| **clic milieu glissé**, **défilement à deux doigts** (pavé tactile), **flèches** | déplace la vue |
+| **Origine** (Home) | recadre le plateau ; tant que la vue n'est ni zoomée ni déplacée, elle suit la taille de la fenêtre |
+| **F11**, ou le bouton plein écran | plein écran, ou retour en fenêtre |
+| bouton **DEBUG** | montre ou masque le panneau de débogage ; aucune touche ne le fait (F3 est sans effet, comme dans Kowlting) |
+| **R**, **5**, **6**, **7**, **Échap** | comme dans la scène de bataille |
+
+Le « - » de la rangée des chiffres reste la touche 6 d'un clavier AZERTY : il ne zoome pas. Le survol ne fait que dessiner la boîte de survol et l'étiquette, et rendre transparents les volumes et les unités Hostiles ou Neutres placés devant la case survolée. Sur un portable Mac sans touche Origine ni pavé numérique : Origine s'obtient par Fn+← ; le zoom au clavier demande un pavé numérique, sinon le pincement, la molette ou les boutons loupe (non vérifié sur Mac). Une case verte qui porte un corps reçoit un ordre de marche : le soldat peut s'arrêter sur un corps. Un clic sur le bandeau n'atteint jamais le plateau.
+
+### Données
+
+Carte de 8 × 6 cases de 1 500 mm : cases infranchissables en (3,3) et (3,4), mur standard sur l'arête est de (2,5). Barème initial de MEC-0003 : 4 TU et 2 d'énergie par pas orthogonal sur terrain normal, 6 TU et 3 d'énergie par pas diagonal. Toutes les unités non-Joueur sont déclarées connues du Joueur : la garde d'incrément de la tranche I2 refuse un scénario de marche qui garderait une unité cachée. Profil de test Q4.6 (60 TU maximales et 60 récupérées, 100 d'énergie maximale et 20 récupérées), sauf P4. Relations : « non décidée ».
+
+| Unité | Camp | État | Posture | Case | Face | Emprise (mm) | Rôle dans l'essai |
+|---|---|---|---|---|---|---|---|
+| P1 | Joueur | apte | debout | (0,1) | N | 600 × 600 × 1 800 | contourner N1 ; passer en diagonale près de H2 |
+| P2 | Joueur | apte | debout | (0,3) | N | 600 × 600 × 1 800 | traverser le corps H3 ; contourner les cases infranchissables |
+| P3 | Joueur | apte | agenouillée | (0,5) | E | 600 × 600 × 1 200 | ordre de marche refusé : posture non debout |
+| P4 | Joueur | apte | debout | (1,5) | N | 600 × 600 × 1 800 | 24 TU au plus, 24 récupérées : épuiser ses TU, finir la phase, remarcher |
+| P5 | Joueur | apte | debout | (6,2) | N | 1 500 × 600 × 1 800 | partenaire de l'essai du contact : P6 vient se placer contre elle |
+| P6 | Joueur | apte | debout | (7,3) | N | 1 500 × 600 × 1 800 | glisser vers le N le long de P5 et finir au contact exact ; en colonne 7, le bord de la carte l'empêche de tourner |
+| H1 | Hostile | apte | debout | (6,4) | N | 2 700 × 1 200 × 2 000, dépasse sa case de 600 mm à l'est et à l'ouest | ses cases voisines (5,4) et (7,4) sont hors de la zone |
+| H2 | Hostile | apte | debout | (5,2) | NE | 2 700 × 600 × 1 800, orientée en diagonale, dépasse vers le NO et le SE | un pas diagonal voisin change de passage ou devient impossible |
+| H3 | Hostile | morte | couchée | (1,3) | E | 1 200 × 600 × 500 | corps traversable |
+| N1 | Neutre | apte | debout | (1,1) | S | 600 × 600 × 1 800 | unité consciente à contourner |
+
+### Validation manuelle proposée
+
+Les attendus chiffrés viennent du moteur ; le contrôle fumée les vérifie. Les ressources se lisent dans le bandeau (à droite) ; le texte du panneau du lot 1R, dans le panneau de débogage (bouton DEBUG). Quand une unité couvre le centre d'une case, viser sa partie dégagée (la boîte de survol montre la case visée) ou tourner la vue : c'est le cas, dans l'orientation initiale, de (4,3), (3,1) et (5,4) aux étapes 4 à 6, que H1 couvre en partie.
+1. Lancer le prototype : la fenêtre fait 1 280 × 900 (ou moins, adaptée à l'écran). Appuyer sur **5**, puis **8** : la bataille de marche s'ouvre au tour 1, phase Joueur, en vue isométrique ; le panneau de débogage est masqué ; l'indicateur affiche « Tour 1 — Phase du Joueur ».
+2. Cliquer sur **P2** : sa zone verte s'affiche ; le bandeau montre « P2 — Joueur », « consciente apte », « debout », TU 60 / 60 et Énergie 100 / 100. La case du corps H3, (1,3), est verte ; celles de N1, de P1 et des cases infranchissables ne le sont pas, ni (5,4) et (7,4), que le volume de H1 touche.
+3. Cliquer sur **(2,3)** : P2 traverse le corps ; trace rose (0,3), (1,3), (2,3) ; le bandeau affiche TU 52 / 60 et Énergie 96 / 100 ; les cubes de (3,3) et (3,4), devant P2, deviennent transparents.
+4. Cliquer sur **(4,3)** : P2 contourne les cases infranchissables par le nord.
+5. Cliquer sur **P1**, puis sur **(3,1)** : P1 contourne N1. La case **(4,2)** est cachée derrière H1 : un clic sur H1 donne le refus du moteur, sans marche. Tourner la vue d'un quart de tour (**Q**), puis cliquer sur **(4,2)** : P1 fait un pas SE par le passage S (trace par (3,2)). **E** rend l'orientation initiale.
+6. Cliquer sur **(5,4)** : refus « destination hors de la zone atteignable » ; rien ne bouge.
+7. Cliquer sur **P3**, agenouillée : sélectionnée, mais un clic sur une case vide est refusé, « posture non debout ».
+8. Cliquer sur **P4**, puis sur des cases vertes lointaines jusqu'à ce que la zone disparaisse ; cliquer sur le bouton **Fin de tour** (ou **T**) : « Tour 2 — Phase du Joueur », P4 a récupéré 24 TU et peut remarcher.
+9. Contact : cliquer sur **P6**, puis sur **(7,2)** : P6 vient se placer contre P5, sans refus. Cliquer sur **P5** : sa zone compte six cases, toutes plus au nord.
+10. Vue : **Q** et **E** tournent la vue ; la rose des vents suit ; la molette zoome vers le pointeur ; le clic milieu glissé et les flèches déplacent la vue ; **Origine** recadre ; **F11** passe en plein écran. Après chaque changement, un clic sur une unité la sélectionne encore et un clic sur une case verte y fait marcher l'unité.
+11. Bouton **DEBUG** : le panneau de débogage s'ouvre à droite, avec le panneau, le journal, la légende et les commandes ; il se referme de même. **F3** n'a aucun effet.
+12. **Clic droit** : la sélection disparaît, les déplacements restent. **R** recrée la bataille de marche ; **6** montre l'indicateur de suspension ; **5**, **7** et **Échap** se comportent comme avant.
+
+### Contrôle fumée de la bataille de marche
+
+Après les 153 contrôles antérieurs, inchangés et dans le même ordre, le contrôle fumée rouvre la scène de bataille par la touche 5 du prototype, charge la bataille de marche par la touche 8 telle qu'un clavier AZERTY la transmet (« _ » à la position de la touche 8), puis vérifie, en comparant chaque fois la scène au résultat du moteur : la création du scénario, l'absence de barème dans les scénarios 5 à 7 ; la sélection et la zone de P2 ; les marches de P2 et de P1 décrites ci-dessus, leur trace, leurs coûts et le journal ; le clic droit ; le refus hors de la zone ; un clic glissé sans effet ; le survol ; le refus de P3 ; l'épuisement des TU de P4, la fin de phase, la récupération et une nouvelle marche ; la sélection de P6, sa marche au contact de P5 (ordre admis sans refus, position et face finales du moteur, contact exact calculé sur les emprises de la vue du Joueur), puis les zones de P6 et de P5 après le contact ; les touches R et Échap. Captures : `bataille-17-i2-…` et suivantes.
+
+**Vérifié, et limites :** contrôle fumée en mode headless et captures sous Xvfb, en local, lors de la production du lot 1R. Clics, survol et touches simulés seulement ; aucun essai sur écran réel, ni avec une souris ou un clavier physiques, ni sous macOS ou Windows, par Claude Code. Le calcul d'une zone prend quelques centaines de millisecondes sur cette carte (mesuré en tests .NET) : un léger délai peut se voir après un clic.
+
+### Contrôle fumée de la présentation
+
+Depuis l'addendum correctif nº 2 du lot 1R, chaque clic du contrôle fumée de la scène de bataille vise un point rendu par la projection de la scène, dont la scène confirme qu'il désigne la case voulue ; si la silhouette d'une unité placée devant en couvre le centre, un autre point du losange ; si elle couvre tout le losange, comme H1 couvre (4,2) dans l'orientation initiale, la vue tourne d'abord d'un quart de tour, puis revient. Les descriptions et l'ordre des contrôles antérieurs sont inchangés. Après la bataille de marche, une dernière partie vérifie : la taille de base et l'étirement de la fenêtre, et le calcul de l'adaptation à l'écran sur trois écrans types ; le panneau de débogage masqué au chargement, ouvert et fermé par le bouton DEBUG, F3 restant sans effet, et le panneau et le journal tenus à jour ; l'indicateur de tour ; le bandeau (invite, identité, ressources et jauges, aussi pour une unité entamée) ; les filtres de souris ; un clic sur le bandeau, au-dessus d'une case de la zone, sans effet sur le plateau ; le recadrage par Origine ; le bouton de fin de tour, au même effet que T et que le moteur ; Q puis E et E, avec à chaque fois une sélection au point projeté d'une unité et une marche ; un glissé gauche hors de la carte, sans effet ; le zoom à la molette vers le pointeur, le pincement, le défilement à deux doigts, les flèches et le + du pavé ; les cinq boutons de vue du bandeau (rotations, zooms, plein écran), et leurs légendes courtes au survol, qui tiennent entre « Fin de tour » et le bloc Ressources ; la touche F11, qui demande la même bascule du plein écran que le bouton ; l'atténuation des volumes placés devant les unités connues et devant la case survolée ; le survol du centre de (4,2), qui vise la case de H1 sans l'atténuer, puis de la partie dégagée de (4,3), qui atténue H1 seule ; le survol d'une unité, effacé quand le pointeur passe sur le bandeau ou sur le bouton DEBUG ; la décision M2 : (4,2) visée seulement après un quart de tour ; sans sélection, après Q, un point de H1 qui vise P6, dessinée derrière elle, au survol comme au clic, qui la sélectionne, puis, après un second Q, un point de H1 qui vise H2, dessinée devant elle ; un clic sur H1 puis sur N1, par la moitié basse de son volume, au-dessus d'une case verte cachée derrière elles, P1 sélectionnée (survol et clic sur la case de l'unité, refus du moteur, aucune marche) ; un point de la dalle du corps H3 qui vise la case du corps ; l'indicateur de suspension de la variante 6 ; le retour au prototype. Captures : `bataille-42-presentation-…` et suivantes.
+
+**Vérifié, et limites :** contrôle fumée en mode headless et captures sous Xvfb (écran virtuel 1 280 × 900, rendu OpenGL 3 logiciel de Mesa), en local, lors de la production de l'addendum. Le lancement ordinaire, hors contrôle fumée, a aussi été essayé sous Xvfb, sans gestionnaire de fenêtres : sur un écran virtuel de 1 280 × 900 d'échelle 1, la fenêtre s'ouvre à 1 152 × 810, centrée, toile étirée. Clics, molette, gestes et touches simulés seulement. Ni écran réel, ni écran Retina, ni souris, pavé tactile ou clavier physiques, ni macOS, ni Windows n'ont été essayés par Claude Code : l'adaptation de la fenêtre à un écran réel, le sens du défilement à deux doigts et le plein écran restent à essayer. La conformité graphique à Kowlting relève du jugement du propriétaire.
 
 ## Prérequis
 
@@ -299,8 +400,10 @@ Sous macOS, `timeout` n'existe pas par défaut ; `gtimeout`, du paquet `coreutil
 Avec un affichage, l'option `--capture=<dossier existant>` enregistre une image de la fenêtre après chaque étape. En mode headless, elle est comptée comme un échec, faute de rendu. Sous Linux sans écran, on peut passer par Xvfb :
 
 ```bash
-timeout 300 xvfb-run -a "$GODOT" --path src/Bastion.Client.Godot -- --smoke-test --capture=/tmp/captures
+timeout 300 xvfb-run -a -s "-screen 0 1280x900x24" "$GODOT" --path src/Bastion.Client.Godot -- --smoke-test --capture=/tmp/captures
 ```
+
+L'écran virtuel doit mesurer au moins 1 280 × 900 pixels, la taille de base de la fenêtre depuis l'addendum correctif nº 2 du lot 1R.
 
 ## Limites
 
