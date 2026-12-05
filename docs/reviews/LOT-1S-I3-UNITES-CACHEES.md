@@ -37,7 +37,7 @@ Chaque ordre se rejoue pas à pas.
 - **Scénario** : la touche 9 ouvre une « bataille à unités cachées » qui permet les huit essais du livrable 4 §4 du LOT-1P et la procédure du mandat §17.
 - **Restitution** : la relecture pas à pas (R2) dure 0,25 s par pas. Un bandeau d'événements affiche l'interruption, les ressources restantes, les rencontres, les révélations et les disparitions. L'étiquette de survol donne la source de chaque unité.
 - **Non-fuite** : aucune unité cachée n'est dessinée, pointable ou nommée, y compris dans le panneau de débogage.
-- **Acquis** : la présentation inspirée de Kowlting, l'ergonomie isométrique et la règle de sélection et de survol à trois niveaux sont inchangées.
+- **Acquis** : la présentation inspirée de Kowlting, l'ergonomie isométrique et la règle de sélection et de survol à trois niveaux sont inchangées. Une exception, relevée par l'audit de consolidation (§15) : dans toutes les batailles, l'étiquette de survol d'une unité non-Joueur gagne la ligne « Source ».
 
 **Tests et contrôles :**
 - `dotnet test` : 358 tests sur 358, contre 329 à la base. L'écart vient de 9 tests de développement du producteur et de 20 tests d'acceptation d'un agent distinct.
@@ -404,7 +404,7 @@ Deux défauts ne sont détectés que par l'énumération d'oracles : contact de 
 
 ### 7.1 Bataille à unités cachées (touche 9)
 
-Elle est accessible par 5 puis 9 (« ç » en AZERTY, reconnue par sa position). R la réinitialise ; les touches 5 à 8 sont inchangées.
+Elle est accessible par 5 puis 9 (« ç » en AZERTY, reconnue par sa position). R la réinitialise. Les scénarios des touches 5 à 8 sont inchangés ; seule leur étiquette de survol gagne la ligne « Source » (§15).
 
 - **Carte** : 10 × 8 cases de 1 500 mm, avec un couloir sur la ligne 1.
 - **Joueur** : cinq soldats, P1 à P5 ; P2 n'a que 24 TU, P5 est agenouillé.
@@ -424,7 +424,7 @@ L'emplacement des unités cachées, que le jeu n'affiche pas, est donné dans le
 
   Aucune durée de visibilité n'est ajoutée. Un clic ou une touche termine la relecture ; l'entrée est consommée, et aucune commande n'atteint le moteur pendant la relecture. Le compte rendu final, qui nomme les événements de tous les pas, ne s'affiche et n'entre au journal qu'à la fin.
 - **Bandeau d'événements**, après un refus : « Déplacement interrompu au pas n : motif », puis les ressources restantes et les phrases du moteur pour chaque pas.
-- **Sources** : l'étiquette de survol donne « Source : déclarée / blocage / contact / rencontre ».
+- **Sources** : l'étiquette de survol donne « Source : déclarée / blocage / contact / rencontre », dans toutes les batailles (§15).
 - **Non-fuite** : seuls `ViewOf(Side.Player)`, `WalkResult` et `WalkStepReport` sont lus. Une unité cachée n'est ni dessinée, ni pointable, ni nommée. Le survol et le clic à son emplacement visent la case du sol.
 - **Acquis préservés** : fenêtre redimensionnable, F11, zoom, rotation (Q et E), déplacement de la vue, bandeau inférieur, bouton de fin de tour, règle à trois niveaux, présentation inspirée de Kowlting.
 
@@ -562,6 +562,7 @@ Aucun ne bloque la tranche. Les lectures littérales sont appliquées telles que
    - fin de relecture par Q, E ou F11 ;
    - lisibilité de la marque de portion ;
    - libellés de relations « non décidée » dans la touche 9, comme dans les touches 5 à 8, au lieu des libellés des tests.
+7. **Ligne « Source » dans les touches 5 à 8** (constat A-1, §15) : la présentation d'I2 validée gagne une ligne au survol des unités non-Joueur. La documentation est corrigée en ce sens ; le code est inchangé. **Décision demandée** : garder cette ligne dans toutes les batailles (recommandé : l'information est normative et cohérente d'une bataille à l'autre), ou la réserver à la touche 9, ce qui rendrait les touches 5 à 8 identiques à I2 au pixel près (petite modification de `BattleBoard.DrawDetail`).
 
 ## 13. Essai manuel
 
@@ -607,3 +608,27 @@ Dans le dossier de travail de la session, qui sera perdu à la fin du conteneur 
 - les journaux des sabotages et de l'énumération d'oracles.
 
 Le dépôt garde ce rapport, la relecture et les 21 captures sélectionnées.
+
+## 15. Audit de consolidation (autorisation de nuit, P2)
+
+Agent distinct, en lecture seule, sur des copies jetables de la branche et de la base `9226cf8`. Son rapport complet et ses sondes restent hors dépôt (§14).
+
+**Régressions d'I1 et d'I2** [exécuté et réussi]
+- Sonde de 3 714 lignes sur les touches 5 à 8, base contre courant : vues des trois camps, messages, refus, chemins, phases et événements.
+- 20 lignes diffèrent, toutes dans la touche 8 : la source de H3, corps déclaré, devient « déclarée, contact » quand une unité du Joueur le touche (M6-C14). Rien d'autre ne change.
+- 142 des 154 captures communes sont identiques au pixel près. Parmi les 12 autres, 10 ne diffèrent que par la ligne « Source » du survol.
+
+**Constat A-1, corrigé dans la documentation** : le README et ce rapport affirmaient les touches 5 à 8 inchangées. Les trois affirmations sont rectifiées, et la procédure manuelle demande désormais d'attendre la fin de chaque relecture avant de cliquer (constat M-1). Le choix entre garder la ligne partout et la réserver à la touche 9 est au §12, point 7.
+
+**Performance** (Release, moyennes ; Debug environ trois fois plus) [exécuté et réussi ; machine partagée]
+- Touches 8 et 9 : I3 ajoute au plus environ 2 ms par ordre.
+- Pire cas mesuré : carte de 30 × 12 cases, ordre de 25 pas. Le surcoût vaut environ 45 µs par unité cachée et par pas, quelle que soit la distance. Il dépasse 100 ms à partir d'environ 80 unités cachées en Release et d'environ 25 en Debug. Aucun scénario actuel n'en approche.
+- Le délai d'un clic d'ordre dans le client dépasse 100 ms dès la base (environ 130 ms en Release, 450 ms en Debug). Il vient du calcul de zone d'I2 ; ce n'est pas une régression d'I3.
+
+**Duplications introduites** : la trace parcourue est calculée deux fois dans le client (`BattleScene.TraceOf` et `WalkReplay.Show`). Le client relit aussi les événements d'un pas en découpant le message du moteur (§11). Les deux restent en l'état, sans défaut observé : ce sont des améliorations proposées pour un lot ultérieur, pas des anomalies.
+
+**Non-fuite** : aucune fuite trouvée dans la console, le presse-papiers, le titre de fenêtre, les infobulles, l'ordre des éléments ou le compteur de relecture. La sortie du contrôle fumée nomme les unités cachées, en mode test seulement.
+
+**Client isométrique** : couleurs, étiquettes, occlusion et bandeau sont cohérents avec I2 sur les captures examinées. Ouvert, le panneau de débogage couvre la droite du bandeau d'événements, comme il couvre déjà le plateau ; l'ordre d'affichage est antérieur à I3.
+
+**Procédure manuelle** : rejouée au moteur étape par étape. Aucune étape n'est fausse ni impossible.
