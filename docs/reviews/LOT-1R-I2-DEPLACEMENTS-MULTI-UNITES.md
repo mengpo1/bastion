@@ -10,6 +10,8 @@
 
 **Relecture indépendante :** `docs/reviews/LOT-1R-I2-DEPLACEMENTS-MULTI-UNITES-RELECTURE.md`.
 
+**Suite (5 décembre 2026) :** le propriétaire a validé les essais d'I2 et du correctif graphique, et tranché M2 (option B). Voir `docs/reviews/LOT-1R-CLOTURE-I2-ARBITRAGE-M2.md`. Le présent rapport est conservé tel qu'il a été publié.
+
 Quatre états sont distingués et jamais mélangés : **exécuté et réussi**, **exécuté et échoué**, **inspecté seulement**, **non vérifié**.
 
 ## 1. Résumé

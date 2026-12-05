@@ -116,29 +116,34 @@ internal sealed class BattleBoard
     /// <summary>Hauteur des cases infranchissables et des murs, en millimètres (0,95 case, HAUTEUR_MUR).</summary>
     internal float WallHeightMm => WallHeightCells * Projection.CellWidthMm;
 
+    /// <summary>Hauteur de la dalle d'un corps, en millimètres (0,08 case, HAUTEUR_CORPS).</summary>
+    internal float CorpseHeightMm => CorpseHeightCells * Projection.CellWidthMm;
+
     /// <summary>Centre d'une case au sol, à l'écran, selon la vue courante.</summary>
     internal Vector2 ScreenPointOf(GridPosition cell) => Projection.Project(Projection.CellCenterMm(cell));
 
     /// <summary>
-    /// Case visée par un point de l'écran. Si le point est sur la silhouette d'un soldat du Joueur, ni mort ni
-    /// inconscient (les seules unités qu'un clic peut sélectionner), c'est la case du soldat dessiné le plus devant ;
-    /// sinon, comme dans Kowlting, la case du sol sous le point, à z = 0, même derrière une unité Hostile ou Neutre ou
-    /// sur un corps ; <c>null</c> hors de la carte.
+    /// Case visée par un point de l'écran, au clic comme au survol (décision M2 du propriétaire, option B, règle à trois
+    /// niveaux). Parmi les unités de la vue dont la silhouette contient le point, la priorité la plus haute l'emporte
+    /// (<see cref="ClickPriority"/> : un soldat du Joueur ni mort ni inconscient, puis toute autre unité, corps compris), et, à
+    /// priorité égale, l'unité dessinée le plus devant ; la case visée est celle de l'unité retenue. Sans silhouette sous
+    /// le point, c'est la case du sol sous le point, à z = 0 ; <c>null</c> hors de la carte. Une case que des silhouettes
+    /// couvrent entièrement se vise en tournant la vue.
     /// </summary>
     internal GridPosition? PickAt(SideView view, Vector2 screen)
     {
         KnownUnit? best = null;
-        (float Depth, int Rank, int Sequence) bestKey = default;
+        (int Priority, float Depth, int Rank, int Sequence) bestKey = default;
         for (int index = 0; index < view.Units.Count; index++)
         {
             KnownUnit unit = view.Units[index];
-            if (!HasClickPriority(unit) || !Contains(Silhouette(unit), screen))
+            if (!Contains(Silhouette(unit), screen))
             {
                 continue;
             }
 
-            (float, int, int) key = (Projection.Depth(CenterMm(unit)), (int)UnitRank(unit), index);
-            if (best is null || Compare(key, bestKey) > 0)
+            (int, float, int, int) key = (ClickPriority(unit), Projection.Depth(CenterMm(unit)), (int)UnitRank(unit), index);
+            if (best is null || key.CompareTo(bestKey) > 0)
             {
                 best = unit;
                 bestKey = key;
@@ -353,13 +358,18 @@ internal sealed class BattleBoard
 
     private static bool IsBody(KnownUnit unit) => unit.Condition is UnitCondition.Unconscious or UnitCondition.Dead;
 
-    /// <summary>Seule la silhouette d'un soldat du Joueur, ni mort ni inconscient, retient le clic.</summary>
-    private static bool HasClickPriority(KnownUnit unit) => unit.Side == Side.Player && !IsBody(unit);
+    /// <summary>
+    /// Priorité d'une silhouette au clic et au survol (décision M2, option B, règle à trois niveaux) : 2 pour un soldat du
+    /// Joueur ni mort ni inconscient, comme avant la décision M2, qui l'emporte sur toute autre unité, même dessinée devant
+    /// lui ; 1 pour toute autre unité peinte, quels que soient son camp, son état et sa posture, corps compris, qui
+    /// l'emporte sur le terrain situé derrière elle. Le sol, sans silhouette, vient en dernier.
+    /// </summary>
+    private static int ClickPriority(KnownUnit unit) => unit.Side == Side.Player && !IsBody(unit) ? 2 : 1;
 
     private Vector2 CenterMm(KnownUnit unit) => Projection.CellCenterMm(unit.Position);
 
     /// <summary>Hauteur du sommet dessiné d'une unité : la dalle pour un corps, la hauteur du moteur sinon.</summary>
-    private float TopMm(KnownUnit unit) => IsBody(unit) ? CorpseHeightCells * Projection.CellWidthMm : unit.HeightMm;
+    private float TopMm(KnownUnit unit) => IsBody(unit) ? CorpseHeightMm : unit.HeightMm;
 
     /// <summary>
     /// Emprise orientée d'une unité, en millimètres (A8) : largeur perpendiculaire à la face, profondeur selon la face,

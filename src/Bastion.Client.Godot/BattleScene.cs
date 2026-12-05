@@ -119,6 +119,9 @@ public partial class BattleScene : Node2D
     /// <summary>Projection courante du plateau : orientation, zoom et panoramique.</summary>
     internal ViewProjection Projection => _board.Projection;
 
+    /// <summary>Hauteur de la dalle d'un corps sur le plateau, en millimètres.</summary>
+    internal float CorpseHeightMm => _board.CorpseHeightMm;
+
     /// <summary>Vrai tant que l'utilisateur n'a ni zoomé ni déplacé la vue : un redimensionnement recadre alors le plateau.</summary>
     internal bool ViewFitted { get; private set; } = true;
 
@@ -232,8 +235,10 @@ public partial class BattleScene : Node2D
     // ------------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// Case visée par un point de l'écran : celle du soldat du Joueur (ni mort ni inconscient) dessiné le plus devant dont
-    /// la silhouette contient le point, sinon la case du sol sous le point ; <c>null</c> hors de la carte.
+    /// Case visée par un point de l'écran, au clic comme au survol (décision M2, option B, règle à trois niveaux) : celle
+    /// du soldat du Joueur ni mort ni inconscient dessiné le plus devant dont la silhouette contient le point, même à travers une
+    /// autre unité dessinée devant lui ; sinon celle de toute autre unité, corps compris, dessinée le plus devant dont la
+    /// silhouette contient le point ; sinon la case du sol sous le point ; <c>null</c> hors de la carte.
     /// </summary>
     internal GridPosition? PickAt(Vector2 screen) => _board.PickAt(View, screen);
 

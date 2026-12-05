@@ -21,7 +21,8 @@ namespace Bastion.Client;
 /// Depuis l'addendum correctif nº 2 du lot 1R, le plateau est isométrique : chaque clic vise un point rendu par la
 /// projection de la scène (<see cref="Aim"/>), dont la scène confirme qu'il désigne bien la case voulue
 /// (<see cref="BattleScene.PickAt"/>). Une dernière section contrôle la présentation : panneau de débogage, bandeau,
-/// bouton de fin de tour, commandes de vue, clic sur le bandeau, atténuation et fenêtre.
+/// bouton de fin de tour, commandes de vue, clic sur le bandeau, atténuation, fenêtre et, depuis la décision M2 du
+/// propriétaire (option B), priorité des silhouettes au clic et au survol, à trois niveaux.
 /// </remarks>
 internal static class BattleSmokeTest
 {
@@ -342,7 +343,8 @@ internal static class BattleSmokeTest
             && scene.LastResult == "Aucune unité sélectionnée (clic droit)." && scene.HudText.Contains("Unité sélectionnée : aucune\n", StringComparison.Ordinal),
             "clic droit : désélection et trace effacée ; le déplacement de P2 n'est pas défait");
 
-        // P1 contourne N1, puis passe en diagonale près de H2, orientée NE : passage retenu par le moteur.
+        // P1 contourne N1, puis passe en diagonale près de H2, orientée NE : passage retenu par le moteur. Depuis la
+        // décision M2, (4,2), que H1 couvre dans l'orientation initiale, se vise dans la vue tournée (Walk).
         Click(root, Aim(scene, new GridPosition(0, 1)));
         await settle("i2-clic-p1");
         check(scene.Selected == p1 && scene.Zone is { Accepted: true }, $"clic sur P1 : sélection et zone ({scene.Zone?.Message})");
@@ -477,16 +479,42 @@ internal static class BattleSmokeTest
         check(tree.CurrentScene is PrototypeScene { Scenario: 1 } prototype && prototype.LastResult == "Scénario initialisé.",
             $"touche Échap depuis la bataille de marche : retour au prototype, scénario 1 ({tree.CurrentScene?.Name ?? "aucune scène"})");
 
-        // Ordre par un clic sur une case de la zone ; l'attendu est le résultat du moteur sur l'état d'avant le clic.
+        // Ordre par un clic sur une case de la zone ; l'attendu est le résultat du moteur sur l'état d'avant le clic. Une
+        // case que des silhouettes couvrent entièrement dans la vue courante (décision M2 : (4,2), derrière H1) se vise
+        // comme le ferait le joueur : la vue tourne d'un quart de tour (Q) jusqu'à ce qu'un point la vise ; après le
+        // clic, elle revient à son orientation d'avant (E), pour ne pas changer la suite.
         async Task Walk(BattleScene battle, UnitId walker, GridPosition destination, string capture, string what)
         {
             BattleState input = battle.State;
             WalkResult expected = BattleRules.OrderWalk(input, walker, destination);
             bool inZone = battle.Zone is { } shown && shown.Contains(destination);
             int journal = battle.Journal.Count;
+            int rotation = battle.Projection.Rotation;
+            int turns = 0;
+            while (TryAim(battle, destination) is null && turns < ViewProjection.Orientations - 1)
+            {
+                PressKey(root, Key.Q, Key.Q);
+                turns++;
+                await settle($"{capture}-vue-q{turns}");
+            }
+
             Vector2 point = Aim(battle, destination);
             Click(root, point);
             await settle(capture);
+            if (turns > 0)
+            {
+                for (int turn = 0; turn < turns; turn++)
+                {
+                    PressKey(root, Key.E, Key.E);
+                }
+
+                await settle($"{capture}-vue-retour");
+                if (battle.Projection.Rotation != rotation)
+                {
+                    throw new InvalidOperationException($"Orientation {battle.Projection.Rotation} après la marche vers {destination}, {rotation} attendue.");
+                }
+            }
+
             KnownUnit moved = battle.State.ViewOf(Side.Player).Units.Single(unit => unit.Id == walker);
             UnitState final = expected.Order?.FinalState ?? throw new InvalidOperationException($"Ordre refusé par le moteur : {expected.Message}");
             check(inZone && expected.Accepted && expected.Order.Execution!.Completed && battle.LastResult == expected.Message
@@ -505,8 +533,9 @@ internal static class BattleSmokeTest
     /// toujours tenu à jour ; indicateur de tour ; bandeau (invite, identité, ressources, unité entamée) ; bouton de fin
     /// de tour équivalent à T ; rotations Q et E, zoom, pincement, panoramiques, recadrage, avec sélection et marche au
     /// point projeté ; glissé hors de la carte sans effet ; boutons de vue et leurs légendes ; touche F11 ; clic sur le
-    /// bandeau sans effet sur le plateau ; survol effacé sur l'interface ; atténuation des volumes gênants ; suspension ;
-    /// retour au prototype.
+    /// bandeau sans effet sur le plateau ; survol effacé sur l'interface ; atténuation des volumes gênants ; décision M2
+    /// (règle à trois niveaux : soldat du Joueur, puis toute autre unité, corps compris, puis le sol ; case cachée visée
+    /// en tournant la vue) ; suspension ; retour au prototype.
     /// </summary>
     private static async Task PresentationAsync(SceneTree tree, Action<bool, string> check, Func<string, Task> settle)
     {
@@ -811,13 +840,21 @@ internal static class BattleSmokeTest
             && scene.Hovered == new GridPosition(6, 0) && scene.MaskingVolumes.SetEquals(ahead) && scene.MaskingUnits.Count == 0,
             $"atténuation sans survol : la case infranchissable (3,4) et le mur est de (2,5), placés devant des unités connues ; survol de {behind} : la case (3,3) aussi ; survol de (6,0) : rien de plus");
 
-        // Case (4,2), derrière H1 : le centre de son losange, sous la silhouette de H1, vise la case du sol ; H1, qui la
-        // masque, est seule atténuée.
+        // Case (4,2), derrière H1 : le centre de son losange est sur la silhouette de H1, qui retient le pointeur
+        // (décision M2) : la case de H1 est survolée, et H1 n'est pas atténuée par son propre survol. La case (4,3), dont
+        // H1 couvre le centre, se survole par sa partie dégagée : seule H1, placée devant, est alors atténuée.
         var hidden = new GridPosition(4, 2);
+        KnownUnit h1 = scene.State.ViewOf(Side.Player).Units.Single(unit => unit.Id == H1);
         Move(root, scene.ScreenPointOf(hidden));
         await settle("survol-derriere-h1");
-        check(scene.Hovered == hidden && scene.MaskingUnits.SetEquals([H1]) && scene.Selected is null,
-            $"survol du centre de {hidden}, derrière H1 : la case du sol est visée ; seule H1, placée devant, est atténuée");
+        bool hoveredH1 = scene.Projection.CellAt(scene.ScreenPointOf(hidden)) == hidden && scene.Hovered == h1.Position && scene.MaskingUnits.Count == 0;
+        var partly = new GridPosition(4, 3);
+        Vector2 clear = Aim(scene, partly);
+        Move(root, clear);
+        await settle("survol-partie-degagee");
+        check(hoveredH1 && scene.PickAt(scene.ScreenPointOf(partly)) == h1.Position && scene.Hovered == partly
+            && scene.MaskingUnits.SetEquals([H1]) && scene.Selected is null,
+            $"survol du centre de {hidden}, derrière H1 : la silhouette de H1 retient le pointeur, sa case {h1.Position} est survolée (boîte de survol sur H1), sans atténuation, H1 pas plus par son propre survol ; survol de la partie dégagée de {partly}, dont H1 couvre le centre : {partly} survolée, seule H1, placée devant, est atténuée");
 
         // Survol d'une unité, par un point de sa silhouette : sa case est survolée (étiquette détaillée), sans effet de jeu.
         state = scene.State;
@@ -842,6 +879,98 @@ internal static class BattleSmokeTest
         await settle("survol-vers-debug");
         check(clearedOnBanner && hoveredAgain && scene.Hovered is null && ReferenceEquals(scene.State, state) && !scene.DebugVisible,
             "survol effacé quand le pointeur passe du plateau au bandeau, puis du plateau au bouton DEBUG");
+
+        // Décision M2 du propriétaire (option B), dans l'orientation initiale et l'état de départ de la bataille de
+        // marche. (4,2), que H1 couvre entièrement, ne se vise pas ; un quart de tour (Q) la rend visable ; E rend
+        // l'orientation initiale.
+        bool hiddenAtStart = scene.Projection.Rotation == 0 && TryAim(scene, hidden) is null;
+        PressKey(root, Key.Q, Key.Q);
+        await settle("m2-vue-q");
+        bool aimedAfterQuarter = false;
+        if (scene.Projection.Rotation == 1 && TryAim(scene, hidden) is Vector2 turned)
+        {
+            Move(root, turned);
+            await settle("m2-vue-q-survol");
+            aimedAfterQuarter = scene.PickAt(turned) == hidden && scene.Hovered == hidden;
+        }
+
+        PressKey(root, Key.E, Key.E);
+        await settle("m2-vue-e");
+        check(hiddenAtStart && aimedAfterQuarter && scene.Projection.Rotation == 0 && ReferenceEquals(scene.State, state),
+            $"{hidden}, derrière H1 : dans l'orientation initiale, aucun point essayé de son losange ne la vise ; après un quart de tour (Q), un point la vise et la survole ; E rend l'orientation initiale");
+
+        // Niveaux de la règle M2, sans sélection. Après un quart de tour (Q), P6 est dessinée derrière H1 : un point du
+        // volume de H1 vise P6, soldat du Joueur, au survol comme au clic, et le moteur sélectionne P6. Après un second
+        // quart de tour (Q), H2, qui suit H1 dans l'ordre de la vue, est dessinée devant elle : un point du volume de H1
+        // vise et survole H2 (à niveau égal, l'unité dessinée le plus devant l'emporte). Deux E rendent l'orientation
+        // initiale.
+        KnownUnit six = state.ViewOf(Side.Player).Units.Single(unit => unit.Id == new UnitId("P6"));
+        KnownUnit h2 = state.ViewOf(Side.Player).Units.Single(unit => unit.Id == new UnitId("H2"));
+        PressKey(root, Key.Q, Key.Q);
+        await settle("m2-niveaux-q");
+        bool sixBehind = scene.Projection.Rotation == 1 && DepthOf(scene, h1) > DepthOf(scene, six) && scene.Selected is null;
+        Vector2? onSix = PointOnVolume(scene, h1, h1.HeightMm, point => scene.PickAt(point) == six.Position);
+        bool sixChosen = false;
+        if (onSix is Vector2 throughToSix)
+        {
+            Move(root, throughToSix);
+            await settle("m2-survol-p6-derriere-h1");
+            GridPosition? hoveredSix = scene.Hovered;
+            Click(root, throughToSix);
+            await settle("m2-clic-p6-derriere-h1");
+            sixChosen = hoveredSix == six.Position && scene.Selected == six.Id && scene.LastResult == BattleRules.CheckSelection(state, six.Id).Message;
+        }
+
+        PressKey(root, Key.Q, Key.Q);
+        await settle("m2-niveaux-q-q");
+        int h1Index = state.ViewOf(Side.Player).Units.ToList().FindIndex(unit => unit.Id == H1);
+        bool h2Ahead = scene.Projection.Rotation == 2 && DepthOf(scene, h2) > DepthOf(scene, h1)
+            && state.ViewOf(Side.Player).Units.ToList().FindIndex(unit => unit.Id == h2.Id) > h1Index;
+        Vector2? onH2 = PointOnVolume(scene, h1, h1.HeightMm, point => scene.PickAt(point) == h2.Position);
+        if (onH2 is Vector2 throughToH2)
+        {
+            Move(root, throughToH2);
+            await settle("m2-survol-h2-devant-h1");
+        }
+
+        bool h2Hovered = onH2 is not null && scene.Hovered == h2.Position;
+        PressKey(root, Key.E, Key.E);
+        PressKey(root, Key.E, Key.E);
+        await settle("m2-niveaux-retour");
+        check(sixBehind && sixChosen && h2Ahead && h2Hovered && scene.Projection.Rotation == 0 && ReferenceEquals(scene.State, state),
+            $"sans sélection, après Q : un point du volume de H1, dessinée devant P6, vise la case {six.Position} de P6, soldat du Joueur, au survol comme au clic ; le moteur sélectionne P6 ; après un second Q : un point du volume de H1 vise la case {h2.Position} de H2, dessinée devant elle et qui la suit dans l'ordre de la vue ; deux E rendent l'orientation initiale");
+
+        // P1 sélectionnée, un clic sur la silhouette d'une unité Hostile, puis Neutre, en un point situé au-dessus d'une
+        // case verte du sol cachée derrière elle, vise la case de l'unité, comme le survol au même point : aucun ordre de
+        // marche, le moteur refuse la sélection de l'unité. Le point de H1 est pris dans le volume de H2, dessinée
+        // derrière H1 : l'unité dessinée le plus devant l'emporte.
+        KnownUnit selectedP1 = state.ViewOf(Side.Player).Units.Single(unit => unit.Id == p1);
+        Click(root, Aim(scene, selectedP1.Position));
+        await settle("m2-clic-p1");
+        bool h1AheadOfH2 = DepthOf(scene, h1) > DepthOf(scene, h2);
+        Vector2? throughH1 = h1AheadOfH2 ? PointOnVolume(scene, h2, h2.HeightMm, point => scene.Projection.CellAt(point) == hidden) : null;
+        await ClickThrough(scene, H1, throughH1, hidden, ", dessinée devant H2,", "m2-clic-h1");
+        KnownUnit n1 = state.ViewOf(Side.Player).Units.Single(unit => unit.Id == new UnitId("N1"));
+        var behindN1 = new GridPosition(0, 0);
+        Vector2? legsN1 = PointOnVolume(scene, n1, n1.HeightMm, point => scene.Projection.CellAt(point) == behindN1, below: 0.5f);
+        await ClickThrough(scene, n1.Id, legsN1, behindN1, ", par un point de la moitié basse de son volume,", "m2-clic-n1");
+
+        // Corps : la dalle de H3 retient le pointeur comme toute silhouette (règle M2, deuxième niveau) ; un point de la
+        // dalle situé au-dessus d'une autre case que celle du corps vise et survole la case du corps.
+        BattleState beforeSlab = scene.State;
+        KnownUnit corpse = beforeSlab.ViewOf(Side.Player).Units.Single(unit => unit.Id == new UnitId("H3"));
+        Vector2? slabPoint = PointOnVolume(scene, corpse, scene.CorpseHeightMm,
+            point => scene.Projection.CellAt(point) != corpse.Position && scene.View.Map.Contains(scene.Projection.CellAt(point)));
+        GridPosition? slabCell = slabPoint is Vector2 onSlab ? scene.Projection.CellAt(onSlab) : null;
+        if (slabPoint is Vector2 hoveredSlab)
+        {
+            Move(root, hoveredSlab);
+            await settle("m2-survol-dalle-h3");
+        }
+
+        check(corpse.Condition == UnitCondition.Dead && slabPoint is Vector2 slab && slabCell is GridPosition beneath
+            && beneath != corpse.Position && scene.PickAt(slab) == corpse.Position && scene.Hovered == corpse.Position && ReferenceEquals(scene.State, beforeSlab),
+            $"point de la dalle du corps H3 au-dessus de la case {slabCell} : la case du corps {corpse.Position} est visée et survolée, pas celle du sol (corps compris dans la priorité des silhouettes)");
 
         // Suspension : l'indicateur de tour le dit.
         PressKey(root, Key.Key6, Key.Key6);
@@ -874,6 +1003,38 @@ internal static class BattleSmokeTest
             check(battle.PickAt(point) == unit.Position && battle.Selected == id && ReferenceEquals(battle.State, input)
                 && battle.LastResult == BattleRules.CheckSelection(input, id).Message,
                 $"{when} : clic au point projeté de {id} à {share:0.00} de sa hauteur ({point.Round()}) : sa case {unit.Position} est visée, {id} sélectionnée");
+        }
+
+        // Décision M2 : P1 sélectionnée, survol puis clic en un point de la silhouette de l'unité non-Joueur « id », situé
+        // au-dessus de la case verte « behind », cachée derrière elle. L'attendu est le résultat du moteur pour la case de
+        // l'unité.
+        async Task ClickThrough(BattleScene battle, UnitId id, Vector2? aimed, GridPosition behind, string ahead, string capture)
+        {
+            BattleState input = battle.State;
+            KnownUnit unit = input.ViewOf(Side.Player).Units.Single(known => known.Id == id);
+            string description = $"P1 sélectionnée, clic sur la silhouette de {id} ({BattleRules.Label(unit.Side)}){ahead} au-dessus de {behind}, case verte du sol cachée derrière elle : survol et clic visent la case {unit.Position} de {id} ; refus du moteur pour cette case, P1 immobile, TU, énergie, journal et trace inchangés";
+            if (aimed is not Vector2 point)
+            {
+                check(false, $"{description} (aucun point trouvé)");
+                return;
+            }
+
+            bool greenBehind = battle.Selected == p1 && battle.Zone is { Accepted: true } zone && zone.Contains(behind)
+                && battle.Projection.CellAt(point) == behind
+                && battle.Projection.Depth(battle.Projection.CellCenterMm(behind)) < battle.Projection.Depth(battle.Projection.CellCenterMm(unit.Position));
+            Move(root, point);
+            await settle($"{capture}-survol");
+            GridPosition? hovered = battle.Hovered;
+            SelectionResult expected = BattleRules.CheckSelection(input, id);
+            WalkResult? walk = battle.LastWalk;
+            int journal = battle.Journal.Count;
+            Click(root, point);
+            await settle(capture);
+            check(unit.Side != Side.Player && greenBehind && hovered == unit.Position && battle.PickAt(point) == unit.Position
+                && expected.Refusal == BattleCommandRefusal.NotOwnUnit && battle.LastResult == expected.Message && battle.Selected == p1
+                && ReferenceEquals(battle.State, input) && ReferenceEquals(battle.LastWalk, walk) && battle.Journal.Count == journal
+                && battle.Trace.Count == 0,
+                $"{description} ({battle.LastResult})");
         }
 
         // Marche vers la case la plus proche de la zone, visée dans la vue courante ; l'attendu est celui du moteur.
@@ -943,6 +1104,34 @@ internal static class BattleSmokeTest
 
         return null;
     }
+
+    /// <summary>
+    /// Point de l'écran pris dans le volume dessiné d'une unité, donc sur sa silhouette : emprise orientée du moteur, comme
+    /// le plateau la dessine, du sol à <paramref name="topMm"/>, à moins de <paramref name="below"/> de cette hauteur.
+    /// Parmi les points essayés qui satisfont <paramref name="keep"/>, celui qui est le plus près du centre de la case du
+    /// sol sous lui (à z = 0) ; <c>null</c> s'il n'y en a aucun.
+    /// </summary>
+    private static Vector2? PointOnVolume(BattleScene scene, KnownUnit unit, float topMm, Func<Vector2, bool> keep, float below = 1f)
+    {
+        float angle = (int)unit.Orientation * Mathf.Pi / 4f;
+        var forward = new Vector2(Mathf.Sin(angle), -Mathf.Cos(angle));
+        var right = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+        Vector2 center = scene.Projection.CellCenterMm(unit.Position);
+        float[] shares = [-0.49f, -0.4f, -0.3f, -0.2f, -0.1f, 0f, 0.1f, 0.2f, 0.3f, 0.4f, 0.49f];
+        float[] heights = [0.1f, 0.3f, 0.5f, 0.7f, 0.9f];
+        Vector2[] points =
+            (from height in heights.Where(height => height < below)
+             from across in shares
+             from along in shares
+             select scene.Projection.Project(center + (right * across * unit.WidthMm) + (forward * along * unit.DepthMm), topMm * height))
+            .Where(keep)
+            .OrderBy(point => point.DistanceSquaredTo(scene.ScreenPointOf(scene.Projection.CellAt(point))))
+            .ToArray();
+        return points.Length > 0 ? points[0] : null;
+    }
+
+    /// <summary>Profondeur, dans la vue courante, du centre au sol de la case d'une unité (plus grande devant).</summary>
+    private static float DepthOf(BattleScene scene, KnownUnit unit) => scene.Projection.Depth(scene.Projection.CellCenterMm(unit.Position));
 
     private static IEnumerable<GridPosition> AllCells(BattleScene scene) =>
         from row in Enumerable.Range(0, scene.View.Map.Rows)
