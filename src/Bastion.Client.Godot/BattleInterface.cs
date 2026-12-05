@@ -16,7 +16,8 @@ internal sealed record BattleCommands(
 /// <summary>
 /// Interface de la scène de bataille (addendum correctif nº 2 du lot 1R) : message de résultat en haut à gauche,
 /// indicateur de tour et bouton DEBUG en haut à droite, bandeau d'unité en bas, panneau de débogage masqué par défaut
-/// sur le bord droit. Classe simple, sans script Godot : elle construit des nœuds Control sous une CanvasLayer et
+/// sur le bord droit. Depuis le lot 1S (tranche I3), un bandeau d'événements, posé sur le bandeau d'unité et masqué
+/// quand il n'a rien à dire, restitue la relecture d'un ordre, son interruption et ses événements de connaissance. Classe simple, sans script Godot : elle construit des nœuds Control sous une CanvasLayer et
 /// garde leurs références ; la scène y écrit des textes déjà composés et reçoit les commandes par
 /// <see cref="BattleCommands"/>.
 /// </summary>
@@ -30,6 +31,9 @@ internal sealed class BattleInterface
 {
     internal const float BannerHeight = 120f; // HAUTEUR_BARRE
     internal const float Margin = 8f; // MARGE_BANDEAU
+
+    /// <summary>Retrait gauche du bandeau d'événements : la rose des vents, centrée à 42 px du coin bas gauche du plateau, reste visible.</summary>
+    private const float CompassClearance = 96f;
     internal const float IconSize = 48f; // TAILLE_ICONE
     internal const float IconGap = 16f; // ECART_ICONES
     internal const int FontSize = 18; // TAILLE_FONTE
@@ -107,6 +111,31 @@ internal sealed class BattleInterface
         TurnPanel.AddChild(Turn);
         Root.AddChild(TurnPanel);
 
+        // Bandeau d'événements (lot 1S), posé sur le bandeau d'unité, sur toute sa largeur sauf le coin de la rose des
+        // vents, qui reste visible ; comme le message du haut, il ne retient aucun clic. Ajouté avant le panneau de
+        // débogage, qui le recouvre quand il est ouvert.
+        EventPanel = new PanelContainer { Name = "Evenements", MouseFilter = Control.MouseFilterEnum.Ignore };
+        EventPanel.AddThemeStyleboxOverride("panel",
+            Box(MessageColor, border: ButtonColor with { A = 0.6f }, borderWidth: 0, borderTop: 2, contentX: 12f, contentY: 6f));
+        EventPanel.AnchorTop = 1f;
+        EventPanel.AnchorRight = 1f;
+        EventPanel.AnchorBottom = 1f;
+        EventPanel.OffsetLeft = CompassClearance;
+        EventPanel.OffsetRight = -Margin;
+        EventPanel.OffsetBottom = -BannerHeight - 4f;
+        EventPanel.OffsetTop = EventPanel.OffsetBottom;
+        EventPanel.GrowVertical = Control.GrowDirection.Begin;
+        var eventColumn = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        eventColumn.AddThemeConstantOverride("separation", 2);
+        EventHeadline = TextLabel(SmallFontSize + 1, autowrap: true);
+        EventHeadline.AddThemeColorOverride("font_color", BattleBoard.HoverColor);
+        EventDetails = TextLabel(SmallFontSize, autowrap: true);
+        eventColumn.AddChild(EventHeadline);
+        eventColumn.AddChild(EventDetails);
+        EventPanel.AddChild(eventColumn);
+        EventPanel.Visible = false;
+        Root.AddChild(EventPanel);
+
         DebugPanel = BuildDebugPanel(commands);
         Root.AddChild(DebugPanel);
 
@@ -129,6 +158,15 @@ internal sealed class BattleInterface
     internal Button DebugButton { get; }
 
     internal PanelContainer DebugPanel { get; }
+
+    /// <summary>Bandeau d'événements (lot 1S), au-dessus du bandeau d'unité ; masqué quand il est vide.</summary>
+    internal PanelContainer EventPanel { get; }
+
+    /// <summary>Titre du bandeau d'événements : relecture en cours, interruption, ou événements d'un ordre.</summary>
+    internal Label EventHeadline { get; }
+
+    /// <summary>Détail du bandeau d'événements : messages du moteur, ressources restantes.</summary>
+    internal Label EventDetails { get; }
 
     internal Label Hud { get; private set; } = null!;
 
@@ -186,6 +224,9 @@ internal sealed class BattleInterface
     /// <summary>Texte du bloc d'identité du bandeau, ses lignes jointes.</summary>
     internal string IdentityText => $"{Identity.Text}\n{Details.Text}";
 
+    /// <summary>Texte du bandeau d'événements, titre puis détail, vide s'il est masqué.</summary>
+    internal string EventsText => EventPanel.Visible ? $"{EventHeadline.Text}\n{EventDetails.Text}" : string.Empty;
+
     /// <summary>Texte du bloc des ressources du bandeau, vide s'il est masqué.</summary>
     internal string ResourcesText =>
         TuRow.Visible ? $"{TuName.Text} {TuText.Text}\n{EnergyName.Text} {EnergyText.Text}" : string.Empty;
@@ -228,6 +269,15 @@ internal sealed class BattleInterface
         EnergyGauge.MaxValue = Math.Max(1f, energyMax);
         EnergyGauge.Value = energyValue;
         SetResourcesShown(true);
+    }
+
+    /// <summary>Bandeau d'événements : montré avec ce titre et ce détail, ou masqué si le titre est vide.</summary>
+    internal void ShowEvents(string headline, string details)
+    {
+        EventHeadline.Text = headline;
+        EventDetails.Text = details;
+        EventDetails.Visible = details.Length > 0;
+        EventPanel.Visible = headline.Length > 0;
     }
 
     /// <summary>Bandeau sans sélection : un texte d'invite remplace l'identité, et les ressources ne montrent rien.</summary>

@@ -3,8 +3,10 @@ using Bastion.Simulation.Movement;
 namespace Bastion.Simulation.Battle;
 
 /// <summary>
-/// Source de la connaissance d'une unité dans la vue d'un camp (addendum du LOT-1P, points 2, 4 et 7). La tranche I1
-/// n'en connaît que deux ; la tranche I3 ajoutera l'obstruction, la rencontre et le contact maintenu (M6-C14).
+/// Source de la connaissance d'une unité dans la vue d'un camp (addendum du LOT-1P, points 2, 4 et 7 ; M6-C14). Les
+/// sources de détection physique (obstruction, contact maintenu, rencontre) ne concernent que la vue du Joueur ; elles
+/// ne constituent pas le système de perception de Bastion, que de futures sources pourront compléter (mandat LOT-1S,
+/// §10). L'ordre des valeurs est celui dans lequel une vue liste les sources d'une unité.
 /// </summary>
 public enum KnowledgeBasis
 {
@@ -13,6 +15,24 @@ public enum KnowledgeBasis
 
     /// <summary>Unité d'un autre camp, déclarée connue par le scénario (A-10.4, 1P-Q6 a et b).</summary>
     Declared,
+
+    /// <summary>
+    /// Obstruction (M6-C12) : l'unité a bloqué la première portion bloquée d'un pas refusé d'une unité du Joueur ; la
+    /// source dure jusqu'au premier pas accepté de cette unité (1P-Q9), à travers sélections, phases et tours.
+    /// </summary>
+    Obstruction,
+
+    /// <summary>
+    /// Contact maintenu (M6-C14, PA-α étendue par 1P-Q11) : une unité du Joueur touche l'unité, ou, pour un corps, le
+    /// touche ou le recouvre. Cette source maintient une unité déjà visible ou rencontrée ; elle n'en révèle aucune.
+    /// </summary>
+    Contact,
+
+    /// <summary>
+    /// Rencontre (M6-C13) : source transitoire d'un pas accepté. Elle n'apparaît que dans la restitution de ce pas
+    /// (<see cref="WalkStepReport.Encountered"/>), jamais dans une vue rendue par <see cref="BattleState.ViewOf"/>.
+    /// </summary>
+    Encounter,
 }
 
 /// <summary>
@@ -35,8 +55,8 @@ public sealed record KnownUnit(
 
 /// <summary>
 /// Vue d'un camp (M6-C08) : la carte entière, connue de tous (B-7), et les unités que ce camp connaît, dans l'ordre
-/// canonique de leurs identifiants. Aucune unité cachée n'y figure. Immuable ; rendue par
-/// <see cref="BattleState.ViewOf"/>.
+/// canonique de leurs identifiants. Aucune unité cachée n'y figure ; pour le Joueur, les unités révélées y figurent
+/// tant qu'une source les maintient (M6-C14). Immuable ; rendue par <see cref="BattleState.ViewOf"/>.
 /// </summary>
 public sealed class SideView
 {

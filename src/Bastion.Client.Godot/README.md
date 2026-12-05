@@ -59,6 +59,7 @@ Le prototype s'ouvre sur son scénario 1 ; appuyer sur **5** ouvre la scène de 
 | **5** (dans le prototype) | ouvre la scène de bataille, sur la bataille principale |
 | **5**, **6**, **7** (dans la scène de bataille) | chargent la bataille principale, la variante 6, la variante 7, dans leur état de départ |
 | **8** (dans la scène de bataille, depuis le lot 1R) | charge la bataille de marche (section suivante) |
+| **9** (dans la scène de bataille, depuis le lot 1S) | charge la bataille à unités cachées (section « Bataille à unités cachées ») |
 | **clic gauche** sur une unité du Joueur | la sélectionne, si le moteur l'accepte ; sinon, le refus du moteur s'affiche et la sélection ne change pas |
 | **clic gauche** sur une case verte (depuis le lot 1R) | ordre de marche de l'unité sélectionnée, dans la bataille de marche (section suivante) |
 | **clic droit** (depuis le lot 1R) | désélectionne ; ne défait jamais un déplacement |
@@ -66,7 +67,7 @@ Le prototype s'ouvre sur son scénario 1 ; appuyer sur **5** ouvre la scène de 
 | **R** | recrée le scénario courant (commande de débogage, pas une règle de gameplay) |
 | **Échap** | revient au prototype, sur son scénario 1 dans son état initial |
 
-Comme pour les touches 1 à 4, les touches 5 à 8 sont reconnues par leur position sur un clavier AZERTY (« ( », « - », « è » et « _ » sans la touche Maj). Depuis le lot 1R, le clic gauche agit **au relâchement** du bouton, et seulement si le bouton a été enfoncé sur la même case (convention de Kowlting) ; un glisser d'une case à une autre ne fait rien.
+Comme pour les touches 1 à 4, les touches 5 à 9 sont reconnues par leur position sur un clavier AZERTY (« ( », « - », « è », « _ » et « ç » sans la touche Maj). Depuis le lot 1R, le clic gauche agit **au relâchement** du bouton, et seulement si le bouton a été enfoncé sur la même case (convention de Kowlting) ; un glisser d'une case à une autre ne fait rien.
 
 Dans les scénarios 5, 6 et 7, qui n'ont pas de barème de marche, un clic sur une case vide garde son effet de la tranche I1 (« aucune sélection ») ; le panneau indique, pour l'unité sélectionnée, que la marche est indisponible dans ce scénario.
 
@@ -176,7 +177,7 @@ Depuis l'addendum correctif nº 2 du lot 1R, la scène de bataille (touches 5 à
 - **interface** : dernier résultat en haut à gauche ; « Tour N — Phase du Joueur » en haut à droite (en cramoisi, avec le message de suspension, quand la bataille est suspendue) et le bouton **DEBUG** ; en bas, un bandeau : identité de l'unité sélectionnée à gauche (identifiant et camp, état, posture), bouton de fin de tour et commandes de vue au centre, ressources à droite (TU et énergie, jauges et nombres). Sans sélection, une invite remplace ces informations ;
 - **débogage** : masqué par défaut, le panneau de débogage (bouton **DEBUG**, seul à l'ouvrir et à le fermer) montre sans changement le panneau et le journal du lot 1R, la légende des couleurs et des marques, et les commandes ; les étiquettes des unités y ajoutent les marques d'état et de posture (A, I, Z, M ; D, G, C).
 
-**Clic sur le plateau** (décision M2 du propriétaire, option B, règle à trois niveaux) : si le pointeur est sur la silhouette d'un soldat du Joueur ni mort ni inconscient, comme avant la décision, le clic vise la case de celui qui est dessiné le plus devant, même à travers une autre unité dessinée devant lui (d'un autre camp, ou un corps) ; sinon, s'il est sur la silhouette de toute autre unité, quels que soient son camp et son état, corps compris, la case de celle qui est dessinée le plus devant ; sinon, la case du sol sous le pointeur. Sur la dalle d'un corps, le clic vise donc la case du corps. Un clic sur une unité Hostile ou Neutre qui n'est pas un corps reçoit la réponse du moteur pour sa case (un refus), jamais une marche vers une case cachée derrière elle ; le survol désigne la même case que le clic. Une case que des silhouettes couvrent entièrement se vise en tournant la vue (Q / E) : ainsi (4,2), derrière H1 dans l'orientation initiale.
+**Clic sur le plateau** (décision M2 du propriétaire, option B, règle à trois niveaux, validée par le propriétaire le 5 décembre 2026, mandat LOT-1S §1, pour les modes actuels de sélection et de déplacement, sans préjuger des futures modalités de ciblage, de combat ou d'interaction) : si le pointeur est sur la silhouette d'un soldat du Joueur ni mort ni inconscient, comme avant la décision, le clic vise la case de celui qui est dessiné le plus devant, même à travers une autre unité dessinée devant lui (d'un autre camp, ou un corps) ; sinon, s'il est sur la silhouette de toute autre unité, quels que soient son camp et son état, corps compris, la case de celle qui est dessinée le plus devant ; sinon, la case du sol sous le pointeur. Sur la dalle d'un corps, le clic vise donc la case du corps. Un clic sur une unité Hostile ou Neutre qui n'est pas un corps reçoit la réponse du moteur pour sa case (un refus), jamais une marche vers une case cachée derrière elle ; le survol désigne la même case que le clic. Une case que des silhouettes couvrent entièrement se vise en tournant la vue (Q / E) : ainsi (4,2), derrière H1 dans l'orientation initiale.
 
 ### Commandes
 
@@ -193,13 +194,13 @@ Depuis l'addendum correctif nº 2 du lot 1R, la scène de bataille (touches 5 à
 | **Origine** (Home) | recadre le plateau ; tant que la vue n'est ni zoomée ni déplacée, elle suit la taille de la fenêtre |
 | **F11**, ou le bouton plein écran | plein écran, ou retour en fenêtre |
 | bouton **DEBUG** | montre ou masque le panneau de débogage ; aucune touche ne le fait (F3 est sans effet, comme dans Kowlting) |
-| **R**, **5**, **6**, **7**, **Échap** | comme dans la scène de bataille |
+| **R**, **5**, **6**, **7**, **9**, **Échap** | comme dans la scène de bataille |
 
 Le « - » de la rangée des chiffres reste la touche 6 d'un clavier AZERTY : il ne zoome pas. Le survol ne fait que dessiner la boîte de survol et l'étiquette, et rendre transparents les volumes et les unités Hostiles ou Neutres placés devant la case survolée. Sur un portable Mac sans touche Origine ni pavé numérique : Origine s'obtient par Fn+← ; le zoom au clavier demande un pavé numérique, sinon le pincement, la molette ou les boutons loupe (non vérifié sur Mac). Une case verte qui porte un corps reçoit un ordre de marche : le soldat peut s'arrêter sur un corps. Un clic sur le bandeau n'atteint jamais le plateau.
 
 ### Données
 
-Carte de 8 × 6 cases de 1 500 mm : cases infranchissables en (3,3) et (3,4), mur standard sur l'arête est de (2,5). Barème initial de MEC-0003 : 4 TU et 2 d'énergie par pas orthogonal sur terrain normal, 6 TU et 3 d'énergie par pas diagonal. Toutes les unités non-Joueur sont déclarées connues du Joueur : la garde d'incrément de la tranche I2 refuse un scénario de marche qui garderait une unité cachée. Profil de test Q4.6 (60 TU maximales et 60 récupérées, 100 d'énergie maximale et 20 récupérées), sauf P4. Relations : « non décidée ».
+Carte de 8 × 6 cases de 1 500 mm : cases infranchissables en (3,3) et (3,4), mur standard sur l'arête est de (2,5). Barème initial de MEC-0003 : 4 TU et 2 d'énergie par pas orthogonal sur terrain normal, 6 TU et 3 d'énergie par pas diagonal. Toutes les unités non-Joueur sont déclarées connues du Joueur : la garde d'incrément de la tranche I2 refusait un scénario de marche qui garderait une unité cachée. Depuis le lot 1S (tranche I3), cette garde est supprimée par le moteur ; les données de la bataille de marche sont inchangées. Profil de test Q4.6 (60 TU maximales et 60 récupérées, 100 d'énergie maximale et 20 récupérées), sauf P4. Relations : « non décidée ».
 
 | Unité | Camp | État | Posture | Case | Face | Emprise (mm) | Rôle dans l'essai |
 |---|---|---|---|---|---|---|---|
@@ -241,6 +242,89 @@ Après les 153 contrôles antérieurs, inchangés et dans le même ordre, le con
 Depuis l'addendum correctif nº 2 du lot 1R, chaque clic du contrôle fumée de la scène de bataille vise un point rendu par la projection de la scène, dont la scène confirme qu'il désigne la case voulue ; si la silhouette d'une unité placée devant en couvre le centre, un autre point du losange ; si elle couvre tout le losange, comme H1 couvre (4,2) dans l'orientation initiale, la vue tourne d'abord d'un quart de tour, puis revient. Les descriptions et l'ordre des contrôles antérieurs sont inchangés. Après la bataille de marche, une dernière partie vérifie : la taille de base et l'étirement de la fenêtre, et le calcul de l'adaptation à l'écran sur trois écrans types ; le panneau de débogage masqué au chargement, ouvert et fermé par le bouton DEBUG, F3 restant sans effet, et le panneau et le journal tenus à jour ; l'indicateur de tour ; le bandeau (invite, identité, ressources et jauges, aussi pour une unité entamée) ; les filtres de souris ; un clic sur le bandeau, au-dessus d'une case de la zone, sans effet sur le plateau ; le recadrage par Origine ; le bouton de fin de tour, au même effet que T et que le moteur ; Q puis E et E, avec à chaque fois une sélection au point projeté d'une unité et une marche ; un glissé gauche hors de la carte, sans effet ; le zoom à la molette vers le pointeur, le pincement, le défilement à deux doigts, les flèches et le + du pavé ; les cinq boutons de vue du bandeau (rotations, zooms, plein écran), et leurs légendes courtes au survol, qui tiennent entre « Fin de tour » et le bloc Ressources ; la touche F11, qui demande la même bascule du plein écran que le bouton ; l'atténuation des volumes placés devant les unités connues et devant la case survolée ; le survol du centre de (4,2), qui vise la case de H1 sans l'atténuer, puis de la partie dégagée de (4,3), qui atténue H1 seule ; le survol d'une unité, effacé quand le pointeur passe sur le bandeau ou sur le bouton DEBUG ; la décision M2 : (4,2) visée seulement après un quart de tour ; sans sélection, après Q, un point de H1 qui vise P6, dessinée derrière elle, au survol comme au clic, qui la sélectionne, puis, après un second Q, un point de H1 qui vise H2, dessinée devant elle ; un clic sur H1 puis sur N1, par la moitié basse de son volume, au-dessus d'une case verte cachée derrière elles, P1 sélectionnée (survol et clic sur la case de l'unité, refus du moteur, aucune marche) ; un point de la dalle du corps H3 qui vise la case du corps ; l'indicateur de suspension de la variante 6 ; le retour au prototype. Captures : `bataille-42-presentation-…` et suivantes.
 
 **Vérifié, et limites :** contrôle fumée en mode headless et captures sous Xvfb (écran virtuel 1 280 × 900, rendu OpenGL 3 logiciel de Mesa), en local, lors de la production de l'addendum. Le lancement ordinaire, hors contrôle fumée, a aussi été essayé sous Xvfb, sans gestionnaire de fenêtres : sur un écran virtuel de 1 280 × 900 d'échelle 1, la fenêtre s'ouvre à 1 152 × 810, centrée, toile étirée. Clics, molette, gestes et touches simulés seulement. Ni écran réel, ni écran Retina, ni souris, pavé tactile ou clavier physiques, ni macOS, ni Windows n'ont été essayés par Claude Code : l'adaptation de la fenêtre à un écran réel, le sens du défilement à deux doigts et le plein écran restent à essayer. La conformité graphique à Kowlting relève du jugement du propriétaire.
+
+## Bataille à unités cachées (MEC-0006, tranche I3 — lot 1S)
+
+Depuis le lot 1S, la **touche 9** de la scène de bataille charge une bataille où le Joueur fait marcher ses soldats parmi des unités qu'il ne connaît pas : tranche I3 de MEC-0006, perception physique (M6-C12 à M6-C16). Le moteur révèle une unité cachée qui bloque un pas (obstruction, première portion bloquée), qu'un soldat touche pendant un pas (rencontre) ou au repos (contact), et la retire de la vue du Joueur quand plus rien ne la justifie (S12). La scène n'en calcule rien : elle ne lit que `ViewOf(Side.Player)` et le compte rendu public de chaque ordre (`WalkResult.Steps`).
+
+### Ouvrir la bataille à unités cachées
+
+Lancer le prototype (section « Ouverture et lancement »), appuyer sur **5** pour ouvrir la scène de bataille, puis sur **9** (« ç » d'un clavier AZERTY, reconnu par sa position). **R** recrée la bataille dans son état de départ. Les touches 5 à 8 et leurs scénarios sont inchangés ; la relecture décrite ci-dessous n'existe que dans la touche 9.
+
+### Présentation
+
+- **Relecture pas à pas** (R2) : après un ordre qui exécute au moins un pas, accepté ou refusé, le plateau rejoue les pas l'un après l'autre, **0,25 s par pas** : position et face du marcheur après le pas, vue du Joueur après le pas, trace rose jusqu'au pas, ressources du bandeau après le pas. Une unité rencontrée pendant un pas est dessinée pendant ce pas, avec la source « rencontre » ; si rien ne la maintient ensuite, elle disparaît au pas suivant. Une unité révélée par blocage apparaît au pas refusé. La portion où l'unité est rencontrée ou révélée est marquée au sol en blanc : un anneau sur la case du marcheur pour une rotation ; un trait du départ vers la case du passage pour la première translation d'un pas diagonal, de la case du passage vers l'arrivée pour la seconde, du départ vers l'arrivée pour un pas orthogonal. La zone atteignable n'est pas dessinée pendant la relecture. Aucune durée de visibilité n'est ajoutée au-delà du pas rejoué ; aucune marque ne reste à l'emplacement d'une unité disparue (S12).
+- **Durée** : 0,25 s par pas. Le mandat ne fixe aucune durée : il permet une restitution pas à pas et interdit d'inventer une durée de visibilité supplémentaire (§6). L'ordre de grandeur, 0,2 à 0,3 s par pas, est une décision technique du coordinateur (brief du producteur du client) ; 0,25 s en est le milieu. Kowlting tourne une unité en 0,20 s (`DUREE_TRANSITION_ORIENTATION`) ; un pas de Bastion peut joindre une rotation et une translation, d'où un peu plus. Un ordre de cinq pas se rejoue en 1,25 s environ, et chaque pas reste assez longtemps à l'écran (une quinzaine d'images à 60 images par seconde) pour qu'on voie l'unité rencontrée. La durée se mesure à l'horloge, à partir de la première image du pas ; une image lente ne fait jamais sauter un pas.
+- **Fin de la relecture** : un clic (gauche, droit ou du milieu, sur le plateau comme sur un bouton) ou une touche, touches de vue comprises, la termine aussitôt ; l'état final s'affiche, et ce clic ou cette touche n'a pas d'autre effet. Aucune commande n'atteint donc le moteur pendant la relecture. La molette, les gestes et le survol, qui ne changent que la vue, restent actifs.
+- **Message et journal** : pendant la relecture, le message du haut annonce « Ordre de marche de P1 vers (6,1) : relecture pas à pas. » ; le compte rendu du moteur, qui nomme les événements de tous les pas, ne s'affiche et n'entre au journal qu'à la fin de la relecture, pour ne rien annoncer d'un pas avant qu'il soit montré. Il en va de même du panneau de débogage : « Dernier résultat » y reprend l'annonce, « Chemin exécuté » ne liste que les pas déjà rejoués, suivis de « (relecture en cours) », l'unité sélectionnée y est décrite après le pas montré, et la zone y est annoncée pour la fin de la relecture ; les valeurs finales reviennent à la fin de la relecture, naturelle ou forcée.
+- **Bandeau d'événements**, au-dessus du bandeau d'unité : pendant la relecture, « Relecture de l'ordre de P1 : pas 3 sur 5 », le message du moteur pour ce pas et « Clic ou touche : fin de la relecture. » ; après la relecture, si un pas est refusé, « Déplacement interrompu au pas n : motif », les ressources restantes de l'unité et les événements de connaissance de chaque pas ; sinon « Événements de l'ordre de P1 : » et ces événements ; rien si l'ordre s'achève sans événement. Les phrases sont celles du moteur. Le bandeau reste jusqu'à l'action suivante (clic, clic droit, fin de tour, R, changement de scénario).
+- **Sources** : une unité révélée se dessine comme une unité connue de son camp ; l'étiquette de survol ajoute une ligne « Source : déclarée », « blocage », « contact » ou « rencontre » (plusieurs sont jointes par une virgule). Rien pour une unité du Joueur.
+- **Non-fuite** : une unité cachée n'est ni dessinée, ni pointable, ni nommée nulle part (message, bandeaux, étiquettes, infobulles, panneau et journal de débogage). Le survol et le clic à son emplacement visent la case du sol, qui répond comme une case vide ; le moteur répond pour elle comme pour une unité inexistante. Le panneau de débogage montre la même vue du Joueur. La règle à trois niveaux du clic et du survol est celle de la tranche I2 ; une unité révélée non-Joueur y est au niveau 1, comme toute unité non-Joueur.
+
+### Données
+
+Copie de `HiddenBattle()` (`tests/Bastion.Simulation.Tests/Battle/BattleHiddenDevelopmentTests.cs`), donnée de test au sens d'A-10.4, dans `BattleScenarios.cs` : carte, unités, ressources, déclaration et barème identiques ; seuls les libellés de relations diffèrent (« non décidée » ici, comme pour les touches 5 à 8, au lieu des libellés des tests ; sans effet ni affichage). Carte de 10 × 8 cases de 1 500 mm ; cases infranchissables de (2,0) à (5,0) et de (2,2) à (5,2), qui forment un couloir sur la ligne 1 ; aucun mur. Barème initial de MEC-0003. Profil de test Q4.6 (60 TU maximales et 60 récupérées, 100 d'énergie maximale et 20 récupérées), sauf P2 (24 TU maximales, 24 récupérées). Seule H4 est déclarée au Joueur.
+
+**Emplacement des unités cachées** — le jeu ne l'affiche pas ; il est donné ici pour la validation manuelle :
+
+| Unité | Camp | État | Posture | Case | Face | Emprise (mm) | Rôle dans l'essai |
+|---|---|---|---|---|---|---|---|
+| P1 | Joueur | apte | debout | (1,1) | E | 600 × 600 × 1 800 | traverser le couloir, où H1 attend |
+| P2 | Joueur | apte | debout | (0,4) | E | 600 × 600 × 1 800 | 24 TU ; traverser le corps N2 ; pas diagonal vers (1,3) |
+| P3 | Joueur | apte | debout | (7,5) | S | 600 × 600 × 1 800 | au contact de H2 dès le départ, sans la révéler |
+| P4 | Joueur | apte | debout | (5,3) | E | 600 × 600 × 1 800 | longer H2 ; contact frontal |
+| P5 | Joueur | apte | agenouillé | (0,2) | N | 600 × 600 × 1 200 | ordre refusé (posture non debout), voisin de H3 |
+| H1 | Hostile | apte | debout | **(4,1)**, cachée | W | 600 × 600 × 1 800 | garde du couloir : révélée par blocage |
+| H2 | Hostile | apte | debout | **(7,4)**, cachée | E | 2 400 × 600 × 1 800 | contre P3 ; rencontrée par P4 |
+| H3 | Hostile | apte | debout | **(0,3)**, cachée | S | 600 × 600 × 1 800 | bloque la première branche du pas NE de P2 |
+| H4 | Hostile | apte | debout | (3,5), déclarée | E | 2 400 × 600 × 1 800 | seule unité non-Joueur connue au départ |
+| N1 | Neutre | inapte | debout | **(1,3)**, cachée | S | 600 × 600 × 1 800 | bloque la seconde branche du pas NE de P2 |
+| N2 | Neutre | morte | couchée | **(2,4)**, cachée | N | 1 200 × 600 × 500 | corps traversable, rencontré par P2 |
+
+### Validation manuelle proposée (mandat LOT-1S, §17)
+
+Chaque essai part de l'état initial (**R**). Les attendus viennent du moteur ; le contrôle fumée les vérifie. Les ressources se lisent dans le bandeau, à droite. Pour suivre une relecture à loisir, le panneau de débogage n'est pas nécessaire : le bandeau d'événements nomme le pas montré.
+1. **Unités inconnues** : lancer le prototype, appuyer sur **5**, puis **9**. Seules P1 à P5 et H4 sont dessinées ; survoler et cliquer en (4,1), où se tient H1 : la case du sol est visée, « Aucune unité connue en (4,1) ».
+2. **Bloqueur et interruption** : cliquer sur **P1**, puis sur **(6,1)**, au bout du couloir. La relecture montre P1 en (2,1), puis (3,1) ; au pas 3, H1 apparaît en (4,1), un trait blanc entre (3,1) et (4,1). Le bandeau affiche « Déplacement interrompu au pas 3 : Pas E refusé : le volume de l'unité chevaucherait un obstacle pendant le pas. »
+3. **Ressources** : le bandeau d'événements et le bandeau d'unité donnent 52 / 60 TU et 96 / 100 d'énergie ; le pas refusé n'a rien coûté. Survoler H1 : « Source : blocage ». La case (4,1) n'est plus verte.
+4. **Maintien, puis disparition** : cliquer sur **P4**, puis **T** : tour 2, H1 reste dessinée. Cliquer sur **P1**, puis sur **(2,1)** : demi-tour et pas W ; H1 disparaît, sans marque à sa place (« Pas 1 : H1 n'est plus visible. »).
+5. **Corps traversable** (**R**) : cliquer sur **P2**, puis sur **(4,4)** : N2, un corps neutre, apparaît pendant le pas 2 (P2 passe sur lui), puis disparaît au pas 3. Variante (**R**) : **P2**, puis **Q** (la case (2,4) est entièrement cachée par H4 dans l'orientation initiale), puis **(2,4)** : P2 s'arrête sur le corps, qui reste dessiné, de source contact, y compris après **T** ; un clic sur **(4,4)** le fait disparaître. **E** rend l'orientation initiale.
+6. **Unité longée et maintenue** (**R**) : **P4**, puis **(9,3)** : H2 apparaît au pas 2 et reste dessinée, maintenue par P3 ; **P3**, puis **(7,6)** : H2 disparaît. Contact frontal (**R**) : **P4**, **(7,2)**, puis **(7,3)** : H2 apparaît à l'arrivée.
+7. **Diagonale** (**R**) : **P2**, puis **Q** (la case (1,3) est entièrement couverte dans l'orientation initiale), puis **(1,3)** : pas refusé, H3 révélée par la première branche, N1 non ; le même ordre révèle ensuite N1 par la seconde branche. **E** rend l'orientation initiale.
+8. **Ordres refusés** (**R**) : **P2**, puis **(9,4)** : « destination hors de la zone atteignable » ; **P5**, puis **(0,1)** : « posture non debout ». Rien n'est rejoué ni révélé. **P3**, puis **(7,6)** : rien n'est révélé, bien que P3 touche H2 au départ.
+9. **Ergonomie isométrique** : hors relecture, **Q** / **E**, la molette, le clic milieu glissé, **Origine** et **F11** ; pendant une relecture, la molette et le survol restent actifs, et un clic ou une touche, Q, E et F11 compris, la termine sans autre effet ; le bouton **DEBUG** montre le panneau, qui ne nomme aucune unité cachée.
+
+### Commandes de lancement
+
+**Exécutées sous Linux par Claude Code** (lot 1S, depuis la racine du dépôt ; `GODOT` comme à la section « Ouverture et lancement ») :
+
+```bash
+dotnet restore src/Bastion.Client.Godot/Bastion.Client.Godot.csproj
+dotnet build src/Bastion.Client.Godot/Bastion.Client.Godot.csproj --no-restore --configuration Release
+dotnet format src/Bastion.Client.Godot/Bastion.Client.Godot.csproj --verify-no-changes --no-restore
+dotnet build src/Bastion.Client.Godot/Bastion.Client.Godot.csproj --no-restore
+timeout 300 "$GODOT" --headless --path src/Bastion.Client.Godot -- --smoke-test
+timeout 400 xvfb-run -a -s "-screen 0 1280x900x24" "$GODOT" --path src/Bastion.Client.Godot -- --smoke-test --capture=<dossier existant>
+xvfb-run -a -s "-screen 0 1280x900x24" "$GODOT" --path src/Bastion.Client.Godot
+```
+
+La dernière, le lancement ordinaire, a été menée sous Xvfb avec de vrais événements X11 (`xdotool`) : touches 5 et 9, clic sur P1, clic sur (6,1), relecture observée par captures successives, puis T. Pas sur un écran réel.
+
+**Proposées pour macOS, non exécutées** (application officielle `Godot_mono.app` 4.7.2 dans `/Applications`, chemin non vérifié de façon indépendante) :
+
+```bash
+GODOT=/Applications/Godot_mono.app/Contents/MacOS/Godot
+dotnet build src/Bastion.Client.Godot/Bastion.Client.Godot.csproj
+"$GODOT" --path src/Bastion.Client.Godot
+```
+
+puis **5** et **9** (sur un clavier AZERTY de Mac, la touche 9 donne « ç » ; la reconnaissance par position devrait la prendre en charge, sans vérification).
+
+### Contrôle fumée de la bataille à unités cachées
+
+Après les 224 contrôles antérieurs, inchangés et dans le même ordre, une dernière partie (`HiddenAsync` dans `BattleSmokeTest.cs`) rouvre la scène de bataille par la touche 5, charge la touche 9 telle qu'un clavier AZERTY la transmet (« ç »), puis joue par des clics projetés et des touches les huit scénarios de validation manuelle de `docs/reviews/LOT-1P/04-DECOUPAGE-I1-I3.md` §4, instanciés sur cette bataille, variante en deux ordres de l'essai 3 et suite de l'essai 6 comprises. Chaque attendu vient du moteur, appelé sur l'état d'avant l'action ; les messages sont aussi comparés aux textes attendus de ces essais, écrits dans `BattleSmokeTest.cs`. La relecture est menée pas à pas, horloge arrêtée (`ReplayClockRunning`, `AdvanceReplay`), ou par fin forcée (`FinishReplay`), sauf une fois, à horloge réelle, pour en mesurer la durée (ligne `SMOKE INFO`). À chaque pas rejoué sont vérifiés : unités montrées et dessinées, position et face du marcheur, trace, ressources du bandeau, bandeau d'événements, portion marquée, source « rencontre », message d'annonce et journal. Sont aussi vérifiés : l'état final, les messages, le journal et les ressources ; la zone de P1 avant et après la révélation de H1 ; la persistance à travers une sélection et une fin de tour ; les disparitions ; T, le bouton Fin de tour et un clic sur une case verte pendant la relecture, sans commande envoyée au moteur ; le panneau de débogage, ouvert pendant la relecture de l'essai 1 (vue décalée par les flèches pour viser (6,1) hors du panneau, puis recadrée par Origine), qui ne contient ni « H1 », ni le pas refusé, ni le compte rendu final avant qu'ils soient montrés, puis ses valeurs finales après une fin naturelle (essai 1) ou forcée (essai 2) ; le survol et le clic à l'emplacement de H1 cachée (case du sol) ; et, après chaque essai, la non-fuite : aucun identifiant d'unité cachée non encore révélée dans aucun texte de l'interface (étiquettes et boutons de toute l'interface, panneau et journal de débogage compris, infobulles, étiquette de survol, journal, unités dessinées). Captures : `bataille-113-i3-…` et suivantes.
+
+**Vérifié, et limites :** contrôle fumée en mode headless et captures sous Xvfb (rendu OpenGL 3 logiciel de Mesa), en local, lors de la production du lot 1S ; lancement ordinaire sous Xvfb avec événements X11. Ni écran réel, ni souris ou clavier physiques, ni macOS, ni Windows n'ont été essayés par Claude Code. Dans la compilation Debug, sous Xvfb, l'ordre de P4 vers (9,3) prend environ 0,45 s avant la première image de la relecture (moteur, environ 0,22 s, puis calcul de la zone et dessin), puis la relecture dure 4 × 0,25 s. La lisibilité de la marque de portion, parfois cachée derrière le marcheur et l'unité révélée, et le confort de la durée relèvent du jugement du propriétaire.
 
 ## Prérequis
 
