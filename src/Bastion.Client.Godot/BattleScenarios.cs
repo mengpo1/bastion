@@ -142,6 +142,14 @@ internal static class BattleScenarios
         _ => throw new ArgumentOutOfRangeException(nameof(key), key, "Scénario de bataille inconnu : 5 à 9 attendu."),
     };
 
+    /// <summary>
+    /// Mention d'un scénario, ajoutée à l'annonce de son chargement et peinte, discrète, en haut à droite du plateau
+    /// (correctif ergonomique du lot 1S, §3) : la bataille à unités cachées est un scénario technique de validation de la
+    /// perception physique d'I3 (blocage, contact, rencontre) ; la perception visuelle n'existe pas encore, et un soldat
+    /// n'y voit donc pas un adversaire placé devant lui. Chaîne vide pour les touches 5 à 8.
+    /// </summary>
+    internal static string Note(int key) => key == Hidden ? "Scénario technique de validation : perception physique seule, sans vision" : string.Empty;
+
     /// <summary>Scénario chargé par la touche 5, 6, 7, 8 ou 9.</summary>
     internal static BattleScenario For(int key) => key switch
     {

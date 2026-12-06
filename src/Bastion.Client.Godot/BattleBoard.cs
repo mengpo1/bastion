@@ -9,7 +9,8 @@ namespace Bastion.Client;
 /// Ce que le plateau montre à une image : vue du Joueur (sa carte), unités dessinées, zone, trace, sélection, survol,
 /// débogage, zone utile et, pendant la relecture d'un ordre (R2), portions marquées au sol. Hors relecture, les unités
 /// dessinées sont celles de la vue du Joueur ; pendant la relecture, celles de la vue du Joueur après le pas rejoué,
-/// plus les unités rencontrées pendant ce pas (<see cref="BattleScene.DisplayedUnits"/>).
+/// plus les unités rencontrées pendant ce pas (<see cref="BattleScene.DisplayedUnits"/>). <paramref name="Note"/> est la
+/// mention discrète du scénario, en haut à droite du plateau (scénario technique de la touche 9), ou une chaîne vide.
 /// </summary>
 internal sealed record BoardFrame(
     SideView View,
@@ -21,7 +22,8 @@ internal sealed record BoardFrame(
     bool Debug,
     Vector2 AreaPosition,
     Vector2 AreaSize,
-    IReadOnlyList<PortionMark> Portions);
+    IReadOnlyList<PortionMark> Portions,
+    string Note);
 
 /// <summary>
 /// Portion d'un pas marquée au sol pendant la relecture d'un ordre (R2) : celle d'une rencontre ou d'une révélation par
@@ -44,7 +46,12 @@ internal readonly record struct PortionMark(StepPortion Portion, GridPosition Fr
 /// sol de toutes les cases d'abord, puis tous les volumes, triés par la profondeur projetée de leur centre au sol, de
 /// l'arrière vers l'avant. Ce tri par centre est exact pour des volumes contenus dans leur case ; pour une grande
 /// emprise (H1, H2, H3 de la bataille principale) ou un mur long d'une case, il peut se tromper quand deux volumes
-/// voisins se recouvrent à l'écran : limite acceptée par le cadrage.
+/// voisins se recouvrent à l'écran : limite acceptée par le cadrage. Curseur tactique (correctif ergonomique du lot 1S) :
+/// la case ciblée reçoit un voile et un contour cerné d'encre sur son losange au sol, une boîte filaire qui entoure
+/// l'unité visée, et ses coordonnées dans un cartouche ; la sélection garde sa seule boîte jaune pur et l'identifiant de
+/// l'unité sélectionnée s'écrit dans ce jaune. Rien de cela ne dépend d'une unité cachée. Le survol garde une tolérance
+/// de quelques pixels (<see cref="StablePickAt"/>), au-dessus du sol nu seulement : sur une silhouette, la cible est
+/// exactement celle de la règle à trois niveaux.
 /// </remarks>
 internal sealed class BattleBoard
 {
@@ -108,8 +115,29 @@ internal sealed class BattleBoard
     private const float SelectionMarginMm = 90f;
     private const float SelectionHeightShare = 1.06f;
 
+    // Curseur tactique (correctif ergonomique du lot 1S) : la case ciblée porte un VOILE sur son losange au sol, comme la
+    // case visée de Kowlting (DEC-LANCER : « un VOILE sur le losange du sol »), dans la teinte du curseur, et un contour
+    // de ce losange cerné d'encre, lisible sur le sol, la zone verte et la trace rose ; la sélection, état retenu, garde
+    // sa seule boîte jaune pur autour de l'unité, sans voile. Valeurs de présentation, à juger à l'écran.
+    private const float CursorVeilAlpha = 0.42f;
+    private const float CursorOutlineWidth = 3f;
+    private const float CursorInkWidth = 7f;
+
+    /// <summary>
+    /// Tolérance du survol, en pixels de la toile (correctif ergonomique du lot 1S) : au-dessus du sol nu, la case survolée
+    /// est gardée tant que la règle la donne encore à cette distance du pointeur (<see cref="StablePickAt"/>). Trois pixels : au-delà de
+    /// l'hésitation ordinaire d'une main (un ou deux pixels), en deçà du quart du plus petit losange (32 × 16 px).
+    /// </summary>
+    internal const float RetentionPixels = 3f;
+
+    /// <summary>Points essayés autour du pointeur pour la tolérance : huit directions, à <see cref="RetentionPixels"/> pixels.</summary>
+    private static readonly Vector2[] RetentionOffsets =
+        Enumerable.Range(0, 8).Select(index => Vector2.FromAngle(index * Mathf.Tau / 8f) * RetentionPixels).ToArray();
+
     internal const int LabelFontSize = 16;
     internal const int DetailFontSize = 15;
+    internal const int CursorTagFontSize = 15;
+    internal const int NoteFontSize = 14;
 
     private enum Rank
     {
@@ -137,6 +165,41 @@ internal sealed class BattleBoard
     /// </summary>
     internal string LastDetail { get; private set; } = string.Empty;
 
+    /// <summary>
+    /// Coordonnées de la case ciblée peintes par le dernier <see cref="Draw"/> sous son losange, par exemple « (4,1) », ou
+    /// chaîne vide sans case ciblée.
+    /// </summary>
+    internal string LastCursorText { get; private set; } = string.Empty;
+
+    /// <summary>Hauteur de la boîte filaire du curseur peinte par le dernier <see cref="Draw"/>, en millimètres ; 0 sans case ciblée.</summary>
+    internal float LastCursorHeightMm { get; private set; }
+
+    /// <summary>Couleur de la boîte filaire du curseur peinte par le dernier <see cref="Draw"/>, ou <c>null</c> sans boîte.</summary>
+    internal Color? LastCursorBoxColor { get; private set; }
+
+    /// <summary>
+    /// Marques du curseur au sol peintes par le dernier <see cref="Draw"/>, dans l'ordre : polygone, couleur et largeur du
+    /// trait (0 pour le voile, rempli). Relevées par la routine même qui les peint (<see cref="CursorMark"/>) ; vide sans
+    /// case ciblée.
+    /// </summary>
+    internal IReadOnlyList<(Vector2[] Polygon, Color Color, float Width)> LastCursorMarks => _cursorMarks;
+
+    /// <summary>Couleur de l'identifiant de chaque unité, peint par le dernier <see cref="Draw"/>.</summary>
+    internal IReadOnlyDictionary<UnitId, Color> LastLabelColors => _labelColors;
+
+    /// <summary>Mention du scénario peinte par le dernier <see cref="Draw"/>, ou chaîne vide.</summary>
+    internal string LastNote { get; private set; } = string.Empty;
+
+    /// <summary>Unité entourée de la boîte de sélection jaune pur au dernier <see cref="Draw"/>, ou <c>null</c>.</summary>
+    internal UnitId? LastSelectionBoxed { get; private set; }
+
+    /// <summary>Couleur de la boîte de sélection peinte par le dernier <see cref="Draw"/>, ou <c>null</c> sans sélection.</summary>
+    internal Color? LastSelectionBoxColor { get; private set; }
+
+    private readonly List<(Vector2[] Polygon, Color Color, float Width)> _cursorMarks = [];
+
+    private readonly Dictionary<UnitId, Color> _labelColors = [];
+
     /// <summary>Hauteur des cases infranchissables et des murs, en millimètres (0,95 case, HAUTEUR_MUR).</summary>
     internal float WallHeightMm => WallHeightCells * Projection.CellWidthMm;
 
@@ -155,20 +218,63 @@ internal sealed class BattleBoard
     /// le point, c'est la case du sol sous le point, à z = 0 ; <c>null</c> hors de la carte. Une case que des silhouettes
     /// couvrent entièrement se vise en tournant la vue.
     /// </summary>
-    internal GridPosition? PickAt(IReadOnlyList<KnownUnit> units, TacticalMap map, Vector2 screen)
+    internal GridPosition? PickAt(IReadOnlyList<KnownUnit> units, TacticalMap map, Vector2 screen) => TargetAt(units, map, screen).Cell;
+
+    /// <summary>
+    /// Cible de <see cref="PickAt"/> et unité dont la silhouette la retient : <c>null</c> quand c'est le sol (ou hors de
+    /// la carte).
+    /// </summary>
+    internal (GridPosition? Cell, KnownUnit? Unit) TargetAt(IReadOnlyList<KnownUnit> units, TacticalMap map, Vector2 screen) =>
+        TargetAmong(Silhouettes(units), map, screen);
+
+    /// <summary>
+    /// Case survolée et visée par le clic, avec une tolérance de <see cref="RetentionPixels"/> pixels au-dessus du sol nu
+    /// (correctif ergonomique du lot 1S). Quand une silhouette contient le pointeur, la case est exactement celle de
+    /// <see cref="PickAt"/> au point même (décision M2 : niveau de priorité, puis, à niveau égal, l'unité dessinée le plus
+    /// devant) ; aucune tolérance ne s'y applique. Quand aucune silhouette ne contient le pointeur (sol nu, ou hors de la
+    /// carte), la case <paramref name="kept"/>, montrée jusque-là, est gardée si <see cref="PickAt"/> la donne encore en
+    /// l'un des huit points situés à <see cref="RetentionPixels"/> pixels du pointeur, que ce soit une case du sol ou la
+    /// case d'une silhouette voisine ; sinon, c'est la case de <see cref="PickAt"/> au point même. Ainsi, une hésitation
+    /// de la main à la frontière de deux cases du sol, ou juste en sortant d'une silhouette, ne fait plus basculer la
+    /// case ; le pointeur qui entre dans une silhouette la vise dès son premier pixel, et d'une silhouette à l'autre la
+    /// règle s'applique telle quelle. Seules comptent les unités dessinées <paramref name="units"/> ; une unité cachée n'y
+    /// joue aucun rôle.
+    /// </summary>
+    internal GridPosition? StablePickAt(IReadOnlyList<KnownUnit> units, TacticalMap map, Vector2 screen, GridPosition? kept)
+    {
+        List<(KnownUnit Unit, Vector2[] Hull, (int, float, int, int) Key)> silhouettes = Silhouettes(units);
+        (GridPosition? strict, KnownUnit? strictUnit) = TargetAmong(silhouettes, map, screen);
+        if (kept is not GridPosition keep || strict == keep || strictUnit is not null)
+        {
+            return strict;
+        }
+
+        return RetentionOffsets.Any(offset => TargetAmong(silhouettes, map, screen + offset).Cell == keep) ? keep : strict;
+    }
+
+    /// <summary>
+    /// Hauteur de la boîte filaire du curseur sur une case : une case (HAUTEUR_CURSEUR de Kowlting), ou, si une unité
+    /// dessinée s'y tient plus haut, la hauteur de la boîte de sélection de la plus haute : comme dans Kowlting, la boîte
+    /// entoure l'unité visée, et le pointeur posé sur sa silhouette reste dans la boîte. Seules les unités dessinées
+    /// comptent : à l'emplacement d'une unité cachée, la boîte est celle d'une case vide.
+    /// </summary>
+    internal float CursorHeightMm(IReadOnlyList<KnownUnit> units, GridPosition cell) =>
+        Mathf.Max(CursorHeightCells * Projection.CellWidthMm,
+            units.Where(unit => unit.Position == cell).Select(unit => TopMm(unit) * SelectionHeightShare).DefaultIfEmpty(0f).Max());
+
+    /// <summary>Silhouette de chaque unité dessinée, avec sa clé de priorité : (priorité M2, profondeur, rang, ordre de la vue).</summary>
+    private List<(KnownUnit Unit, Vector2[] Hull, (int, float, int, int) Key)> Silhouettes(IReadOnlyList<KnownUnit> units) =>
+        units.Select((unit, index) => (unit, Silhouette(unit), (ClickPriority(unit), Projection.Depth(CenterMm(unit)), (int)UnitRank(unit), index)))
+            .ToList();
+
+    private (GridPosition? Cell, KnownUnit? Unit) TargetAmong(List<(KnownUnit Unit, Vector2[] Hull, (int, float, int, int) Key)> silhouettes,
+        TacticalMap map, Vector2 screen)
     {
         KnownUnit? best = null;
         (int Priority, float Depth, int Rank, int Sequence) bestKey = default;
-        for (int index = 0; index < units.Count; index++)
+        foreach ((KnownUnit unit, Vector2[] hull, (int, float, int, int) key) in silhouettes)
         {
-            KnownUnit unit = units[index];
-            if (!Contains(Silhouette(unit), screen))
-            {
-                continue;
-            }
-
-            (int, float, int, int) key = (ClickPriority(unit), Projection.Depth(CenterMm(unit)), (int)UnitRank(unit), index);
-            if (best is null || key.CompareTo(bestKey) > 0)
+            if (Contains(hull, screen) && (best is null || key.CompareTo(bestKey) > 0))
             {
                 best = unit;
                 bestKey = key;
@@ -177,11 +283,11 @@ internal sealed class BattleBoard
 
         if (best is not null)
         {
-            return best.Position;
+            return (best.Position, best);
         }
 
         GridPosition cell = Projection.CellAt(screen);
-        return map.Contains(cell) ? cell : null;
+        return (map.Contains(cell) ? cell : null, null);
     }
 
     /// <summary>
@@ -272,6 +378,17 @@ internal sealed class BattleBoard
             }
         }
 
+        // 1 bis. Case ciblée par le curseur : voile de son losange et contour cerné d'encre, au sol, donc sous les volumes
+        // placés devant elle (correctif ergonomique du lot 1S).
+        _cursorMarks.Clear();
+        if (frame.Hovered is GridPosition target)
+        {
+            Vector2[] diamond = CellPolygon(target, 0f);
+            CursorMark(canvas, diamond, HoverColor with { A = CursorVeilAlpha }, 0f);
+            CursorMark(canvas, diamond, InkColor, CursorInkWidth);
+            CursorMark(canvas, diamond, HoverColor, CursorOutlineWidth);
+        }
+
         // 2. Trait fin du chemin exécuté, au niveau du sol, par les centres des cases parcourues.
         if (frame.Trace.Count > 1)
         {
@@ -298,6 +415,8 @@ internal sealed class BattleBoard
 
         HashSet<UnitId> fading = MaskingUnits(frame);
         var painted = new List<KnownUnit>();
+        LastSelectionBoxed = null;
+        LastSelectionBoxColor = null;
         for (int index = 0; index < frame.Units.Count; index++)
         {
             KnownUnit unit = frame.Units[index];
@@ -311,15 +430,28 @@ internal sealed class BattleBoard
             items.Add((depth, (int)UnitRank(unit), index, paintUnit));
             if (unit.Id == frame.Selected)
             {
-                items.Add((depth, (int)Rank.Selection, index, () => PaintWireBox(canvas,
-                    Footprint(unit, 1f, SelectionMarginMm), unit.HeightMm * SelectionHeightShare, SelectionColor)));
+                Action paintSelection = () =>
+                {
+                    PaintWireBox(canvas, Footprint(unit, 1f, SelectionMarginMm), unit.HeightMm * SelectionHeightShare, SelectionColor);
+                    LastSelectionBoxed = unit.Id;
+                    LastSelectionBoxColor = SelectionColor;
+                };
+                items.Add((depth, (int)Rank.Selection, index, paintSelection));
             }
         }
 
+        LastCursorHeightMm = 0f;
+        LastCursorBoxColor = null;
         if (frame.Hovered is GridPosition hoveredCell)
         {
-            items.Add((Projection.Depth(Projection.CellCenterMm(hoveredCell)), (int)Rank.Hover, 0, () =>
-                PaintWireBox(canvas, CellSquare(hoveredCell), CursorHeightCells * Projection.CellWidthMm, HoverColor)));
+            float cursorHeight = CursorHeightMm(frame.Units, hoveredCell);
+            Action paintCursorBox = () =>
+            {
+                PaintWireBox(canvas, CellSquare(hoveredCell), cursorHeight, HoverColor);
+                LastCursorHeightMm = cursorHeight;
+                LastCursorBoxColor = HoverColor;
+            };
+            items.Add((Projection.Depth(Projection.CellCenterMm(hoveredCell)), (int)Rank.Hover, 0, paintCursorBox));
         }
 
         items.Sort((left, right) => Compare((left.Depth, left.Rank, left.Sequence), (right.Depth, right.Rank, right.Sequence)));
@@ -330,19 +462,51 @@ internal sealed class BattleBoard
 
         LastPainted = painted;
 
-        // 4. Étiquettes, au-dessus de tout : identifiant court de chaque unité, détail de l'unité survolée.
+        // 4. Étiquettes, au-dessus de tout : identifiant court de chaque unité (celui de l'unité sélectionnée dans le jaune
+        // de la sélection), coordonnées de la case ciblée, détail de l'unité survolée.
         Font font = ThemeDB.FallbackFont;
+        _labelColors.Clear();
         foreach (KnownUnit unit in frame.Units)
         {
             Vector2 top = Projection.Project(CenterMm(unit), TopMm(unit));
             string text = frame.Debug ? $"{unit.Id} {ConditionMark(unit.Condition)} {PostureMark(unit.Posture)}" : unit.Id.ToString();
-            DrawOutlinedText(canvas, font, top + new Vector2(0f, -8f), text, LabelFontSize);
+            _labelColors[unit.Id] = DrawOutlinedText(canvas, font, top + new Vector2(0f, -8f), text, LabelFontSize, unit.Id == frame.Selected ? SelectionColor : null);
         }
 
+        LastCursorText = frame.Hovered is GridPosition tagged ? DrawCursorTag(canvas, font, frame, tagged) : string.Empty;
         LastDetail = frame.Hovered is GridPosition detailed ? DrawDetail(canvas, font, frame, detailed) : string.Empty;
 
-        // 5. Rose des vents, dans le coin bas gauche du plateau.
+        // 5. Rose des vents, dans le coin bas gauche du plateau ; mention du scénario, discrète, en haut à droite.
         DrawCompass(canvas, font, frame.AreaPosition + new Vector2(42f, frame.AreaSize.Y - 42f));
+        LastNote = frame.Note;
+        if (frame.Note.Length > 0)
+        {
+            Vector2 position = frame.AreaPosition + new Vector2(0f, NoteFontSize + 6f);
+            canvas.DrawStringOutline(font, position, frame.Note, HorizontalAlignment.Right, frame.AreaSize.X - 8f, NoteFontSize, 4, InkColor);
+            canvas.DrawString(font, position, frame.Note, HorizontalAlignment.Right, frame.AreaSize.X - 8f, NoteFontSize, CompassColor);
+        }
+    }
+
+    /// <summary>
+    /// Coordonnées de la case ciblée, « (colonne,ligne) », dans un cartouche noir cerné de la teinte du curseur, centré
+    /// sous la pointe basse de son losange au sol, et gardé dans la zone du plateau. Rend le texte peint.
+    /// </summary>
+    private string DrawCursorTag(CanvasItem canvas, Font font, BoardFrame frame, GridPosition cell)
+    {
+        const float Padding = 5f;
+        string text = cell.ToString();
+        Vector2 size = font.GetStringSize(text, HorizontalAlignment.Left, -1f, CursorTagFontSize) + new Vector2(2f * Padding, 2f * Padding);
+        Vector2 bottom = CellPolygon(cell, 0f).OrderByDescending(corner => corner.Y).First();
+        var anchor = new Vector2(bottom.X - (size.X / 2f), bottom.Y + 6f);
+        Vector2 areaEnd = frame.AreaPosition + frame.AreaSize;
+        anchor.X = Mathf.Clamp(anchor.X, frame.AreaPosition.X, Mathf.Max(frame.AreaPosition.X, areaEnd.X - size.X));
+        anchor.Y = Mathf.Clamp(anchor.Y, frame.AreaPosition.Y, Mathf.Max(frame.AreaPosition.Y, areaEnd.Y - size.Y));
+        var box = new Rect2(anchor, size);
+        canvas.DrawRect(box, new Color(0f, 0f, 0f, 0.85f));
+        canvas.DrawRect(box, HoverColor, filled: false, width: 1.5f);
+        canvas.DrawString(font, anchor + new Vector2(Padding, Padding + font.GetAscent(CursorTagFontSize)), text, HorizontalAlignment.Left, -1f,
+            CursorTagFontSize, HoverColor);
+        return text;
     }
 
     // ------------------------------------------------------------------------------------------------
@@ -715,12 +879,15 @@ internal sealed class BattleBoard
         }
     }
 
-    private static void DrawOutlinedText(CanvasItem canvas, Font font, Vector2 baselineCenter, string text, int size, Color? color = null)
+    /// <summary>Texte centré, cerné d'encre ; rend la couleur peinte.</summary>
+    private static Color DrawOutlinedText(CanvasItem canvas, Font font, Vector2 baselineCenter, string text, int size, Color? color = null)
     {
         const float Width = 120f;
         Vector2 position = baselineCenter - new Vector2(Width / 2f, 0f);
+        Color painted = color ?? TextColor;
         canvas.DrawStringOutline(font, position, text, HorizontalAlignment.Center, Width, size, 4, InkColor);
-        canvas.DrawString(font, position, text, HorizontalAlignment.Center, Width, size, color ?? TextColor);
+        canvas.DrawString(font, position, text, HorizontalAlignment.Center, Width, size, painted);
+        return painted;
     }
 
     // ------------------------------------------------------------------------------------------------
@@ -814,4 +981,22 @@ internal sealed class BattleBoard
 
     private static void Outline(CanvasItem canvas, Vector2[] polygon, Color color, float width) =>
         canvas.DrawPolyline([.. polygon, polygon[0]], color, width, antialiased: true);
+
+    /// <summary>
+    /// Marque du curseur au sol : le voile (<paramref name="width"/> nulle, polygone rempli) ou un contour ; peinte puis
+    /// relevée dans <see cref="LastCursorMarks"/>, pour que le contrôle fumée lise ce qui est réellement peint.
+    /// </summary>
+    private void CursorMark(CanvasItem canvas, Vector2[] polygon, Color color, float width)
+    {
+        if (width > 0f)
+        {
+            Outline(canvas, polygon, color, width);
+        }
+        else
+        {
+            Fill(canvas, polygon, color);
+        }
+
+        _cursorMarks.Add((polygon, color, width));
+    }
 }

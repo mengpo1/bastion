@@ -35,6 +35,15 @@ namespace Bastion.Client;
 /// seule restitution du moteur (<see cref="WalkResult.Steps"/>, R2), puis l'état final s'affiche ; un clic ou une
 /// touche pendant la relecture la termine aussitôt, sans autre effet.
 /// </para>
+/// <para>
+/// Correctif ergonomique du lot 1S : la case survolée garde une tolérance de quelques pixels à ses frontières
+/// (<see cref="UpdateHover"/>), et le clic vise la case que le survol montre (<see cref="AimClick"/>). La tolérance ne
+/// s'applique qu'au-dessus du sol nu (aucune silhouette sous le pointeur) : elle y garde la case montrée sur environ
+/// 3 pixels, qu'elle soit une case du sol ou celle d'une silhouette que le pointeur vient de quitter. Sur une silhouette,
+/// la cible est exactement celle de la règle à trois niveaux (arbitrage M2 : niveau, puis l'unité dessinée le plus
+/// devant). La touche 9 est annoncée comme un scénario technique de validation (perception physique seule,
+/// sans vision ; <see cref="BattleScenarios.Note"/>).
+/// </para>
 /// </remarks>
 public partial class BattleScene : Node2D
 {
@@ -68,6 +77,13 @@ public partial class BattleScene : Node2D
     /// </summary>
     internal const double ReplayStepSeconds = 0.25;
 
+    /// <summary>
+    /// Plus grand déplacement du pointeur, en pixels de la toile, sur lequel la case survolée garde sa tolérance
+    /// (<see cref="UpdateHover"/>) : quatre fois <see cref="BattleBoard.RetentionPixels"/>. Une souris lente ou hésitante
+    /// avance par petits pas ; un saut plus grand (pointeur rentré sur le plateau, geste rapide) relit la règle au point même.
+    /// </summary>
+    internal const float RetentionStepPixels = 4f * BattleBoard.RetentionPixels;
+
     /// <summary>Marges de la zone du plateau : bord gauche et droit, haut (sous le message), au-dessus du bandeau.</summary>
     private const float AreaSideMargin = 16f;
 
@@ -80,6 +96,7 @@ public partial class BattleScene : Node2D
     private GridPosition? _pressedCell;
     private bool _middlePressed;
     private Vector2? _pointer;
+    private Vector2? _hoverPointer;
     private BattleState? _zoneState;
     private WalkReplay? _replay;
     private string _eventHeadline = string.Empty;
@@ -137,6 +154,33 @@ public partial class BattleScene : Node2D
     /// <summary>Texte de l'étiquette détaillée du survol au dernier dessin, vide sans étiquette.</summary>
     internal string HoverDetailText => _board?.LastDetail ?? string.Empty;
 
+    /// <summary>Coordonnées de la case ciblée peintes sous le curseur au dernier dessin, par exemple « (4,1) », vide sans case ciblée.</summary>
+    internal string CursorText => _board?.LastCursorText ?? string.Empty;
+
+    /// <summary>Hauteur de la boîte filaire du curseur au dernier dessin, en millimètres ; 0 sans case ciblée.</summary>
+    internal float CursorHeightMm => _board?.LastCursorHeightMm ?? 0f;
+
+    /// <summary>Couleur de la boîte filaire du curseur au dernier dessin, ou <c>null</c> sans boîte.</summary>
+    internal Color? CursorBoxColor => _board?.LastCursorBoxColor;
+
+    /// <summary>Marques du curseur au sol (voile, puis contours) peintes au dernier dessin : polygone, couleur, largeur (0 pour le voile).</summary>
+    internal IReadOnlyList<(Vector2[] Polygon, Color Color, float Width)> CursorMarks => _board?.LastCursorMarks ?? [];
+
+    /// <summary>Unité entourée de la boîte de sélection au dernier dessin, ou <c>null</c>.</summary>
+    internal UnitId? SelectionBoxed => _board?.LastSelectionBoxed;
+
+    /// <summary>Couleur de la boîte de sélection peinte au dernier dessin, ou <c>null</c>.</summary>
+    internal Color? SelectionBoxColor => _board?.LastSelectionBoxColor;
+
+    /// <summary>Couleur de l'identifiant d'une unité peint au dernier dessin, ou <c>null</c> s'il n'est pas peint.</summary>
+    internal Color? LabelColorOf(UnitId id) => _board is not null && _board.LastLabelColors.TryGetValue(id, out Color color) ? color : null;
+
+    /// <summary>Mention du scénario peinte en haut à droite du plateau au dernier dessin, vide pour les touches 5 à 8.</summary>
+    internal string NoteText => _board?.LastNote ?? string.Empty;
+
+    /// <summary>Hauteur de la boîte du curseur que le plateau donnerait à une case, avec les unités dessinées (contrôle fumée).</summary>
+    internal float CursorHeightMmAt(GridPosition cell) => _board.CursorHeightMm(DisplayedUnits, cell);
+
     /// <summary>Unité sélectionnée, acceptée par le moteur, ou <c>null</c>.</summary>
     internal UnitId? Selected { get; private set; }
 
@@ -157,6 +201,12 @@ public partial class BattleScene : Node2D
 
     /// <summary>Case survolée par le pointeur, ou <c>null</c> hors de la carte ou sur l'interface.</summary>
     internal GridPosition? Hovered { get; private set; }
+
+    /// <summary>Dernière position connue du pointeur sur le plateau, ou <c>null</c> s'il est sur l'interface.</summary>
+    internal Vector2? Pointer => _pointer;
+
+    /// <summary>Case effectivement visée par le dernier clic gauche transmis au plateau (enfoncement et relâchement sur la même case).</summary>
+    internal GridPosition? LastClickCell { get; private set; }
 
     /// <summary>Dernier résultat affiché : un seul message à la fois, remplacé par le suivant.</summary>
     internal string LastResult { get; private set; } = string.Empty;
@@ -287,15 +337,16 @@ public partial class BattleScene : Node2D
             // Un enfoncement sur l'interface n'atteint pas le plateau : son relâchement n'y produit rien.
             case InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } press:
                 _leftPressed = true;
-                _pressedCell = ClickedCell(press.Position);
+                _pressedCell = AimClick(press.Position);
                 break;
             case InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: false } release:
                 if (_leftPressed)
                 {
                     _leftPressed = false;
-                    GridPosition cell = ClickedCell(release.Position);
+                    GridPosition cell = AimClick(release.Position);
                     if (cell == _pressedCell)
                     {
+                        LastClickCell = cell;
                         LeftClick(cell);
                     }
                 }
@@ -312,12 +363,14 @@ public partial class BattleScene : Node2D
                 ZoomAt(wheel.Position, Mathf.Pow(ZoomStep, wheel.ButtonIndex == MouseButton.WheelUp ? notches : -notches));
                 break;
             case InputEventMouseMotion motion:
+                // Le pointeur est noté avant le glissé : la case survolée est relue à sa nouvelle position, dans la vue
+                // déplacée, et non à l'ancienne.
+                _pointer = motion.Position;
                 if (_middlePressed || (motion.ButtonMask & MouseButtonMask.Middle) != 0)
                 {
                     PanBy(motion.Relative);
                 }
 
-                _pointer = motion.Position;
                 UpdateHover();
                 break;
             case InputEventMagnifyGesture magnify when magnify.Factor > 0f:
@@ -350,22 +403,36 @@ public partial class BattleScene : Node2D
     /// </summary>
     internal GridPosition? PickAt(Vector2 screen) => _board.PickAt(DisplayedUnits, View.Map, screen);
 
+    /// <summary>Unité dont la silhouette retient le point dans <see cref="PickAt"/>, ou <c>null</c> quand le point vise le sol.</summary>
+    internal KnownUnit? PickedUnitAt(Vector2 screen) => _board.TargetAt(DisplayedUnits, View.Map, screen).Unit;
+
+    /// <summary>Case de <see cref="PickAt"/> et unité qui la retient (<c>null</c> pour le sol), en une seule évaluation (contrôle fumée).</summary>
+    internal (GridPosition? Cell, KnownUnit? Unit) TargetAt(Vector2 screen) => _board.TargetAt(DisplayedUnits, View.Map, screen);
+
     /// <summary>Centre du losange au sol d'une case, à l'écran, dans la vue courante.</summary>
     internal Vector2 ScreenPointOf(GridPosition cell) => _board.ScreenPointOf(cell);
 
     /// <summary>
-    /// Case d'un enfoncement ou d'un relâchement du clic gauche : celle que vise <see cref="PickAt"/> ; hors de la
-    /// carte, la case brute, non bornée, du sol sous le pointeur. Comme au lot 1R, deux points hors de la carte ne font
-    /// un clic que s'ils sont dans la même case brute ; ce clic-là reçoit le message « Clic hors de la carte ».
+    /// Case d'un enfoncement ou d'un relâchement du clic gauche : le pointeur est porté au point du clic et la case
+    /// survolée relue par <see cref="UpdateHover"/>, la méthode et l'état du survol ; le clic vise la case que le survol
+    /// montre (correctif ergonomique du lot 1S). Hors de la carte, la case brute, non bornée, du sol sous le pointeur.
+    /// Comme au lot 1R, deux points hors de la carte ne font un clic que s'ils sont dans la même case brute ; ce clic-là
+    /// reçoit le message « Clic hors de la carte ».
     /// </summary>
-    private GridPosition ClickedCell(Vector2 screen) => PickAt(screen) ?? Projection.CellAt(screen);
+    private GridPosition AimClick(Vector2 screen)
+    {
+        _pointer = screen;
+        UpdateHover();
+        return Hovered ?? Projection.CellAt(screen);
+    }
 
     private BoardFrame Frame()
     {
         Rect2 area = BoardArea;
+        string note = BattleScenarios.Note(Scenario);
         return _replay is { } replay
-            ? new BoardFrame(View, replay.Units, null, replay.Trace, Selected, Hovered, DebugVisible, area.Position, area.Size, replay.Portions)
-            : new BoardFrame(View, View.Units, Zone, Trace, Selected, Hovered, DebugVisible, area.Position, area.Size, []);
+            ? new BoardFrame(View, replay.Units, null, replay.Trace, Selected, Hovered, DebugVisible, area.Position, area.Size, replay.Portions, note)
+            : new BoardFrame(View, View.Units, Zone, Trace, Selected, Hovered, DebugVisible, area.Position, area.Size, [], note);
     }
 
     // ------------------------------------------------------------------------------------------------
@@ -544,7 +611,8 @@ public partial class BattleScene : Node2D
         ClearEvents();
         _journal.Clear();
         AppendVisibleEvents(begun);
-        LastResult = $"{message} {begun.Message}";
+        string note = BattleScenarios.Note(scenario);
+        LastResult = note.Length > 0 ? $"{message} {note}. {begun.Message}" : $"{message} {begun.Message}";
 
         // La vue (orientation, zoom, panoramique) est gardée d'un scénario à l'autre tant que la carte a les mêmes
         // dimensions ; une autre carte reçoit une vue neuve. Une vue que l'utilisateur n'a ni zoomée ni déplacée est
@@ -799,10 +867,23 @@ public partial class BattleScene : Node2D
         Refresh();
     }
 
-    /// <summary>Survol : il ne décide, ne modifie et ne coûte rien ; il ne change que le dessin.</summary>
+    /// <summary>
+    /// Survol : il ne modifie ni l'état de la bataille ni la sélection et ne coûte rien ; il change le dessin et désigne
+    /// la case que vise le clic. La case survolée est celle de la règle à trois niveaux (<see cref="PickAt"/>), avec une
+    /// tolérance (correctif ergonomique du lot 1S) : si le pointeur n'a bougé que de <see cref="RetentionStepPixels"/>
+    /// pixels au plus depuis la dernière lecture (vue ou unités changées sous un pointeur immobile comprises), la case déjà
+    /// survolée est gardée, quand aucune silhouette ne contient le pointeur, tant que la règle la donne encore à
+    /// <see cref="BattleBoard.RetentionPixels"/> pixels du pointeur (<see cref="BattleBoard.StablePickAt"/>) ; sur une
+    /// silhouette, la règle s'applique au point même. Après un plus grand déplacement, la règle s'applique au point même.
+    /// Le clic passe par cette méthode (<see cref="AimClick"/>) : il vise la case que le survol montre.
+    /// </summary>
     private void UpdateHover()
     {
-        GridPosition? hovered = _pointer is Vector2 pointer ? PickAt(pointer) : null;
+        GridPosition? kept = _pointer is Vector2 now && _hoverPointer is Vector2 before && now.DistanceTo(before) <= RetentionStepPixels
+            ? Hovered
+            : null;
+        GridPosition? hovered = _pointer is Vector2 pointer ? _board.StablePickAt(DisplayedUnits, View.Map, pointer, kept) : null;
+        _hoverPointer = _pointer;
         if (hovered != Hovered)
         {
             Hovered = hovered;

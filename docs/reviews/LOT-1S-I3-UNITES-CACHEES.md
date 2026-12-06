@@ -10,6 +10,8 @@
 
 **Captures du scénario :** `docs/reviews/LOT-1S-I3-UNITES-CACHEES-CAPTURES/`.
 
+**Correctif ergonomique du 6 décembre 2026 :** §16 (curseur tactique, stabilité du ciblage, mention du scénario technique). Captures : `docs/reviews/LOT-1S-CORRECTIF-ERGONOMIE-CAPTURES/`. Présentation des prochaines mécaniques : `docs/reviews/LOT-1S-PRESENTATION-PERCEPTION-TACTIQUE.md`.
+
 Traçabilité simulation : MEC-0006 — tranche I3 : unités cachées, blocages, rencontres physiques, composition des connaissances, non-fuite et intégration du noyau exact jusqu'à la classe 4
 
 Quatre états sont distingués et jamais mélangés : **exécuté et réussi**, **exécuté et échoué**, **inspecté seulement**, **non vérifié**.
@@ -563,6 +565,19 @@ Aucun ne bloque la tranche. Les lectures littérales sont appliquées telles que
    - lisibilité de la marque de portion ;
    - libellés de relations « non décidée » dans la touche 9, comme dans les touches 5 à 8, au lieu des libellés des tests.
 7. **Ligne « Source » dans les touches 5 à 8** (constat A-1, §15) : la présentation d'I2 validée gagne une ligne au survol des unités non-Joueur. La documentation est corrigée en ce sens ; le code est inchangé. **Décision demandée** : garder cette ligne dans toutes les batailles (recommandé : l'information est normative et cohérente d'une bataille à l'autre), ou la réserver à la touche 9, ce qui rendrait les touches 5 à 8 identiques à I2 au pixel près (petite modification de `BattleBoard.DrawDetail`).
+8. **Curseur tactique** (correctif du 6 décembre, §16), à juger avec une souris réelle :
+   - **Valeurs de la tolérance**, 3 px et 12 px. Recommandé : les garder jusqu'à l'essai. 2 px rend le curseur plus vif ; 4 à 5 px, plus stable.
+   - **Tolérance entre deux silhouettes qui se recouvrent** : non appliquée, pour respecter M2 §2.2 (« le plus devant »). Sous un pointeur hésitant simulé, il reste 494 allers-retours A → B → A, tous sur des silhouettes, aucun au-dessus du sol nu : 318 entre silhouettes de même niveau (par exemple P2 et P3, H1 et H5), 176 entre niveaux différents (par exemple H1 et P6). La base en comptait 5 760, mais sur une sonde plus large (282 844 points, 2 zooms) : les deux chiffres ne se comparent pas directement.
+     - **Option** : étendre la tolérance aux silhouettes du même niveau ramènerait ces allers-retours à 176, mais en 382 points le survol et le clic viseraient l'unité de derrière (P2 au lieu de P3). Le niveau « autre unité » réunit les corps et les Hostiles debout : un clic sur un pixel d'une Hostile pourrait viser la case d'un corps voisin et, avec un soldat sélectionné, lancer une marche, ce que M2 §2.1 exclut. Ce cas n'est pas atteignable dans les scénarios actuels. Ce serait une dérogation à M2 §2.2, à décider par une fiche `MODIFICATION-VALIDEE` avec son périmètre (même niveau, 3 px, 12 px).
+     - **Recommandé** : garder M2 à la lettre, et juger aux essais manuels 7 et 8 du README du client, avec une souris réelle.
+   - **Hauteur de la boîte du curseur.** Elle suit l'unité visée, alors qu'elle mesure une case dans Kowlting. Recommandé : la garder, pour que la boîte entoure le pointeur posé sur l'unité.
+   - **Présentation.** À juger :
+     - l'opacité du voile ;
+     - la largeur du contour ;
+     - la place du cartouche ;
+     - le libellé et la place de la mention « scénario technique ».
+   - **Visée par l'enveloppe convexe** (« zones fantômes » près de la tête, inchangées depuis M2). Recommandé : rouvrir la question avec les postures et les lignes de vue (`LOT-1S-PRESENTATION-PERCEPTION-TACTIQUE.md`).
+9. **Prochaines mécaniques** : les paquets de décisions A et B de `docs/reviews/LOT-1S-PRESENTATION-PERCEPTION-TACTIQUE.md` §4 débloquent la rédaction de la fiche du prochain incrément.
 
 ## 13. Essai manuel
 
@@ -609,6 +624,14 @@ Dans le dossier de travail de la session, qui sera perdu à la fin du conteneur 
 
 Le dépôt garde ce rapport, la relecture et les 21 captures sélectionnées.
 
+Pour le correctif ergonomique (§16), restent aussi hors dépôt :
+- le rapport du producteur du curseur ;
+- les rapports des deux relectures et de la vérification ciblée ;
+- les sorties des contrôles et des défauts réintroduits ;
+- les 272 captures de la passe Xvfb finale.
+
+Le dépôt garde 8 de ces captures.
+
 ## 15. Audit de consolidation (autorisation de nuit, P2)
 
 Agent distinct, en lecture seule, sur des copies jetables de la branche et de la base `9226cf8`. Son rapport complet et ses sondes restent hors dépôt (§14).
@@ -632,3 +655,184 @@ Agent distinct, en lecture seule, sur des copies jetables de la branche et de la
 **Client isométrique** : couleurs, étiquettes, occlusion et bandeau sont cohérents avec I2 sur les captures examinées. Ouvert, le panneau de débogage couvre la droite du bandeau d'événements, comme il couvre déjà le plateau ; l'ordre d'affichage est antérieur à I3.
 
 **Procédure manuelle** : rejouée au moteur étape par étape. Aucune étape n'est fausse ni impossible.
+
+## 16. Correctif ergonomique et contextualisation (6 décembre 2026)
+
+Mandat : `docs/mandates/BASTION-MANDAT-LOT-1S-v1.0-CORRECTIF-ERGONOMIE-transcription.md`. Message du propriétaire du 6 décembre 2026, 17:16:37 UTC. Il autorise le commit et le push sur la seule branche de la PR nº 41.
+
+### 16.1 Essais du propriétaire
+
+Résultats rapportés par le propriétaire, cités sans interprétation :
+- « Les cinq validations fonctionnelles d'I3 sont satisfaisantes. » Le message ne les énumère pas.
+- « L'ergonomie et la présentation des situations tactiques ne sont pas satisfaisantes. » Trois constats :
+  - des situations artificielles, où un personnage ne voit pas un adversaire placé devant lui ;
+  - aucun indicateur suffisamment explicite de la position ciblée par le curseur ;
+  - un curseur instable, qui bascule fréquemment entre deux cases.
+
+Rien n'est inscrit dans les registres.
+
+### 16.2 Cause des basculements
+
+Mesures faites par une sonde du contrôle fumée, sur la même base avant et après :
+- pointeur simulé, pas de 1 px ;
+- touches 5, 8 et 9 ;
+- 4 orientations et 2 zooms.
+
+**Hypothèses écartées** [exécuté et réussi] :
+- projection inverse fausse : écart maximal de 0,0001 px ;
+- pointeur périmé après un zoom, une rotation ou un glissé ;
+- clic différent du survol : 0 écart sur 47 clics.
+
+**Causes retenues** [exécuté et réussi] :
+- **Frontière sans épaisseur entre deux cibles.** Une main qui hésite d'un ou deux pixels fait aller et venir le curseur. Sur un pointeur hésitant (3 px en avant, 2 en arrière), la sonde compte 5 760 allers-retours A → B → A :
+  - 1 968 entre deux cases du sol ;
+  - 2 987 entre le sol et une silhouette ;
+  - 805 entre deux silhouettes.
+- **Saut légitime mais illisible.** Passer du sol à une silhouette déplace la cible d'environ 0,8 case : c'est la règle M2, qui vise la case de l'unité. Rien ne marquait cette case au sol, et la boîte du curseur, haute d'une case, ne contenait souvent pas le pointeur posé sur l'unité (4 348 points sur 140 944).
+
+### 16.3 Corrections (client seulement)
+
+**Stabilité**
+- **Sur une silhouette, aucune tolérance** : la cible est exactement celle de la règle à trois niveaux au point, niveau puis unité dessinée le plus devant (M2 §2.2).
+- **Au-dessus du sol nu**, le survol a une tolérance de 3 px, valable si le pointeur a bougé de 12 px au plus depuis la lecture précédente : la case montrée est gardée si la règle la donne encore à 3 px du pointeur.
+- Conséquences :
+  - le curseur entre sur une silhouette dès son premier pixel et y suit la règle M2 sans écart ;
+  - entre deux cases du sol, et en sortie d'une silhouette vers le sol, il garde la cible montrée sur quelques pixels ;
+  - entre deux silhouettes qui se recouvrent, la frontière reste celle de la règle M2.
+- Le clic vise la case montrée par le survol, par la même fonction et le même état.
+- Une première version gardait aussi la cible entre deux silhouettes du même niveau. La contre-relecture a montré qu'elle pouvait préférer l'unité de derrière, contrairement à M2 (§16.5) : elle est retirée.
+
+**Curseur**
+- Sur la case ciblée : un voile et un contour jaune clair cerné de noir sur le losange au sol, et les coordonnées « (colonne,ligne) » dans un cartouche.
+- Une boîte filaire jaune clair, à la hauteur de l'unité visée.
+- La sélection garde seule sa boîte jaune pur, et l'identifiant de l'unité sélectionnée s'écrit en jaune pur.
+- Inspiration : les principes du curseur de Kowlting, sans code repris.
+
+**Contextualisation**
+- La touche 9 annonce « Scénario technique de validation : perception physique seule, sans vision », au chargement, à R et en haut à droite du plateau.
+- Aucune règle de vision, même provisoire.
+
+**Inchangé** : `src/Bastion.Simulation/`, le harnais, la règle à trois niveaux et la non-fuite.
+
+**Fichiers**
+- `BattleBoard.cs`, `BattleScene.cs`, `BattleScenarios.cs`, `BattleSmokeTest.cs` : partie `CursorAsync`, ajoutée après les contrôles existants, qui restent inchangés.
+- `README.md` du client : section « Curseur tactique et stabilité du ciblage », avec 8 essais manuels.
+- Captures : `docs/reviews/LOT-1S-CORRECTIF-ERGONOMIE-CAPTURES/` (8), tirées de la passe Xvfb finale et recompressées en palette de 256 couleurs sans tramage. Les numéros sont ceux de la passe.
+  - 192 : mention du scénario technique, touche 9 ;
+  - 204 : H1 visée dès le bord de sa silhouette, en venant du sol ;
+  - 207 : P3 visée et sélectionnée devant P2, sur un pixel commun à leurs silhouettes ;
+  - 216 : hésitation pendant une relecture ;
+  - 219 : pointeur sur la tête de P1, coordonnées de sa case ;
+  - 222 : sélection (P1, jaune pur) et ciblage (case survolée) distincts ;
+  - 227 et 228 : case de H1 cachée et témoin (2,1), même curseur.
+
+**Prochaines mécaniques** : `docs/reviews/LOT-1S-PRESENTATION-PERCEPTION-TACTIQUE.md`. Ce document présente conjointement la posture, la hauteur des yeux, la ligne de vue, les obstacles et la vision, et leur composition avec les sources d'I3. Il donne cinq paquets de décisions. Il n'implémente rien et n'inscrit aucune décision. Il remplace la proposition de travail du 5 décembre, restée hors dépôt.
+
+### 16.4 Contrôles
+
+**Contrôle fumée** : 19 nouveaux contrôles, après les 289 existants.
+- Les 289 premières lignes `SMOKE OK` sont identiques à la base.
+- Les nouveaux contrôles couvrent :
+  - au-dessus du sol nu, sous un pointeur hésitant (161 641 mouvements) : aucune rupture de la tolérance et aucun aller-retour A → B → A ;
+  - sur toute silhouette, survol exactement égal à la règle M2 au point (94 773 points, 0 écart) ;
+  - deux soldats qui se recouvrent, à niveau égal : P3 devant P2 (touche 5), P6 devant P5 (touche 8), au survol comme au clic ;
+  - aucune inversion de niveau, avec les cas H1/sol et P6/H1 de la touche 8 ;
+  - survol identique à la cible du clic ;
+  - frontières sol/sol et sol/silhouette, aux 4 orientations et aux 2 zooms ;
+  - bords de la carte ;
+  - pointeur immobile pendant les changements de vue et la relecture ;
+  - coordonnées affichées ;
+  - marques réellement peintes ;
+  - distinction entre sélection et ciblage, vérifiée par les couleurs peintes ;
+  - non-fuite du curseur à l'emplacement de H1 cachée, comparée au témoin (2,1), qui a les mêmes cubes devant lui ;
+  - mention du scénario technique, en touche 9 seulement.
+
+**Défauts réintroduits par le producteur**, dans des copies jetables, sur le code final : tous détectés (code 1).
+- clic par la règle au point ;
+- tolérance nulle ;
+- boîte d'une case ;
+- fuite par la boîte du curseur ;
+- marques non peintes ;
+- voile d'opacité nulle ;
+- tolérance appliquée aussi dans les silhouettes : 603 inversions et 1 078 écarts à la règle sur les silhouettes ;
+- tolérance entre silhouettes de même niveau, logique de la première version : 520 écarts ; P2 et P5 sélectionnées au lieu de P3 et P6 ;
+- tolérance entre silhouettes de même niveau seulement : 382 écarts.
+
+Un défaut de la première série (C) n'a pas été rejoué sur le code final [non vérifié].
+
+**Validation du coordinateur** (état livré, après `git fetch origin main` ; `origin/main` = `9226cf8`, base de la PR). Durées indicatives, mesurées pendant que le relecteur travaillait en parallèle.
+
+| # | Commande | Sortie utile | Code | Durée |
+|---|---|---|---|---|
+| 1 | `dotnet build` | 0 Warning(s), 0 Error(s) | 0 | 2,8 s |
+| 2 | `dotnet test` | Passed! Failed: 0, Passed: 358, Skipped: 0, Total: 358 | 0 | 1 min 23 s |
+| 3 | `dotnet format --verify-no-changes` | sortie vide | 0 | – |
+| 4 | `bash scripts/harness/test-hooks.sh` | `== 75 tests, 0 échec(s) ==` | 0 | – |
+| 5 | `dotnet build <client> -c Release --no-incremental` | 0 Warning(s), 0 Error(s) | 0 | – |
+| 6 | `dotnet build <client> -c Debug --no-incremental` | 0 Warning(s), 0 Error(s) | 0 | – |
+| 7 | `dotnet format <client> --verify-no-changes` | sortie vide | 0 | – |
+| 8 | `timeout 300 "$GODOT" --headless --path src/Bastion.Client.Godot -- --smoke-test` | `SMOKE : RÉUSSITE` ; 308 `SMOKE OK`, aucun échec ; les 289 premières lignes `SMOKE OK` ont la même empreinte SHA-256 que la base (`fcb1a611…`) | 0 | 41,8 s |
+| 9 | `timeout 400 xvfb-run -a -s "-screen 0 1280x900x24" "$GODOT" --path src/Bastion.Client.Godot -- --smoke-test --capture=<dossier>` | `SMOKE : RÉUSSITE` ; 580 `SMOKE OK` (les 308 de la passe headless, identiques hors une ligne de durées, et 272 captures) ; les 8 captures retenues sont identiques octet pour octet à celles du producteur | 0 | 69,1 s |
+| 10 | `git diff --quiet HEAD -- docs/gameplay docs/decisions docs/references src/Bastion.Simulation .claude scripts .github CLAUDE.md` | sortie vide | 0 | – |
+| 11 | `git diff --check` | sortie vide | 0 | – |
+
+`<client>` désigne `src/Bastion.Client.Godot/Bastion.Client.Godot.csproj`. Le contrôle fumée est lancé par la CI avec la même limite de 300 s.
+
+### 16.5 Relecture indépendante
+
+Le relecteur est un agent distinct du producteur. Il travaille en lecture seule : ses sabotages et ses sondes sont faits dans des copies jetables. Il a fait trois passages, résumés ici ; ses rapports complets restent hors dépôt (§14).
+
+**1. Relecture complète : non conforme**, à cause d'un constat bloquant.
+- **B1, bloquant** : dans la bande de 3 px, la tolérance pouvait inverser la règle à trois niveaux. Le sol pouvait l'emporter sur une Hostile, et un clic sur sa silhouette lançait une marche vers la case de derrière. Une Hostile pouvait aussi l'emporter sur un soldat du Joueur.
+- **M1** : les essais du propriétaire n'étaient pas consignés.
+- **Mineurs** :
+  - voile et contour non gardés par le contrôle ;
+  - contrôle fumée de 110 s ;
+  - README qui prêtait au contact une révélation ;
+  - une citation de LOT-2A fausse ;
+  - messages imprécis.
+- **Remarques R1 à R6** : chiffres de la validation manuelle, choix du témoin, couplage du contrôle au code, mention du scénario technique, valeur de 90° et OXCE.
+- Tous ces points ont été corrigés : comparaison de niveaux, §16.1, marques relevées au dessin, sonde réduite (42 s), textes rectifiés.
+
+**2. Contre-relecture : conforme avec réserves.**
+- B1 est levé : aucune inversion sur un balayage de 7 162 997 points, et 7 940 clics sans écart avec le survol.
+- **N1** : entre deux silhouettes du même niveau qui se recouvrent, la tolérance pouvait garder l'unité de derrière, contrairement à M2 §2.2. Exemples : P2 au lieu de P3 en touche 5, P5 au lieu de P6 en touche 8.
+- **N2** : le contrôle acceptait un voile d'opacité nulle.
+- **R7** : limite du mode headless (§16.6).
+- **R8** : une comparaison de deux constantes ne pouvait pas échouer.
+- **R9** : une ligne de LOT-2A manquait aux sources de la présentation.
+- Corrections :
+  - tolérance limitée au sol nu (§16.3) ;
+  - valeurs du curseur écrites en clair dans le contrôle ;
+  - comparaison retirée ;
+  - source ajoutée.
+
+**3. Vérification ciblée des corrections : aucun blocage.**
+- Le code applique la règle M2 exactement dès qu'une silhouette contient le pointeur. Aucune unité cachée n'est lue.
+- Sondes du relecteur, en touche 8 : 525 064 points, 0 inversion, 462 clics sans écart. Sur deux soldats qui se recouvrent, le clic va chaque fois à l'unité dessinée devant, y compris à une autre orientation.
+- Sabotages détectés :
+  - logique de la première version : 2 échecs ;
+  - unité de derrière préférée à niveau égal : 3 échecs ;
+  - voile invisible : 3 échecs ;
+  - contour d'un pixel : 3 échecs.
+- Contrôle fumée : 308 réussites, 289 premières lignes identiques, 42,4 s. Tous les chiffres du producteur sont retrouvés.
+- README du client : exact.
+- Réserves mineures sur ce rapport, corrigées :
+  - §16.3 et §16.4 périmés ;
+  - captures encore numérotées comme la passe précédente ;
+  - conséquence la plus lourde de l'option du §12, point 8, non dite.
+- Non vérifiés par le relecteur : la durée en CI et un essai à la souris réelle.
+
+### 16.6 Limites et points à juger à l'écran
+
+**Limites**
+- Le pointeur est simulé seulement (mode headless et Xvfb) : aucun essai avec une souris, un écran réel, macOS ou Windows [non vérifié].
+- La tolérance se mesure en pixels de la toile : sur un écran à mise à l'échelle, elle couvre davantage de pixels physiques.
+- La silhouette de visée est l'enveloppe convexe de la boîte de l'unité, comme depuis M2 : un point proche de la tête peut viser l'unité.
+- Pour une unité plus large que sa case (2 400 mm), la boîte du curseur ne l'entoure pas entièrement. Le voile et les coordonnées désignent la bonne case.
+- Le cartouche est peint au-dessus de tout et peut couvrir une unité placée devant.
+- Entre deux silhouettes qui se touchent ou se recouvrent, une main qui hésite fait encore aller et venir le curseur : c'est la règle M2 au point, sans tolérance (§12, point 8).
+- En mode headless, le contrôle relève les marques du curseur dans la routine de dessin, pas sur l'image : une peinture retirée en gardant le relevé ne serait pas détectée. Seules les captures l'attestent [limite structurelle].
+- Le contrôle des deux soldats qui se recouvrent recalcule lui-même la silhouette d'un soldat debout : il devra suivre si le plateau change cette définition.
+
+**À juger à l'écran** : voir le §12, point 8.

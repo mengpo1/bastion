@@ -252,6 +252,9 @@ internal static class BattleSmokeTest
 
         // Lot 1S (MEC-0006, tranche I3) : bataille à unités cachées, après tous les contrôles antérieurs.
         await HiddenAsync(tree, Check, Settle);
+
+        // Lot 1S, correctif ergonomique : curseur tactique et stabilité du ciblage, après tous les contrôles antérieurs.
+        await CursorAsync(tree, Check, Settle);
         return failures;
 
         void CheckSuspended(int key, BattleProgress expected, string when)
@@ -1620,6 +1623,1368 @@ internal static class BattleSmokeTest
                 && step.Encountered.All(met => battle.DisplayedUnits.Single(unit => unit.Id == met.Unit.Id).Bases.Contains(KnowledgeBasis.Encounter)),
                 $"{label}, relecture du pas {index + 1} sur {planned} : {walker.Id} en {walker.Position}, face {walker.Orientation} (trace de la relecture jusqu'à cette case, s'il a déjà bougé), {left.Tu} TU et {left.Energy} d'énergie au bandeau ; unités montrées et dessinées : {ids} ; portions marquées : {(portions.Length == 0 ? "aucune" : string.Join(", ", portions.Select(mark => $"{mark.Portion} {mark.From} → {mark.To}")))} ; bandeau d'événements : « {step.Message} » ; message : annonce de la relecture, compte rendu du moteur ni affiché ni au journal avant la fin");
         }
+    }
+
+    /// <summary>
+    /// Curseur tactique et stabilité du ciblage (correctif ergonomique du lot 1S), après tous les contrôles antérieurs,
+    /// inchangés et dans le même ordre. Une sonde balaie le pointeur pixel par pixel dans les batailles des touches 5, 8
+    /// et 9, aux quatre orientations : la règle à trois niveaux point par point (balayage géométrique, zoom de départ),
+    /// puis la case survolée par la scène sous un pointeur hésitant (avance de 3 px, recul de 2 px) autour de chaque unité,
+    /// avec quelques clics au même point. Chaque point du pointeur hésitant est jugé contre la règle au point même : sur
+    /// une silhouette, la case survolée doit être exactement celle de la règle (niveau, puis l'unité dessinée le plus
+    /// devant) ; au-dessus du sol nu, celle de la règle au point même ou à 3 px, sans rupture de la tolérance (case montrée
+    /// lâchée alors que la règle la donne encore à 3 px) ; nulle part d'inversion de niveau. La sonde compte les
+    /// allers-retours A → B → A, en séparant ceux que la règle impose (bascules sur une silhouette : d'une silhouette à
+    /// l'autre, ou entrée dans une silhouette) de ceux qui restent interdits (deux bascules au-dessus du sol nu, ou une
+    /// rupture de la tolérance), et liste les cibles des premiers. Suivent des contrôles ciblés : projection inverse ;
+    /// survol relu sous un pointeur immobile (vue, glissé, relecture) ; frontières (deux cases du sol, sol et silhouette,
+    /// bord de la carte) aux quatre orientations et à deux zooms, avec un clic dans la bande de tolérance ; règle à trois
+    /// niveaux contre la tolérance (cas H1/sol et P6/H1 du relecteur ; deux soldats qui se recouvrent, P2/P3 et P5/P6) ;
+    /// relecture ; coordonnées et curseur réellement peint ; sélection et ciblage, par les couleurs réellement peintes ;
+    /// non-fuite du curseur à l'emplacement d'une unité cachée ; mention du scénario technique.
+    /// </summary>
+    private static async Task CursorAsync(SceneTree tree, Action<bool, string> check, Func<string, Task> settle)
+    {
+        Viewport root = tree.Root;
+        var cursorWatch = Stopwatch.StartNew();
+        PressKey(root, Key.Key5, Key.Key5);
+        await settle("curseur-touche-5");
+        if (tree.CurrentScene is not BattleScene scene)
+        {
+            check(false, $"touche 5 : scène de bataille attendue ({tree.CurrentScene?.Name ?? "aucune scène"})");
+            return;
+        }
+
+        // Mention du scénario technique : touche 9 seulement, à l'annonce du chargement et de R, et sur le plateau.
+        string note = BattleScenarios.Note(BattleScenarios.Hidden);
+        bool mainQuiet = scene.NoteText.Length == 0 && !scene.LastResult.Contains("Scénario technique", StringComparison.Ordinal);
+        PressKey(root, Key.Key8, Key.Key8);
+        await settle("curseur-note-touche-8");
+        bool walkQuiet = scene.NoteText.Length == 0 && !scene.LastResult.Contains("Scénario technique", StringComparison.Ordinal);
+        PressKey(root, Key.Key9, Key.Key9);
+        await settle("curseur-note-touche-9");
+        bool announced = scene.LastResult.StartsWith($"Bataille à unités cachées chargée (touche 9). {note}. ", StringComparison.Ordinal);
+        bool painted = scene.NoteText == note;
+        PressKey(root, Key.R, Key.R);
+        await settle("curseur-note-touche-r");
+        check(mainQuiet && walkQuiet && announced && painted && note.Contains("perception physique seule, sans vision", StringComparison.Ordinal)
+            && scene.LastResult.StartsWith($"Bataille à unités cachées réinitialisée (touche R). {note}. ", StringComparison.Ordinal) && scene.NoteText == note,
+            $"touche 9 : « {note} », à l'annonce du chargement et de R, et en haut à droite du plateau ; rien de tel aux touches 5 et 8");
+
+        // Projection inverse : chaque point de l'écran revient sur lui-même, et sa case contient son point du sol.
+        var inverseWatch = Stopwatch.StartNew();
+        float worstReturn = 0f;
+        int outside = 0;
+        int sampled = 0;
+        for (int rotation = 0; rotation < ViewProjection.Orientations; rotation++)
+        {
+            foreach (int notches in new[] { 0, 3 })
+            {
+                PressKey(root, Key.Home, Key.Home);
+                for (int notch = 0; notch < notches; notch++)
+                {
+                    Wheel(root, scene.BoardArea.GetCenter(), MouseButton.WheelUp);
+                }
+
+                Rect2 bounds = MapScreenBounds(scene).Intersection(scene.BoardArea);
+                for (float y = bounds.Position.Y; y < bounds.End.Y; y += 7.3f)
+                {
+                    for (float x = bounds.Position.X; x < bounds.End.X; x += 7.3f)
+                    {
+                        var point = new Vector2(x, y);
+                        Vector2 ground = scene.Projection.GroundAt(point);
+                        worstReturn = Mathf.Max(worstReturn, scene.Projection.Project(ground).DistanceTo(point));
+                        GridPosition cell = scene.Projection.CellAt(point);
+                        float width = scene.Projection.CellWidthMm;
+                        if (ground.X < (cell.Column * width) - 0.01f || ground.X > ((cell.Column + 1) * width) + 0.01f
+                            || ground.Y < (cell.Row * width) - 0.01f || ground.Y > ((cell.Row + 1) * width) + 0.01f)
+                        {
+                            outside++;
+                        }
+
+                        sampled++;
+                    }
+                }
+            }
+
+            PressKey(root, Key.Q, Key.Q);
+        }
+
+        PressKey(root, Key.Home, Key.Home);
+        inverseWatch.Stop();
+        check(sampled > 10000 && worstReturn < 0.01f && outside == 0,
+            $"projection inverse exacte : {sampled} points de l'écran, 4 orientations, 2 zooms ; chacun revient sur lui-même à {worstReturn:0.0000} px près, et sa case contient son point du sol ({outside} exception)");
+
+        // Sonde : règle à trois niveaux point par point, puis survol de la scène sous un pointeur hésitant, jugé point par
+        // point contre la règle au point même.
+        var geometryWatch = new Stopwatch();
+        var hesitantWatch = new Stopwatch();
+        var geometry = new CursorTally();
+        var hesitant = new CursorTally();
+        var clicks = new CursorTally();
+        foreach (int key in new[] { BattleScenarios.Main, BattleScenarios.Walk, BattleScenarios.Hidden })
+        {
+            PressKey(root, Key.Key0 + key, Key.Key0 + key);
+            await settle($"curseur-sonde-{key}");
+            scene.ReplayClockRunning = false;
+            for (int rotation = 0; rotation < ViewProjection.Orientations; rotation++)
+            {
+                foreach (int notches in rotation == 0 ? ProbeZoomsAtStart : ProbeZooms)
+                {
+                    PressKey(root, Key.Home, Key.Home);
+                    for (int notch = 0; notch < notches; notch++)
+                    {
+                        Wheel(root, scene.BoardArea.GetCenter(), MouseButton.WheelUp);
+                    }
+
+                    if (notches == 0)
+                    {
+                        geometryWatch.Start();
+                        GeometrySweep(scene, geometry);
+                        geometryWatch.Stop();
+                    }
+
+                    hesitantWatch.Start();
+                    HesitantSweep(root, scene, hesitant, notches == 0 && rotation < 2 ? clicks : null);
+                    hesitantWatch.Stop();
+                }
+
+                PressKey(root, Key.Q, Key.Q);
+            }
+
+            PressKey(root, Key.Home, Key.Home);
+        }
+
+        string zooms = $"zoom de départ aux 4 orientations, et {string.Join(" et ", ProbeZoomsAtStart.Where(notches => notches > 0).Select(notches => $"{notches} crans de molette"))} à l'orientation de départ";
+        GD.Print($"SMOKE INFO : sonde du curseur, balayage géométrique de la règle à trois niveaux (TargetAt), lignes tous les {GeometrySpacing:0} px, pas de 1 px, touches 5, 8 et 9, 4 orientations, zoom de départ : {geometry.Describe()} ; durée {geometryWatch.Elapsed.TotalSeconds:0.0} s");
+        GD.Print($"SMOKE INFO : sonde du curseur, pointeur hésitant (avance de 3 px, recul de 2 px) autour de chaque unité, survol de la scène, touches 5, 8 et 9, {zooms} : {hesitant.Describe()} ; durée {hesitantWatch.Elapsed.TotalSeconds:0.0} s");
+        GD.Print($"SMOKE INFO : sonde du curseur, clics : {clicks.Clicks} clics, dont {clicks.RetainedClicks} dans une bande de tolérance, {clicks.ClickMismatches} dont la cible diffère du survol ; projection inverse {inverseWatch.Elapsed.TotalSeconds:0.0} s");
+        GD.Print($"SMOKE INFO : sonde du curseur, pointeur hésitant, allers-retours A → B → A imposés par la règle, par scénario et par cibles (cumul des orientations et des zooms) : {hesitant.Pairs()}");
+        check(hesitant.Points > 50000 && hesitant.ForbiddenReturns == 0 && hesitant.Breaks == 0 && hesitant.Deviations == 0
+            && hesitant.FloorTransitions <= hesitant.MonotoneFloorChanges,
+            $"pointeur hésitant (avance de 3 px, recul de 2 px) autour de chaque unité des touches 5, 8 et 9, {zooms}, {hesitant.Points} mouvements : au-dessus du sol nu (aucune silhouette sous le pointeur), la case montrée n'est jamais lâchée tant que la règle la donne à {BattleBoard.RetentionPixels:0} px ({hesitant.Breaks} rupture) ; aucun aller-retour A → B → A interdit (les deux bascules au-dessus du sol nu, ou une rupture) ({hesitant.ForbiddenReturns}) ; {hesitant.FloorTransitions} changements de la case survolée au-dessus du sol nu, pas plus que la règle sur le même trajet sans hésitation ({hesitant.MonotoneFloorChanges}) ; chaque case survolée est celle de la règle à {BattleBoard.RetentionPixels:0} px du pointeur au plus ({hesitant.Deviations} exception) ; restent {hesitant.Imposed} allers-retours imposés par la règle, sur une silhouette ({hesitant.ImposedSameLevel} entre deux silhouettes de même niveau, {hesitant.ImposedOtherLevel} de niveaux différents, {hesitant.ImposedEntry} à l'entrée dans une silhouette), et {hesitant.Transitions.Sum()} changements en tout, contre {hesitant.MonotoneChanges} pour la règle sans hésitation");
+        check(hesitant.Judged == hesitant.Points && hesitant.Inversions == 0,
+            $"règle à trois niveaux et tolérance, sur les {hesitant.Judged} points du pointeur hésitant : aucun point où le survol, donc le clic, montre une cible d'un niveau inférieur à celui de la cible de la règle au point même (soldat du Joueur ni mort ni inconscient, puis autre unité dessinée, puis sol) ({hesitant.Inversions} inversion)");
+        check(hesitant.SilhouettePoints > 10000 && hesitant.SilhouetteMismatches == 0,
+            $"règle à trois niveaux au point même sur toute silhouette : sur les {hesitant.SilhouettePoints} points du pointeur hésitant où une silhouette contient le pointeur, la case survolée, donc celle du clic, est exactement celle de la règle au point même (niveau, puis, à niveau égal, l'unité dessinée le plus devant) ; la tolérance ne s'y applique pas ({hesitant.SilhouetteMismatches} écart, exemple : {hesitant.MismatchExample})");
+        check(clicks.Clicks >= 20 && clicks.RetainedClicks >= 5 && clicks.ClickMismatches == 0,
+            $"survol = cible du clic : {clicks.Clicks} clics au point du survol, dont {clicks.RetainedClicks} dans une bande de tolérance (case survolée gardée, autre que celle de la règle au point même) ; la case visée par le clic est chaque fois la case survolée ({clicks.ClickMismatches} écart)");
+        check(geometry.CapturedFitting > 2000 && geometry.CapturedFittingOutsideBox == 0,
+            $"boîte du curseur : sur les {geometry.CapturedFitting} points du balayage retenus par la silhouette d'une unité contenue dans sa case, le pointeur est chaque fois dans la boîte filaire du curseur, qui entoure l'unité ({geometry.CapturedFittingOutsideBox} exception) ; unités plus larges que leur case : {geometry.CapturedOutsideBox - geometry.CapturedFittingOutsideBox} points hors de la boîte sur {geometry.Captured - geometry.CapturedFitting}");
+
+        // Pointeur immobile, vue ou unités montrées qui changent : la case survolée est relue sous le pointeur.
+        var staleChecks = new List<(string What, bool Fresh)>();
+        void Fresh(string what) => staleChecks.Add((what, scene.Pointer is Vector2 pointer && Judge(scene, pointer, scene.Hovered).Faithful));
+        PressKey(root, Key.Key8, Key.Key8);
+        await settle("curseur-fraicheur-touche-8");
+        KnownUnit walker = scene.View.Units.Single(unit => unit.Id == new UnitId("P1"));
+        Vector2 head = scene.Projection.Project(scene.Projection.CellCenterMm(walker.Position), walker.HeightMm * 0.95f) + new Vector2(3f, 0f);
+        Move(root, head);
+        Fresh("survol de la tête de P1");
+        Wheel(root, head, MouseButton.WheelUp);
+        Fresh("molette");
+        PressKey(root, Key.Q, Key.Q);
+        Fresh("Q");
+        PressKey(root, Key.E, Key.E);
+        Fresh("E");
+        PressKey(root, Key.Right, Key.Right);
+        Fresh("flèche");
+        PressKey(root, Key.KpAdd, Key.KpAdd);
+        Fresh("+ du pavé");
+        Vector2 dragStart = scene.Pointer ?? head;
+        GridPosition? beforeDrag = scene.Hovered;
+        Drag(root, dragStart, dragStart + new Vector2(37f, 23f));
+        Fresh($"glissé du bouton du milieu ({(scene.Hovered == beforeDrag ? "même case" : "autre case")})");
+        PressKey(root, Key.Home, Key.Home);
+        Fresh("Origine");
+        PressKey(root, Key.Key9, Key.Key9);
+        await settle("curseur-fraicheur-touche-9");
+        scene.ReplayClockRunning = false;
+        Click(root, Aim(scene, new GridPosition(1, 1)));
+        Click(root, Aim(scene, new GridPosition(6, 1)));
+        bool replaying = scene.Replaying;
+        Vector2 onPath = scene.Projection.Project(scene.Projection.CellCenterMm(new GridPosition(2, 1)), 1100f);
+        Move(root, onPath);
+        Fresh("relecture, pas 1");
+        scene.AdvanceReplay();
+        Fresh("relecture, pas 2");
+        scene.AdvanceReplay();
+        Fresh("relecture, pas 3");
+        scene.AdvanceReplay();
+        Fresh("fin de la relecture");
+        await settle("curseur-fraicheur-fin");
+        check(replaying && !scene.Replaying && staleChecks.All(item => item.Fresh),
+            $"pointeur immobile : après chaque changement de vue ou des unités montrées, la case survolée est relue sous le pointeur, fidèle à la règle (exactement la règle au point même sur une silhouette ; ailleurs, à {BattleBoard.RetentionPixels:0} px au plus, sans inversion de niveau) ({string.Join(", ", staleChecks.Select(item => $"{item.What} {(item.Fresh ? "oui" : "NON")}"))})");
+
+        // Frontières, aux quatre orientations et à deux zooms (touche 9, état de départ) : entre deux cases du sol, et entre
+        // le sol et la silhouette de P4. Entre deux cases du sol, de même niveau, le survol ne change qu'une fois à l'aller,
+        // un peu au-delà de la frontière, et une fois au retour, un peu en deçà. Vers la silhouette de P4, de niveau
+        // supérieur au sol, il change dès le premier point dans la silhouette, et au retour un peu en deçà de son bord. Un
+        // clic dans la bande de tolérance vise la case survolée.
+        PressKey(root, Key.R, Key.R);
+        await settle("curseur-frontieres");
+        KnownUnit four = scene.View.Units.Single(unit => unit.Id == new UnitId("P4"));
+        var floorReport = new List<string>();
+        var silhouetteReport = new List<string>();
+        bool floorOk = true;
+        bool silhouetteOk = true;
+        for (int rotation = 0; rotation < ViewProjection.Orientations; rotation++)
+        {
+            foreach (int notches in new[] { 0, 3 })
+            {
+                PressKey(root, Key.Home, Key.Home);
+                for (int notch = 0; notch < notches; notch++)
+                {
+                    Wheel(root, scene.BoardArea.GetCenter(), MouseButton.WheelUp);
+                }
+
+                Crossing? floor = FloorCrossing(root, scene);
+                floorOk &= floor is { Clean: true };
+                floorReport.Add(floor?.Text ?? $"orientation {rotation} : aucune frontière dégagée");
+                Crossing? body = SilhouetteCrossing(root, scene, four);
+                silhouetteOk &= body is { Clean: true };
+                silhouetteReport.Add(body?.Text ?? $"orientation {rotation} : aucune frontière dégagée");
+            }
+
+            PressKey(root, Key.Q, Key.Q);
+        }
+
+        PressKey(root, Key.Home, Key.Home);
+        check(floorOk, $"frontière entre deux cases du sol, aux 4 orientations et à 2 zooms : un seul changement à l'aller, du 2e au 6e point au-delà de la frontière, un seul au retour, du 2e au 6e point en deçà ; à chaque pas, règle à {BattleBoard.RetentionPixels:0} px au plus, sans inversion de niveau ({string.Join(" ; ", floorReport)})");
+        check(silhouetteOk, $"frontière entre le sol et la silhouette de P4, soldat du Joueur, de niveau supérieur au sol (règle à trois niveaux), aux 4 orientations et à 2 zooms : à l'aller, un seul changement, dès le premier point dans la silhouette (+0 px) ; au retour, un seul, du 2e au 6e point en deçà de son bord ; à chaque pas, la règle au point même dans la silhouette, à {BattleBoard.RetentionPixels:0} px au plus au-dessus du sol nu, sans inversion de niveau ({string.Join(" ; ", silhouetteReport)})");
+
+        // Clic dans la bande de tolérance, au retour de la silhouette de P4 : le survol garde P4, de niveau supérieur au
+        // sol que la règle donne au point même ; le clic vise la case survolée et sélectionne P4. Puis, sur une frontière du
+        // sol, le clic vise la case survolée, qui reçoit la réponse d'une case vide.
+        Crossing? retainedBody = SilhouetteCrossing(root, scene, four, stopBack: true);
+        GridPosition? shownBody = scene.Hovered;
+        GridPosition? ruleBody = scene.Pointer is Vector2 bodyPoint ? scene.PickAt(bodyPoint) : null;
+        Click(root, scene.Pointer ?? Vector2.Zero);
+        await settle("curseur-clic-tolerance-p4");
+        GridPosition? bodyClickCell = scene.LastClickCell;
+        UnitId? bodySelected = scene.Selected;
+        bool bodyClick = retainedBody is { Clean: true } && shownBody == four.Position && ruleBody != four.Position
+            && bodyClickCell == four.Position && bodySelected == four.Id;
+        RightClick(root, scene.Pointer ?? Vector2.Zero);
+        Crossing? retainedFloor = FloorCrossing(root, scene, stopForward: true);
+        GridPosition? shownFloor = scene.Hovered;
+        GridPosition? ruleFloor = scene.Pointer is Vector2 floorPoint ? scene.PickAt(floorPoint) : null;
+        Click(root, scene.Pointer ?? Vector2.Zero);
+        await settle("curseur-clic-tolerance-sol");
+        check(bodyClick && retainedFloor is { Clean: true } && shownFloor is GridPosition kept && ruleFloor != kept
+            && scene.LastClickCell == kept && scene.LastResult == $"Aucune unité connue en {kept} : aucune sélection.",
+            $"clic dans la bande de tolérance : au retour de la silhouette de P4, survol {shownBody}, règle au point même {ruleBody} (sol), clic sur {bodyClickCell}, sélection {bodySelected?.ToString() ?? "aucune"} ; à l'aller sur une frontière du sol, survol {shownFloor}, règle au point même {ruleFloor}, le clic vise {scene.LastClickCell} ({scene.LastResult})");
+
+        // Règle à trois niveaux contre la tolérance, cas du relecteur (touche 8, orientation de départ). A : P1 sélectionnée,
+        // pointeur venu d'une case du sol de sa zone par pas de 2 px, puis 1 px dans la silhouette de H1 : le survol passe
+        // sur H1 dès ce pixel, et le clic vise H1, dont la sélection est refusée, sans ordre de marche vers la case du sol.
+        // B : sans sélection, pointeur venu de la silhouette de H1, puis 1 px dans celle de P6, soldat du Joueur : le survol
+        // passe sur P6, et le clic sélectionne P6.
+        PressKey(root, Key.Key8, Key.Key8);
+        await settle("curseur-niveaux-touche-8");
+        PressKey(root, Key.Home, Key.Home);
+        KnownUnit firstSoldier = scene.View.Units.Single(unit => unit.Id == new UnitId("P1"));
+        KnownUnit guard = scene.View.Units.Single(unit => unit.Id == H1);
+        KnownUnit sixth = scene.View.Units.Single(unit => unit.Id == new UnitId("P6"));
+        Click(root, Aim(scene, firstSoldier.Position));
+        ReachableZone? reach = scene.Selected == firstSoldier.Id && scene.Zone is { Accepted: true } accepted ? accepted : null;
+        Rim? fromFloor = reach is ReachableZone reachable
+            ? RimOf(scene, guard, (cell, holder) => holder is null && cell is GridPosition floorCell && floorCell != guard.Position && reachable.Contains(floorCell))
+            : null;
+        bool floorToGuard = false;
+        string floorToGuardText = "aucun bord de la silhouette de H1 bordé par une case du sol de la zone de P1";
+        if (fromFloor is Rim a)
+        {
+            GridPosition? approached = Approach(root, scene, a);
+            Move(root, a.Inside);
+            GridPosition? entered = scene.Hovered;
+            WalkResult? walkBefore = scene.LastWalk;
+            Click(root, a.Inside);
+            await settle("curseur-niveaux-h1-depuis-le-sol");
+            GridPosition stayed = scene.View.Units.Single(unit => unit.Id == firstSoldier.Id).Position;
+            bool walked = !ReferenceEquals(walkBefore, scene.LastWalk);
+            floorToGuard = approached == a.Cell && entered == guard.Position && scene.PickAt(a.Inside) == guard.Position
+                && scene.LastClickCell == guard.Position && !walked && stayed == firstSoldier.Position && scene.Selected == firstSoldier.Id
+                && scene.LastResult == "Sélection de H1 refusée : unité d'un autre camp que le Joueur.";
+            floorToGuardText = $"P1 sélectionnée en {firstSoldier.Position}, pointeur venu de la case du sol {a.Cell} de sa zone par pas de 2 px (survol {approached?.ToString() ?? "aucun"}), puis 1 px dans la silhouette de H1 en {guard.Position} : survol {entered?.ToString() ?? "aucun"}, clic sur {scene.LastClickCell?.ToString() ?? "aucune case"}, {(walked ? "ORDRE DE MARCHE" : "aucun ordre de marche")}, P1 en {stayed}, sélection {scene.Selected?.ToString() ?? "aucune"}, « {scene.LastResult} »";
+        }
+
+        RightClick(root, scene.BoardArea.Position + new Vector2(4f, 4f));
+        Rim? fromGuard = RimOf(scene, sixth, (cell, holder) => holder?.Id == guard.Id && cell == guard.Position);
+        bool guardToSixth = false;
+        string guardToSixthText = "aucun bord de la silhouette de P6 bordé par celle de H1";
+        if (fromGuard is Rim b)
+        {
+            GridPosition? approached = Approach(root, scene, b);
+            Move(root, b.Inside);
+            GridPosition? entered = scene.Hovered;
+            Click(root, b.Inside);
+            await settle("curseur-niveaux-p6-depuis-h1");
+            guardToSixth = approached == guard.Position && entered == sixth.Position && scene.PickAt(b.Inside) == sixth.Position
+                && scene.LastClickCell == sixth.Position && scene.Selected == sixth.Id;
+            guardToSixthText = $"sans sélection, pointeur venu de la silhouette de H1 par pas de 2 px (survol {approached?.ToString() ?? "aucun"}), puis 1 px dans celle de P6 en {sixth.Position} : survol {entered?.ToString() ?? "aucun"}, clic sur {scene.LastClickCell?.ToString() ?? "aucune case"}, sélection {scene.Selected?.ToString() ?? "aucune"}, « {scene.LastResult} »";
+        }
+
+        RightClick(root, scene.BoardArea.Position + new Vector2(4f, 4f));
+        check(floorToGuard && guardToSixth,
+            $"règle à trois niveaux et tolérance, cas du relecteur (touche 8, orientation {scene.Projection.Rotation}) : dès que le pointeur est sur une silhouette, le survol est la cible de la règle au point même, jamais une cible de niveau inférieur gardée par la tolérance ; A, sol puis H1 : {floorToGuardText} ; B, H1 puis P6 : {guardToSixthText}");
+
+        // Deux soldats du Joueur qui se recouvrent, de même niveau (contre-relecture, décision M2 §2.2 : à priorité égale,
+        // l'unité dessinée le plus devant l'emporte) : touche 5, P2 derrière P3 ; touche 8, P5 derrière P6. Pointeur venu
+        // d'ailleurs sur un point où la règle donne l'unité de derrière, puis porté de 3 px sur un pixel commun aux deux
+        // silhouettes, où la règle donne l'unité dessinée devant : le survol passe sur celle-ci, et le clic la sélectionne.
+        // La tolérance, qui donnerait encore l'unité de derrière à 3 px, ne s'applique pas sur une silhouette.
+        var frontReport = new List<string>();
+        bool frontOk = true;
+        foreach ((int key, string backId, string frontId) in new[] { (BattleScenarios.Main, "P2", "P3"), (BattleScenarios.Walk, "P5", "P6") })
+        {
+            PressKey(root, Key.Key0 + key, Key.Key0 + key);
+            await settle($"curseur-devant-touche-{key}");
+            PressKey(root, Key.Home, Key.Home);
+            KnownUnit back = scene.View.Units.Single(unit => unit.Id == new UnitId(backId));
+            KnownUnit front = scene.View.Units.Single(unit => unit.Id == new UnitId(frontId));
+            (Vector2 Q, Vector2 P)? overlap = null;
+            int turns = 0;
+            for (; turns < ViewProjection.Orientations; turns++)
+            {
+                overlap = FrontOverlap(scene, back, front);
+                if (overlap is not null)
+                {
+                    break;
+                }
+
+                PressKey(root, Key.Q, Key.Q);
+            }
+
+            if (overlap is not (Vector2 q, Vector2 p))
+            {
+                frontOk = false;
+                frontReport.Add($"touche {key} : aucun pixel commun aux silhouettes de {backId} et {frontId} où la règle donne {frontId}, à 3 px d'un point où elle donne {backId}");
+                continue;
+            }
+
+            int rotation = scene.Projection.Rotation;
+            bool inFront = DepthOf(scene, front) > DepthOf(scene, back);
+            RightClick(root, scene.BoardArea.Position + new Vector2(4f, 4f));
+            Move(root, scene.BoardArea.Position + new Vector2(4f, 4f));
+            Move(root, q);
+            GridPosition? atQ = scene.Hovered;
+            Move(root, p);
+            GridPosition? atP = scene.Hovered;
+            (GridPosition? ruleCell, KnownUnit? ruleUnit) = scene.TargetAt(p);
+            Click(root, p);
+            await settle($"curseur-devant-clic-{key}");
+            bool ok = inFront && atQ == back.Position && atP == front.Position && ruleCell == front.Position && ruleUnit?.Id == front.Id
+                && scene.LastClickCell == front.Position && scene.Selected == front.Id;
+            frontOk &= ok;
+            frontReport.Add($"touche {key}, orientation {rotation} : pointeur venu d'ailleurs en {q.Round()} (règle {backId}, survol {atQ?.ToString() ?? "aucun"}), puis porté de 3 px en {p.Round()}, pixel commun aux silhouettes de {backId} et {frontId}, {frontId} dessinée devant ({(inFront ? "oui" : "NON")}) : règle {ruleCell?.ToString() ?? "aucune"} ({ruleUnit?.Id.ToString() ?? "sol"}), survol {atP?.ToString() ?? "aucun"}, clic sur {scene.LastClickCell?.ToString() ?? "aucune case"}, sélection {scene.Selected?.ToString() ?? "aucune"}");
+            RightClick(root, scene.BoardArea.Position + new Vector2(4f, 4f));
+            for (int turn = turns; turn > 0 && turn < ViewProjection.Orientations; turn++)
+            {
+                PressKey(root, Key.Q, Key.Q);
+            }
+
+            PressKey(root, Key.Home, Key.Home);
+        }
+
+        check(frontOk,
+            $"règle à trois niveaux au point même, à niveau égal (décision M2 : l'unité dessinée le plus devant l'emporte), deux soldats du Joueur qui se recouvrent ; la case gardée par la tolérance n'est pas montrée sur une silhouette : {string.Join(" ; ", frontReport)}");
+
+        // Bord de la carte (touche 9) : la dernière case reste survolée jusqu'à 3 px au-delà ; au-delà, plus rien, et un
+        // clic reçoit « Clic hors de la carte ».
+        PressKey(root, Key.Key9, Key.Key9);
+        await settle("curseur-bord-touche-9");
+        var corner = new GridPosition(scene.View.Map.Columns - 1, 0);
+        Vector2 inside = scene.ScreenPointOf(corner);
+        Vector2 outward = (inside - scene.ScreenPointOf(new GridPosition(corner.Column - 1, 0))).Normalized();
+        int edge = Enumerable.Range(0, 200).First(step => scene.PickAt(inside + (outward * step)) is null);
+        Move(root, scene.BoardArea.Position + new Vector2(4f, 4f));
+        var edgeSequence = new List<GridPosition?>();
+        for (int step = edge - 6; step <= edge + 6; step++)
+        {
+            Move(root, inside + (outward * step));
+            edgeSequence.Add(scene.Hovered);
+        }
+
+        bool keptBeyond = edgeSequence[6] == corner && edgeSequence[7] == corner && edgeSequence[12] is null && edgeSequence.Take(6).All(cell => cell == corner);
+
+        // Revenu de l'extérieur à 1 px au-delà du bord : rien n'est gardé, la règle au point même ne donne rien.
+        Move(root, inside + (outward * (edge + 1)));
+        bool nothingFromOutside = scene.Hovered is null;
+
+        // Parti de l'intérieur, par pas de 1 px, jusqu'à 1 px au-delà du bord : la case reste survolée, et le clic la vise.
+        Move(root, inside);
+        for (int step = 1; step <= edge + 1; step++)
+        {
+            Move(root, inside + (outward * step));
+        }
+
+        Click(root, inside + (outward * (edge + 1)));
+        await settle("curseur-bord-tolerance");
+        bool edgeClick = scene.LastClickCell == corner && scene.LastResult == $"Aucune unité connue en {corner} : aucune sélection.";
+        string edgeResult = scene.LastResult;
+        Vector2 far = inside + (outward * (edge + 12));
+        Move(root, far);
+        Click(root, far);
+        await settle("curseur-bord-hors-carte");
+        check(keptBeyond && nothingFromOutside && edgeClick && scene.Hovered is null && scene.LastResult == "Clic hors de la carte : aucune sélection.",
+            $"bord de la carte, case {corner} : en sortant, survolée jusqu'à 1 px au-delà du bord au moins, plus rien 6 px au-delà (de 6 px en deçà à 6 px au-delà, pas de 1 px : {string.Join(" ", edgeSequence.Select(cell => cell?.ToString() ?? "rien"))}) ; en revenant de l'extérieur à 1 px au-delà, rien ; un clic 1 px au-delà, en sortant, vise {corner} ({edgeResult}) ; 12 px au-delà, aucun survol et « {scene.LastResult} »");
+
+        // Pendant la relecture (touche 9, essai 1) : hésitation sur le bord de la silhouette de P1 en marche, du côté du
+        // sol nu, sans basculement ; à chaque pas rejoué et à la fin, la case survolée est relue ; les coordonnées suivent.
+        PressKey(root, Key.R, Key.R);
+        await settle("curseur-relecture-touche-r");
+        Click(root, Aim(scene, new GridPosition(1, 1)));
+        await settle("curseur-relecture-p1");
+        Click(root, Aim(scene, new GridPosition(6, 1)));
+        await settle("curseur-relecture-pas-1");
+        KnownUnit moving = scene.DisplayedUnits.Single(unit => unit.Id == new UnitId("P1"));
+        Vector2 torsoAt = scene.Projection.Project(scene.Projection.CellCenterMm(moving.Position), moving.HeightMm * 0.6f);
+        int rim = Enumerable.Range(0, 120).First(step => scene.PickAt(torsoAt + new Vector2(step, 0f)) != moving.Position);
+        Move(root, scene.BoardArea.Position + new Vector2(4f, 4f));
+        for (int step = 0; step <= rim - 2; step++)
+        {
+            Move(root, torsoAt + new Vector2(step, 0f));
+        }
+
+        var replayHover = new List<GridPosition?>();
+        for (int wobble = 0; wobble < 12; wobble++)
+        {
+            Move(root, torsoAt + new Vector2(rim + (wobble % 2 == 0 ? 1f : -2f), 0f));
+            replayHover.Add(scene.Hovered);
+        }
+
+        bool steady = scene.Replaying && replayHover.All(cell => cell == moving.Position) && scene.PickAt(torsoAt + new Vector2(rim + 1f, 0f)) != moving.Position
+            && scene.TargetAt(torsoAt + new Vector2(rim + 1f, 0f)).Unit is null;
+        await settle("curseur-relecture-hesitation");
+        bool tagDuring = scene.CursorText == moving.Position.ToString();
+        var replayFresh = new List<bool>();
+        for (int turn = 0; scene.Replaying && turn < 50; turn++)
+        {
+            scene.AdvanceReplay();
+            replayFresh.Add(scene.Pointer is Vector2 replayPointer && Judge(scene, replayPointer, scene.Hovered).Faithful);
+        }
+
+        await settle("curseur-relecture-fin");
+        check(steady && tagDuring && replayFresh.Count >= 2 && replayFresh.All(fresh => fresh)
+            && scene.CursorText == (scene.Hovered?.ToString() ?? string.Empty),
+            $"pendant la relecture : hésitation de 1 px au-delà (sol nu) et 2 px en deçà du bord de la silhouette de P1, en marche : le survol reste sur sa case {moving.Position}, coordonnées affichées ; à chaque pas suivant et à la fin, la case survolée est relue sous le pointeur, fidèle à la règle ({replayFresh.Count} pas), coordonnées de la case survolée ({(scene.CursorText.Length == 0 ? "aucune case survolée, aucune coordonnée" : scene.CursorText)})");
+
+        // Coordonnées et curseur réellement peint : pointeur sur la tête de P1 (touche 8), au-dessus d'une autre case du
+        // sol ; puis sur une case vide ; puis hors du plateau. Les marques du curseur sont relevées dans la routine qui les
+        // peint, et comparées au losange de la case calculé ici.
+        PressKey(root, Key.Key8, Key.Key8);
+        await settle("curseur-coordonnees-touche-8");
+        KnownUnit one = scene.View.Units.Single(unit => unit.Id == new UnitId("P1"));
+        Vector2 onHead = scene.Projection.Project(scene.Projection.CellCenterMm(one.Position), one.HeightMm * 0.95f);
+        Move(root, onHead);
+        await settle("curseur-coordonnees-tete-p1");
+        bool headTag = scene.Hovered == one.Position && scene.Projection.CellAt(onHead) != one.Position
+            && scene.CursorText == one.Position.ToString() && CursorPainted(scene, one.Position) && scene.CursorBoxColor == CursorYellow
+            && scene.CursorHeightMm >= one.HeightMm * 1.05f;
+        var empty = new GridPosition(6, 0);
+        Move(root, Aim(scene, empty));
+        await settle("curseur-coordonnees-case-vide");
+        bool floorTag = scene.Hovered == empty && scene.CursorText == "(6,0)" && CursorPainted(scene, empty) && scene.CursorBoxColor == CursorYellow
+            && Mathf.IsEqualApprox(scene.CursorHeightMm, scene.Projection.CellWidthMm);
+        Move(root, scene.Interface.Banner.GetGlobalRect().GetCenter());
+        await settle("curseur-coordonnees-bandeau");
+        check(headTag && floorTag && scene.Hovered is null && scene.CursorText.Length == 0 && scene.CursorMarks.Count == 0 && scene.CursorBoxColor is null,
+            $"coordonnées et curseur réellement peint : pointeur sur la tête de P1, au-dessus de la case du sol {scene.Projection.CellAt(onHead)} : « {one.Position} » affiché ; peints au sol sur le losange de {one.Position}, et sur lui seul : voile de la teinte du curseur (opacité {CursorVeilOpacity:0.00}), contour d'encre ({CursorInkPixels:0} px), contour de la teinte du curseur ({CursorOutlinePixels:0} px) ; boîte du curseur peinte dans la teinte du curseur, haute de la boîte de sélection de P1 ; sur la case vide (6,0) : « (6,0) », mêmes marques sur son losange, boîte d'une case ; pointeur sur le bandeau : ni coordonnées, ni marque, ni boîte");
+
+        // Distinction entre sélection et ciblage, par les couleurs réellement peintes : P1 sélectionnée, une autre case
+        // survolée ; puis P1 survolée ; puis désélectionnée.
+        Click(root, Aim(scene, one.Position));
+        Move(root, Aim(scene, empty));
+        await settle("curseur-selection-et-ciblage");
+        KnownUnit bystander = scene.DisplayedUnits.First(unit => unit.Id != one.Id);
+        bool apart = scene.Selected == one.Id && scene.SelectionBoxed == one.Id && scene.SelectionBoxColor == SelectionYellow
+            && CursorPainted(scene, empty) && scene.CursorBoxColor == CursorYellow && scene.CursorText == "(6,0)"
+            && scene.LabelColorOf(one.Id) == SelectionYellow && scene.LabelColorOf(bystander.Id) == LabelWhite;
+        Move(root, onHead);
+        await settle("curseur-selection-survolee");
+        bool together = scene.SelectionBoxed == one.Id && scene.SelectionBoxColor == SelectionYellow
+            && CursorPainted(scene, one.Position) && scene.CursorBoxColor == CursorYellow && scene.CursorText == one.Position.ToString();
+        RightClick(root, onHead);
+        await settle("curseur-deselection");
+        check(apart && together && scene.SelectionBoxed is null && scene.SelectionBoxColor is null && CursorPainted(scene, one.Position)
+            && scene.LabelColorOf(one.Id) == LabelWhite,
+            $"sélection et ciblage distincts, couleurs relevées au dessin : P1 sélectionnée, boîte de sélection peinte en jaune pur {SelectionYellow} et étiquette de P1 dans ce jaune, sans marque du curseur sur sa case, pendant que (6,0) survolée reçoit les marques du curseur, sa boîte peinte en {CursorYellow} et « (6,0) » ; étiquette de {bystander.Id}, non sélectionnée, en blanc ; P1 survolée : marques et coordonnées sur sa case, boîte de sélection maintenue ; clic droit : plus de boîte de sélection, étiquette de P1 en blanc, le ciblage reste");
+
+        // Non-fuite : à l'emplacement de H1, cachée (touche 9, état de départ, orientation de départ), le curseur répond
+        // comme sur une case vide. Aucun point de sa silhouette ne la retient. Sa case reçoit les marques du curseur, une
+        // boîte d'une case et ses coordonnées, sans étiquette ni atténuation d'unité, comme le témoin (2,1). Ce témoin est
+        // géométriquement équivalent à (4,1) pour tout ce qui est devant lui : case du couloir de la rangée 1, avec deux
+        // cubes devant elle, (2,2) et (3,2), comme (4,2) et (5,2) devant (4,1), rendus transparents tant qu'elle est
+        // désignée ; aucune unité connue sur la diagonale de l'écran sous elle ((4,3), (5,4), (6,5), (7,6)). Écartés :
+        // (6,1), sans cube devant elle ; (5,1), sans cube en (6,2) ; (3,1), avec P4 et P3 sur sa diagonale. Sans
+        // désignation, les cubes devant (4,1) restent opaques : une fuite de H1 dans le calcul des volumes gênants les
+        // rendrait transparents. Une fois H1 révélée, sa case répond autrement : la comparaison distingue bien une unité
+        // dessinée.
+        PressKey(root, Key.Key9, Key.Key9);
+        await settle("curseur-non-fuite-touche-9");
+        var h1Cell = new GridPosition(4, 1);
+        var witness = new GridPosition(2, 1);
+        Vector2 h1Ground = scene.Projection.CellCenterMm(h1Cell);
+        Vector2[] wouldBe = [.. from share in new[] { 0.1f, 0.3f, 0.5f, 0.7f, 0.9f }
+                                from offset in new[] { -150f, 0f, 150f }
+                                select scene.Projection.Project(h1Ground + new Vector2(offset, 0f), 1800f * share)];
+        bool neverCaptured = true;
+        foreach (Vector2 point in wouldBe)
+        {
+            Move(root, scene.BoardArea.Position + new Vector2(4f, 4f));
+            Move(root, point);
+            neverCaptured &= scene.PickedUnitAt(point) is null && scene.Hovered == scene.PickAt(point)
+                && (scene.Hovered is null || scene.Hovered == scene.Projection.CellAt(point));
+        }
+
+        (GridPosition? Hovered, string Tag, float Height, string Detail, int Fading, bool Painted) Cursor(GridPosition cell) =>
+            (scene.Hovered, scene.CursorText, scene.CursorHeightMm, scene.HoverDetailText, scene.MaskingUnits.Count, CursorPainted(scene, cell));
+        HashSet<GridPosition> TransparentCells() => [.. scene.MaskingVolumes.Select(volume => volume.Cell)];
+        static GridPosition[] Front(GridPosition cell) => [new(cell.Column, cell.Row + 1), new(cell.Column + 1, cell.Row + 1)];
+        Move(root, scene.Interface.Banner.GetGlobalRect().GetCenter());
+        await settle("curseur-non-fuite-sans-survol");
+        bool opaqueWithoutCursor = !Front(h1Cell).Any(TransparentCells().Contains);
+        Move(root, Aim(scene, h1Cell));
+        await settle("curseur-non-fuite-case-h1");
+        var atHidden = Cursor(h1Cell);
+        bool hiddenFront = Front(h1Cell).All(TransparentCells().Contains);
+        Move(root, Aim(scene, witness));
+        await settle("curseur-non-fuite-temoin");
+        var atWitness = Cursor(witness);
+        bool witnessFront = Front(witness).All(TransparentCells().Contains);
+        float oneCell = scene.Projection.CellWidthMm;
+        int orientation = scene.Projection.Rotation;
+        bool likeEmpty = neverCaptured && orientation == 0 && atHidden == (h1Cell, "(4,1)", oneCell, string.Empty, 0, true)
+            && atWitness == (witness, "(2,1)", oneCell, string.Empty, 0, true) && hiddenFront && witnessFront && opaqueWithoutCursor;
+        Click(root, Aim(scene, new GridPosition(1, 1)));
+        Click(root, Aim(scene, new GridPosition(6, 1)));
+        scene.FinishReplay();
+        Move(root, Aim(scene, h1Cell));
+        await settle("curseur-non-fuite-h1-revelee");
+        var atRevealed = Cursor(h1Cell);
+        check(likeEmpty && scene.View.Units.Any(unit => unit.Id == H1) && atRevealed.Hovered == h1Cell && atRevealed.Height > oneCell
+            && atRevealed.Detail.StartsWith("H1 — Hostile", StringComparison.Ordinal),
+            $"non-fuite du curseur (orientation {orientation}) : à l'emplacement de H1 cachée, aucun des {wouldBe.Length} points de sa silhouette ne la retient (case du sol sous le point visée, ou rien hors de la carte) ; sa case (4,1) reçoit les marques du curseur, une boîte d'une case ({atHidden.Height:0} mm) et « (4,1) », sans étiquette ni atténuation d'unité, comme le témoin (2,1), géométriquement équivalent devant lui (couloir de la rangée 1, deux cubes devant, aucune unité connue sur sa diagonale de l'écran) ; cubes devant la case désignée, rendus transparents : (4,2) et (5,2) pour (4,1) ({(hiddenFront ? "oui" : "NON")}), (2,2) et (3,2) pour (2,1) ({(witnessFront ? "oui" : "NON")}) ; sans désignation, (4,2) et (5,2) restent opaques ({(opaqueWithoutCursor ? "oui" : "NON")}) ; H1 révélée, sa case reçoit une boîte haute de {atRevealed.Height:0} mm et l'étiquette de H1");
+
+        PressKey(root, Key.Escape, Key.Escape);
+        await settle("curseur-touche-echap");
+        check(tree.CurrentScene is PrototypeScene { Scenario: 1 }, $"touche Échap après les contrôles du curseur : retour au prototype ({tree.CurrentScene?.Name ?? "aucune scène"})");
+        GD.Print($"SMOKE INFO : contrôles du curseur, durée totale {cursorWatch.Elapsed.TotalSeconds:0.0} s, dont sonde {geometryWatch.Elapsed.TotalSeconds + hesitantWatch.Elapsed.TotalSeconds:0.0} s");
+    }
+
+    /// <summary>Zooms de la sonde du pointeur hésitant, en crans de molette : à l'orientation de départ, puis aux trois autres.</summary>
+    private static readonly int[] ProbeZoomsAtStart = [0, 3];
+
+    private static readonly int[] ProbeZooms = [0];
+
+    /// <summary>Écart, en pixels, entre deux lignes du balayage géométrique.</summary>
+    private const float GeometrySpacing = 48f;
+
+    /// <summary>Teinte du curseur de Kowlting (COULEUR_CURSEUR), attendue au dessin du curseur.</summary>
+    private static readonly Color CursorYellow = new(0.95f, 0.95f, 0.35f);
+
+    /// <summary>Jaune pur du marqueur de sélection de Kowlting (COULEUR_MARQUEUR_DE_SELECTION), attendu au dessin de la sélection.</summary>
+    private static readonly Color SelectionYellow = new(1f, 1f, 0f);
+
+    /// <summary>Blanc des étiquettes d'unité non sélectionnée.</summary>
+    private static readonly Color LabelWhite = new(1f, 1f, 1f);
+
+    // Marques du curseur au sol, attendues telles que le correctif ergonomique les fixe, écrites ici en clair comme les
+    // teintes ci-dessus, sans relire les constantes du plateau : un voile rendu invisible (opacité nulle), un trait
+    // aminci ou une encre changée font échouer le contrôle au lieu de le suivre.
+    private const float CursorVeilOpacity = 0.42f;
+    private const float CursorInkPixels = 7f;
+    private const float CursorOutlinePixels = 3f;
+
+    /// <summary>Encre du contour du curseur, la même que celle des cartouches et des traits du plateau.</summary>
+    private static readonly Color CursorInk = new(0.03f, 0.03f, 0.04f);
+
+    /// <summary>
+    /// Le curseur réellement peint au sol est-il celui de la case ? Trois marques, relevées dans la routine de dessin qui
+    /// les peint : le voile, polygone rempli de la teinte du curseur à l'opacité <see cref="CursorVeilOpacity"/>, puis le
+    /// contour d'encre (<see cref="CursorInkPixels"/> px) et le contour de la teinte du curseur
+    /// (<see cref="CursorOutlinePixels"/> px) ; chacune sur le losange au sol de la case, calculé ici par la projection de
+    /// ses quatre coins, à 0,5 px près.
+    /// </summary>
+    private static bool CursorPainted(BattleScene scene, GridPosition cell)
+    {
+        float width = scene.Projection.CellWidthMm;
+        Vector2[] diamond =
+        [
+            .. new Vector2[]
+            {
+                new(cell.Column * width, cell.Row * width), new((cell.Column + 1) * width, cell.Row * width),
+                new((cell.Column + 1) * width, (cell.Row + 1) * width), new(cell.Column * width, (cell.Row + 1) * width),
+            }.Select(corner => scene.Projection.Project(corner)),
+        ];
+        bool onDiamond((Vector2[] Polygon, Color Color, float Width) mark) =>
+            mark.Polygon.Length == diamond.Length && diamond.All(corner => mark.Polygon.Any(point => point.DistanceTo(corner) <= 0.5f));
+        return scene.CursorMarks is [var veil, var ink, var outline]
+            && veil.Width == 0f && veil.Color == (CursorYellow with { A = CursorVeilOpacity })
+            && ink.Width == CursorInkPixels && ink.Color == CursorInk
+            && outline.Width == CursorOutlinePixels && outline.Color == CursorYellow
+            && scene.CursorMarks.All(onDiamond);
+    }
+
+    /// <summary>
+    /// Niveau d'une cible dans la règle à trois niveaux (décision M2, option B), recalculé ici à partir de la règle écrite,
+    /// sans passer par le plateau : 2 pour un soldat du Joueur ni mort ni inconscient, 1 pour toute autre unité dessinée,
+    /// corps compris, 0 pour le sol (<paramref name="unit"/> nulle).
+    /// </summary>
+    private static int RuleLevel(KnownUnit? unit) =>
+        unit is null ? 0 : unit.Side == Side.Player && unit.Condition is not (UnitCondition.Dead or UnitCondition.Unconscious) ? 2 : 1;
+
+    /// <summary>
+    /// Survol en un point, jugé contre la règle à trois niveaux au point même. <c>Shown</c> : case montrée. <c>Rule</c> et
+    /// <c>RuleUnit</c> : case de la règle au point même, et unité dont la silhouette la retient (<c>null</c> sur le sol nu
+    /// ou hors de la carte). <c>Near</c> : la case montrée est celle de la règle au point même, ou à
+    /// <see cref="BattleBoard.RetentionPixels"/> px au plus, dans huit directions, comme la tolérance. <c>Inverted</c> : la
+    /// case montrée n'est pas celle de la règle au point même, et tous les points à <see cref="BattleBoard.RetentionPixels"/>
+    /// px qui la donnent la donnent avec un niveau inférieur à celui de la cible au point même. <c>Holder</c> : unité qui
+    /// retient la case montrée, au point même ou au point de plus haut niveau parmi ceux de la tolérance (<c>null</c> pour
+    /// le sol).
+    /// </summary>
+    private readonly record struct HoverVerdict(GridPosition? Shown, GridPosition? Rule, KnownUnit? RuleUnit, bool Near, bool Inverted, KnownUnit? Holder)
+    {
+        /// <summary>La case montrée est celle de la règle au point même.</summary>
+        internal bool Exact => Shown == Rule;
+
+        /// <summary>Une silhouette contient le point : la tolérance ne s'y applique pas.</summary>
+        internal bool OnSilhouette => RuleUnit is not null;
+
+        /// <summary>
+        /// Survol fidèle à la règle : sur une silhouette, exactement la règle au point même ; ailleurs (sol nu, hors de la
+        /// carte), la règle au point même ou à <see cref="BattleBoard.RetentionPixels"/> px au plus, sans inversion de niveau.
+        /// </summary>
+        internal bool Faithful => Exact || (!OnSilhouette && Near && !Inverted);
+    }
+
+    /// <summary>Juge le survol <paramref name="shown"/> au point <paramref name="point"/> (voir <see cref="HoverVerdict"/>).</summary>
+    private static HoverVerdict Judge(BattleScene scene, Vector2 point, GridPosition? shown)
+    {
+        (GridPosition? rule, KnownUnit? ruleUnit) = scene.TargetAt(point);
+        if (shown == rule)
+        {
+            return new HoverVerdict(shown, rule, ruleUnit, true, false, ruleUnit);
+        }
+
+        int best = -1;
+        KnownUnit? holder = null;
+        for (int index = 0; shown is not null && index < 8; index++)
+        {
+            (GridPosition? cell, KnownUnit? unit) = scene.TargetAt(point + RetentionOffset(index));
+            if (cell == shown && RuleLevel(unit) > best)
+            {
+                best = RuleLevel(unit);
+                holder = unit;
+            }
+        }
+
+        return new HoverVerdict(shown, rule, ruleUnit, best >= 0, best >= 0 && best < RuleLevel(ruleUnit), holder);
+    }
+
+    /// <summary>Un des huit points essayés par la tolérance : direction <paramref name="index"/>, à <see cref="BattleBoard.RetentionPixels"/> px.</summary>
+    private static Vector2 RetentionOffset(int index) => Vector2.FromAngle(index * Mathf.Tau / 8f) * BattleBoard.RetentionPixels;
+
+    /// <summary>
+    /// Rupture de la tolérance : au-dessus du sol nu, la case montrée change alors que la règle donne encore la case
+    /// montrée juste avant (<paramref name="previous"/>) en l'un des huit points à <see cref="BattleBoard.RetentionPixels"/>
+    /// px du pointeur. Le pointeur ne s'est déplacé que de quelques pixels depuis la lecture précédente.
+    /// </summary>
+    private static bool ToleranceBroken(BattleScene scene, Vector2 point, GridPosition? previous, HoverVerdict verdict) =>
+        previous is GridPosition before && verdict.Shown != before && !verdict.OnSilhouette
+        && Enumerable.Range(0, 8).Any(index => scene.TargetAt(point + RetentionOffset(index)).Cell == before);
+
+    /// <summary>
+    /// Bord horizontal d'une silhouette : <c>Outside</c>, premier point hors d'elle, et <c>Inside</c>, 1 px en deçà, dans
+    /// la silhouette ; <c>Sign</c>, côté du bord (-1 à gauche, 1 à droite) ; <c>Cell</c> et <c>Holder</c>, cible de la règle
+    /// en <c>Outside</c> et sur les 8 px au-delà.
+    /// </summary>
+    private sealed record Rim(Vector2 Outside, Vector2 Inside, float Sign, GridPosition? Cell, KnownUnit? Holder);
+
+    /// <summary>
+    /// Bord de la silhouette de <paramref name="unit"/>, cherché horizontalement depuis son axe, de 0,2 à 0,8 de sa hauteur,
+    /// des deux côtés : le premier dont la cible de la règle, la même du bord à 8 px au-delà, satisfait
+    /// <paramref name="accepts"/> (case, unité qui la retient).
+    /// </summary>
+    private static Rim? RimOf(BattleScene scene, KnownUnit unit, Func<GridPosition?, KnownUnit?, bool> accepts)
+    {
+        Vector2 ground = scene.Projection.CellCenterMm(unit.Position);
+        foreach (float share in new[] { 0.2f, 0.35f, 0.5f, 0.65f, 0.8f })
+        {
+            Vector2 torso = scene.Projection.Project(ground, unit.HeightMm * share);
+            if (scene.PickAt(torso) != unit.Position)
+            {
+                continue;
+            }
+
+            foreach (float side in new[] { -1f, 1f })
+            {
+                int rim = Enumerable.Range(1, 600).FirstOrDefault(step => scene.PickAt(torso + new Vector2(side * step, 0f)) != unit.Position);
+                if (rim == 0)
+                {
+                    continue;
+                }
+
+                Vector2 outside = torso + new Vector2(side * rim, 0f);
+                (GridPosition? cell, KnownUnit? holder) = scene.TargetAt(outside);
+                bool steady = Enumerable.Range(1, 8).All(beyond =>
+                    scene.TargetAt(outside + new Vector2(side * beyond, 0f)) is var target && target.Cell == cell && target.Unit?.Id == holder?.Id);
+                if (steady && accepts(cell, holder))
+                {
+                    return new Rim(outside, outside - new Vector2(side, 0f), side, cell, holder);
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Pointeur venu d'ailleurs, puis porté vers le bord <paramref name="rim"/>, de 8 px au-delà jusqu'à lui, par pas de 2 px ; rend la case survolée.</summary>
+    private static GridPosition? Approach(Viewport root, BattleScene scene, Rim rim)
+    {
+        Move(root, scene.BoardArea.Position + new Vector2(4f, 4f));
+        for (int beyond = 8; beyond >= 0; beyond -= 2)
+        {
+            Move(root, rim.Outside + new Vector2(rim.Sign * beyond, 0f));
+        }
+
+        return scene.Hovered;
+    }
+
+    /// <summary>
+    /// Silhouette d'un soldat debout à l'écran, recalculée ici à partir de sa fiche (emprise orientée, largeur et
+    /// profondeur, du sol à sa hauteur), sans passer par le plateau : enveloppe convexe des huit coins de sa boîte.
+    /// </summary>
+    private static Vector2[] StandingHull(BattleScene scene, KnownUnit unit)
+    {
+        float angle = (int)unit.Orientation * Mathf.Pi / 4f;
+        var forward = new Vector2(Mathf.Sin(angle), -Mathf.Cos(angle));
+        var right = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+        Vector2 center = scene.Projection.CellCenterMm(unit.Position);
+        Vector2 lateral = right * unit.WidthMm / 2f;
+        Vector2 longitudinal = forward * unit.DepthMm / 2f;
+        Vector2[] foot = [center - lateral - longitudinal, center + lateral - longitudinal, center + lateral + longitudinal, center - lateral + longitudinal];
+        return ScreenHull([.. foot.Select(corner => scene.Projection.Project(corner)), .. foot.Select(corner => scene.Projection.Project(corner, unit.HeightMm))]);
+    }
+
+    /// <summary>Distance du point au bord de l'enveloppe convexe <paramref name="hull"/>, positive à l'intérieur.</summary>
+    private static float InsideBy(Vector2[] hull, Vector2 point)
+    {
+        float inside = float.MaxValue;
+        for (int index = 0; index < hull.Length; index++)
+        {
+            Vector2 a = hull[index];
+            Vector2 b = hull[(index + 1) % hull.Length];
+            inside = Mathf.Min(inside, (((b.X - a.X) * (point.Y - a.Y)) - ((b.Y - a.Y) * (point.X - a.X))) / a.DistanceTo(b));
+        }
+
+        return inside;
+    }
+
+    /// <summary>
+    /// Deux soldats debout qui se recouvrent, <paramref name="front"/> dessiné devant <paramref name="back"/> : premier point
+    /// P, en balayant la silhouette de <paramref name="back"/> ligne par ligne, qui est dans cette silhouette à 1 px au
+    /// moins de son bord, où la règle donne <paramref name="front"/>, et à <see cref="BattleBoard.RetentionPixels"/> px
+    /// d'un point Q où la règle donne <paramref name="back"/> ; <c>null</c> s'il n'y en a aucun dans la zone du plateau.
+    /// </summary>
+    private static (Vector2 Q, Vector2 P)? FrontOverlap(BattleScene scene, KnownUnit back, KnownUnit front)
+    {
+        Vector2[] hull = StandingHull(scene, back);
+        var bounds = new Rect2(hull[0], Vector2.Zero);
+        foreach (Vector2 corner in hull)
+        {
+            bounds = bounds.Expand(corner);
+        }
+
+        bounds = bounds.Intersection(scene.BoardArea.Grow(-8f));
+        for (float y = Mathf.Floor(bounds.Position.Y); y < bounds.End.Y; y++)
+        {
+            for (float x = Mathf.Floor(bounds.Position.X); x < bounds.End.X; x++)
+            {
+                var p = new Vector2(x, y);
+                if (InsideBy(hull, p) < 1f || scene.TargetAt(p).Unit?.Id != front.Id)
+                {
+                    continue;
+                }
+
+                for (int index = 0; index < 8; index++)
+                {
+                    Vector2 q = p - RetentionOffset(index);
+                    if (scene.BoardArea.HasPoint(q) && scene.TargetAt(q).Unit?.Id == back.Id)
+                    {
+                        return (q, p);
+                    }
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Résultat du franchissement d'une frontière, à l'aller puis au retour.</summary>
+    private sealed record Crossing(bool Clean, string Text);
+
+    /// <summary>
+    /// Frontière entre deux cases voisines du sol, dégagée de toute silhouette, franchie pixel par pixel le long du segment
+    /// qui joint leurs centres : la paire de cases la plus proche du centre du plateau dont le segment est dans la zone utile.
+    /// </summary>
+    private static Crossing? FloorCrossing(Viewport root, BattleScene scene, bool stopForward = false)
+    {
+        Rect2 safe = scene.BoardArea.Grow(-24f);
+        Vector2 middle = scene.BoardArea.GetCenter();
+        TacticalMap map = scene.View.Map;
+        IEnumerable<(GridPosition A, GridPosition B)> pairs =
+            from column in Enumerable.Range(0, map.Columns)
+            from row in Enumerable.Range(0, map.Rows)
+            from next in new[] { new GridPosition(column + 1, row), new GridPosition(column, row + 1) }
+            where map.Contains(next)
+            let cell = new GridPosition(column, row)
+            orderby scene.ScreenPointOf(cell).Lerp(scene.ScreenPointOf(next), 0.5f).DistanceSquaredTo(middle)
+            select (cell, next);
+        foreach ((GridPosition a, GridPosition b) in pairs)
+        {
+            Vector2 from = scene.ScreenPointOf(a);
+            Vector2 to = scene.ScreenPointOf(b);
+            if (!safe.HasPoint(from) || !safe.HasPoint(to)
+                || Enumerable.Range(0, (int)from.DistanceTo(to)).Any(step => scene.PickedUnitAt(from + ((to - from).Normalized() * step)) is not null))
+            {
+                continue;
+            }
+
+            return Cross(root, scene, from, to, $"orientation {scene.Projection.Rotation}, {scene.Projection.CellPixels:0} px par case, {a} | {b}", false, stopForward, false);
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Frontière entre le sol et la silhouette de <paramref name="unit"/>, franchie horizontalement, de l'extérieur vers
+    /// son torse, à une hauteur où le sol extérieur et l'unité restent seuls de part et d'autre sur 8 px. L'unité est
+    /// d'un niveau supérieur au sol : le survol doit passer sur elle dès le premier point dans sa silhouette.
+    /// </summary>
+    private static Crossing? SilhouetteCrossing(Viewport root, BattleScene scene, KnownUnit unit, bool stopBack = false)
+    {
+        Vector2 ground = scene.Projection.CellCenterMm(unit.Position);
+        foreach (float share in new[] { 0.6f, 0.5f, 0.7f, 0.4f, 0.8f })
+        {
+            foreach (float side in new[] { -1f, 1f })
+            {
+                Vector2 torso = scene.Projection.Project(ground, unit.HeightMm * share);
+                int rim = Enumerable.Range(0, 400).FirstOrDefault(step => scene.PickAt(torso + new Vector2(side * step, 0f)) != unit.Position);
+                if (rim == 0)
+                {
+                    continue;
+                }
+
+                Vector2 from = torso + new Vector2(side * (rim + 10), 0f);
+                if (!scene.BoardArea.Grow(-8f).HasPoint(from) || scene.PickAt(from) is null
+                    || Enumerable.Range(rim, 11).Any(step => scene.PickedUnitAt(torso + new Vector2(side * step, 0f)) is not null))
+                {
+                    continue;
+                }
+
+                Crossing crossing = Cross(root, scene, from, torso, $"orientation {scene.Projection.Rotation}, {scene.Projection.CellPixels:0} px par case, sol | {unit.Id} à {share:0.0} de sa hauteur", true, false, stopBack);
+                if (crossing.Clean || crossing.Text.Contains("frontière encombrée", StringComparison.Ordinal) is false)
+                {
+                    return crossing;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Franchit pixel par pixel la première frontière de la règle sur le segment, de 8 px avant à 8 px après, puis revient.
+    /// Propre si, de part et d'autre, la règle ne donne qu'une case sur ces 8 px ; si le survol ne change qu'une fois à
+    /// l'aller : avec <paramref name="immediate"/> (cible de niveau supérieur au-delà de la frontière), au premier point
+    /// au-delà ; sinon, du 2e au 6e point au-delà ; s'il ne change qu'une fois au retour, du 2e au 6e point en deçà ; et si,
+    /// à chaque pas, le survol est fidèle à la règle (<see cref="HoverVerdict.Faithful"/> : la règle au point même sur une
+    /// silhouette ; ailleurs, tolérance, sans inversion de niveau). Avec
+    /// <paramref name="stopForward"/>, s'arrête à l'aller 1 px après la frontière ; avec <paramref name="stopBack"/>, au
+    /// retour, 2 px avant elle : le survol y garde la case d'où il vient.
+    /// </summary>
+    private static Crossing Cross(Viewport root, BattleScene scene, Vector2 from, Vector2 to, string label, bool immediate, bool stopForward, bool stopBack)
+    {
+        Vector2 direction = (to - from).Normalized();
+        GridPosition? start = scene.PickAt(from);
+        int boundary = Enumerable.Range(1, Math.Max(1, (int)from.DistanceTo(to))).FirstOrDefault(step => scene.PickAt(from + (direction * step)) != start);
+        GridPosition? next = scene.PickAt(from + (direction * boundary));
+        bool clear = boundary >= 8
+            && Enumerable.Range(boundary - 8, 8).All(step => scene.PickAt(from + (direction * step)) == start)
+            && Enumerable.Range(boundary, 9).All(step => scene.PickAt(from + (direction * step)) == next);
+        if (!clear)
+        {
+            return new Crossing(false, $"{label} : frontière encombrée");
+        }
+
+        Move(root, scene.BoardArea.Position + new Vector2(4f, 4f));
+        var forward = new List<int>();
+        var backward = new List<int>();
+        bool bounded = true;
+        GridPosition? previous = null;
+        for (int step = boundary - 8; step <= boundary + 8; step++)
+        {
+            Move(root, from + (direction * step));
+            bounded &= Judge(scene, from + (direction * step), scene.Hovered).Faithful;
+            if (step > boundary - 8 && scene.Hovered != previous)
+            {
+                forward.Add(step - boundary);
+            }
+
+            previous = scene.Hovered;
+            if (stopForward && step == boundary + 1)
+            {
+                return new Crossing(forward.Count == 0 && scene.Hovered == start && bounded, $"{label} : arrêt 1 px après la frontière, survol {scene.Hovered}");
+            }
+        }
+
+        for (int step = boundary + 7; step >= boundary - 8; step--)
+        {
+            Move(root, from + (direction * step));
+            bounded &= Judge(scene, from + (direction * step), scene.Hovered).Faithful;
+            if (scene.Hovered != previous)
+            {
+                backward.Add(step - boundary);
+            }
+
+            previous = scene.Hovered;
+            if (stopBack && step == boundary - 2)
+            {
+                return new Crossing(backward.Count == 0 && scene.Hovered == next && bounded, $"{label} : arrêt 2 px avant la frontière au retour, survol {scene.Hovered}");
+            }
+        }
+
+        bool clean = bounded && (immediate ? forward is [0] : forward is [>= 1 and <= 5]) && backward is [<= -2 and >= -6];
+        return new Crossing(clean, $"{label} : aller {string.Join(",", forward.Select(offset => $"{offset:+0;-0;+0} px"))}, retour {string.Join(",", backward.Select(offset => $"{offset:+0;-0;0} px"))}{(bounded ? string.Empty : ", SURVOL INFIDÈLE À LA RÈGLE")}");
+    }
+
+    /// <summary>Balayage géométrique : lignes horizontales et verticales de l'emprise de la carte, point par point, par <see cref="BattleScene.TargetAt"/>.</summary>
+    private static void GeometrySweep(BattleScene scene, CursorTally tally)
+    {
+        Rect2 bounds = MapScreenBounds(scene).Intersection(scene.BoardArea);
+        for (float y = bounds.Position.Y + 3f; y < bounds.End.Y; y += GeometrySpacing)
+        {
+            tally.Add(scene, Enumerable.Range(0, (int)bounds.Size.X).Select(x => new Vector2(bounds.Position.X + x, y)).ToList());
+        }
+
+        for (float x = bounds.Position.X + 3f; x < bounds.End.X; x += GeometrySpacing)
+        {
+            tally.Add(scene, Enumerable.Range(0, (int)bounds.Size.Y).Select(y => new Vector2(x, bounds.Position.Y + y)).ToList());
+        }
+    }
+
+    /// <summary>
+    /// Pointeur hésitant autour de chaque unité montrée : un trajet horizontal à hauteur du torse, un trajet vertical par
+    /// l'axe de l'unité, parcourus par des mouvements réels de la souris (avance de 3 px, recul de 2 px) ; la case survolée
+    /// est lue et jugée contre la règle au point même (<see cref="Judge"/>, <see cref="ToleranceBroken"/>) après chaque
+    /// mouvement. Quelques clics, au même point, comparent la cible du clic au survol, d'abord là où le survol garde une
+    /// case que la règle ne donne plus au point même.
+    /// </summary>
+    private static void HesitantSweep(Viewport root, BattleScene scene, CursorTally tally, CursorTally? clicks)
+    {
+        float cell = scene.Projection.CellPixels;
+        int sample = 0;
+        int retained = 0;
+        foreach (KnownUnit unit in scene.DisplayedUnits.ToList())
+        {
+            Vector2 ground = scene.Projection.CellCenterMm(unit.Position);
+            Vector2 torso = scene.Projection.Project(ground, unit.HeightMm * 0.6f);
+            Vector2 foot = scene.Projection.Project(ground);
+            (Vector2 From, Vector2 To)[] paths =
+            [
+                (torso - new Vector2(cell, 0f), torso + new Vector2(cell, 0f)),
+                (foot + new Vector2(0f, cell * 0.3f), scene.Projection.Project(ground, unit.HeightMm) - new Vector2(0f, cell * 0.6f)),
+            ];
+            foreach ((Vector2 from, Vector2 to) in paths)
+            {
+                int length = (int)from.DistanceTo(to);
+                Vector2 direction = (to - from).Normalized();
+                var steps = new List<int> { 0 };
+                for (int step = 0; step + 3 <= length; step++)
+                {
+                    steps.Add(step + 3);
+                    steps.Add(step + 1);
+                }
+
+                steps.RemoveAll(step => !scene.BoardArea.HasPoint(from + (direction * step)));
+
+                // Le pointeur arrive d'ailleurs : la première lecture applique la règle au point même.
+                Move(root, scene.BoardArea.Position + new Vector2(4f, 4f));
+                var hovered = new List<Target>();
+                var rule = new SortedDictionary<int, (GridPosition? Cell, bool OnSilhouette)>();
+                GridPosition? previous = null;
+                foreach (int step in steps)
+                {
+                    Vector2 position = from + (direction * step);
+                    Move(root, position);
+                    GridPosition? shown = scene.Hovered;
+                    HoverVerdict verdict = Judge(scene, position, shown);
+                    bool broken = ToleranceBroken(scene, position, previous, verdict);
+                    rule[step] = (verdict.Rule, verdict.OnSilhouette);
+                    hovered.Add(new Target(shown, verdict.Holder, position, verdict.OnSilhouette, broken));
+                    tally.Note(scene, position, verdict, broken);
+                    previous = shown;
+                    bool inBand = shown is not null && shown != verdict.Rule;
+                    if (clicks is not null && shown is GridPosition target && ((inBand && retained < 3) || ++sample % 997 == 0))
+                    {
+                        retained += inBand ? 1 : 0;
+                        Click(root, position);
+                        clicks.Clicks++;
+                        clicks.RetainedClicks += inBand ? 1 : 0;
+                        if (scene.LastClickCell != target)
+                        {
+                            clicks.ClickMismatches++;
+                        }
+
+                        if (scene.Selected is not null)
+                        {
+                            RightClick(root, position);
+                        }
+                    }
+                }
+
+                tally.AddHovered(scene, hovered, [.. rule.Values]);
+            }
+        }
+    }
+
+    /// <summary>Rectangle de l'écran qui contient la carte au sol et les volumes jusqu'à 2 400 mm.</summary>
+    private static Rect2 MapScreenBounds(BattleScene scene)
+    {
+        ViewProjection projection = scene.Projection;
+        float width = projection.CellWidthMm;
+        Vector2[] corners =
+        [
+            new(0f, 0f), new(projection.Columns * width, 0f), new(projection.Columns * width, projection.Rows * width), new(0f, projection.Rows * width),
+        ];
+        Vector2[] points = [.. corners.Select(corner => projection.Project(corner)), .. corners.Select(corner => projection.Project(corner, 2400f))];
+        var bounds = new Rect2(points[0], Vector2.Zero);
+        foreach (Vector2 point in points)
+        {
+            bounds = bounds.Expand(point);
+        }
+
+        return bounds;
+    }
+
+    /// <summary>Le point est-il dans la boîte du curseur posée sur la case, haute de <paramref name="heightMm"/> ?</summary>
+    private static bool InCursorBox(BattleScene scene, GridPosition cell, float heightMm, Vector2 point)
+    {
+        float width = scene.Projection.CellWidthMm;
+        Vector2[] square =
+        [
+            new(cell.Column * width, cell.Row * width), new((cell.Column + 1) * width, cell.Row * width),
+            new((cell.Column + 1) * width, (cell.Row + 1) * width), new(cell.Column * width, (cell.Row + 1) * width),
+        ];
+        Vector2[] hull = ScreenHull([.. square.Select(corner => scene.Projection.Project(corner)), .. square.Select(corner => scene.Projection.Project(corner, heightMm))]);
+        for (int index = 0; index < hull.Length; index++)
+        {
+            Vector2 a = hull[index];
+            Vector2 b = hull[(index + 1) % hull.Length];
+            if (((b.X - a.X) * (point.Y - a.Y)) - ((b.Y - a.Y) * (point.X - a.X)) < -0.01f)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Enveloppe convexe (chaîne monotone), sens trigonométrique du repère de l'écran (y vers le bas).</summary>
+    private static Vector2[] ScreenHull(Vector2[] points)
+    {
+        Vector2[] sorted = points.OrderBy(point => point.X).ThenBy(point => point.Y).ToArray();
+        var hull = new List<Vector2>();
+        foreach (IEnumerable<Vector2> pass in new[] { sorted, sorted.Reverse() })
+        {
+            int start = hull.Count;
+            foreach (Vector2 point in pass)
+            {
+                while (hull.Count >= start + 2
+                    && (((hull[^1].X - hull[^2].X) * (point.Y - hull[^2].Y)) - ((hull[^1].Y - hull[^2].Y) * (point.X - hull[^2].X))) <= 0f)
+                {
+                    hull.RemoveAt(hull.Count - 1);
+                }
+
+                hull.Add(point);
+            }
+
+            hull.RemoveAt(hull.Count - 1);
+        }
+
+        return hull.ToArray();
+    }
+
+    /// <summary>
+    /// Cible lue en un point d'un trajet : case (<c>null</c> hors de la carte), unité qui la retient (<c>null</c> pour le
+    /// sol), point de l'écran, silhouette sous le point (la règle au point même y retient une unité), et rupture de la
+    /// tolérance en ce point (<see cref="ToleranceBroken"/>).
+    /// </summary>
+    private readonly record struct Target(GridPosition? Cell, KnownUnit? Unit, Vector2 Point, bool OnSilhouette, bool Broken);
+
+    /// <summary>Décompte de la sonde du curseur.</summary>
+    private sealed class CursorTally
+    {
+        private static readonly string[] ClassNames = ["sol/sol", "sol/silhouette", "silhouette/silhouette"];
+
+        internal int Paths { get; private set; }
+
+        internal int Points { get; private set; }
+
+        internal int[] Transitions { get; } = new int[3];
+
+        /// <summary>Changements de cible en un point sans silhouette (sol nu, ou hors de la carte) : là où la tolérance s'applique.</summary>
+        internal int FloorTransitions { get; private set; }
+
+        /// <summary>Allers-retours A → B → A de 6 points au plus, par classe de la frontière A → B.</summary>
+        internal int[] Returns { get; } = new int[3];
+
+        /// <summary>Allers-retours imposés par la règle : les deux bascules sur une silhouette, de même niveau.</summary>
+        internal int ImposedSameLevel { get; private set; }
+
+        /// <summary>Allers-retours imposés par la règle : les deux bascules sur une silhouette, de niveaux différents.</summary>
+        internal int ImposedOtherLevel { get; private set; }
+
+        /// <summary>
+        /// Allers-retours imposés par la règle : une bascule à l'entrée dans une silhouette, l'autre au-dessus du sol nu, hors
+        /// de la bande de tolérance.
+        /// </summary>
+        internal int ImposedEntry { get; private set; }
+
+        internal int Imposed => ImposedSameLevel + ImposedOtherLevel + ImposedEntry;
+
+        /// <summary>Allers-retours interdits : les deux bascules au-dessus du sol nu, ou l'une d'elles est une rupture de la tolérance.</summary>
+        internal int ForbiddenReturns { get; private set; }
+
+        /// <summary>Allers-retours imposés, par scénario et par cibles.</summary>
+        internal SortedDictionary<string, int> ImposedPairs { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Somme, par classe, de l'écart à l'écran entre les centres des deux cases d'un changement, en largeurs de case.</summary>
+        internal float[] Jumps { get; } = new float[3];
+
+        internal int[] JumpCounts { get; } = new int[3];
+
+        internal int MonotoneChanges { get; private set; }
+
+        /// <summary>Changements de la règle sur le même trajet sans hésitation, en un point sans silhouette.</summary>
+        internal int MonotoneFloorChanges { get; private set; }
+
+        internal int Captured { get; private set; }
+
+        internal int CapturedOutsideBox { get; private set; }
+
+        /// <summary>Points retenus par la silhouette d'une unité contenue dans sa case, quelle que soit son orientation.</summary>
+        internal int CapturedFitting { get; private set; }
+
+        internal int CapturedFittingOutsideBox { get; private set; }
+
+        /// <summary>Points du pointeur hésitant jugés contre la règle au point même.</summary>
+        internal int Judged { get; private set; }
+
+        /// <summary>Points où la case survolée n'est pas celle de la règle à <see cref="BattleBoard.RetentionPixels"/> px au plus.</summary>
+        internal int Deviations { get; private set; }
+
+        /// <summary>Points jugés sur une silhouette.</summary>
+        internal int SilhouettePoints { get; private set; }
+
+        /// <summary>Points sur une silhouette où la case survolée n'est pas exactement celle de la règle au point même.</summary>
+        internal int SilhouetteMismatches { get; private set; }
+
+        /// <summary>Points où la case survolée est d'un niveau inférieur à celui de la cible de la règle au point même.</summary>
+        internal int Inversions { get; private set; }
+
+        /// <summary>Points où la tolérance est rompue (<see cref="ToleranceBroken"/>).</summary>
+        internal int Breaks { get; private set; }
+
+        internal int Clicks { get; set; }
+
+        /// <summary>Clics donnés là où le survol garde une case que la règle ne donne plus au point même.</summary>
+        internal int RetainedClicks { get; set; }
+
+        internal int ClickMismatches { get; set; }
+
+        internal string Example { get; private set; } = "aucun";
+
+        internal string ImposedExample { get; private set; } = "aucun";
+
+        internal string ForbiddenExample { get; private set; } = "aucun";
+
+        internal string InversionExample { get; private set; } = "aucun";
+
+        internal string MismatchExample { get; private set; } = "aucun";
+
+        internal string BreakExample { get; private set; } = "aucun";
+
+        /// <summary>Trajet monotone : cible de la règle (<see cref="BattleScene.TargetAt"/>) en chaque point, et boîte du curseur.</summary>
+        internal void Add(BattleScene scene, List<Vector2> points)
+        {
+            var targets = new List<Target>(points.Count);
+            foreach (Vector2 point in points)
+            {
+                (GridPosition? cell, KnownUnit? unit) = scene.TargetAt(point);
+                targets.Add(new Target(cell, unit, point, unit is not null, false));
+            }
+
+            Count(scene, targets, boxes: true);
+        }
+
+        /// <summary>Jugement d'un point du pointeur hésitant (<see cref="Judge"/>, <see cref="ToleranceBroken"/>).</summary>
+        internal void Note(BattleScene scene, Vector2 point, HoverVerdict verdict, bool broken)
+        {
+            Judged++;
+            Deviations += verdict.Near ? 0 : 1;
+            string where = $"en {point.Round()}, orientation {scene.Projection.Rotation}, {scene.Projection.CellPixels:0} px par case, scénario {scene.Scenario}";
+            if (verdict.OnSilhouette)
+            {
+                SilhouettePoints++;
+                if (!verdict.Exact)
+                {
+                    SilhouetteMismatches++;
+                    MismatchExample = MismatchExample == "aucun"
+                        ? $"règle {verdict.Rule} ({verdict.RuleUnit?.Id}), survol {verdict.Shown?.ToString() ?? "aucun"} {where}"
+                        : MismatchExample;
+                }
+            }
+
+            if (broken)
+            {
+                Breaks++;
+                BreakExample = BreakExample == "aucun" ? $"survol {verdict.Shown?.ToString() ?? "aucun"}, règle {verdict.Rule?.ToString() ?? "hors carte"} {where}" : BreakExample;
+            }
+
+            if (verdict.Inverted)
+            {
+                Inversions++;
+                if (InversionExample == "aucun")
+                {
+                    InversionExample = $"règle {verdict.Rule?.ToString() ?? "hors carte"}, survol gardé par {verdict.Holder?.Id.ToString() ?? "le sol"} {where}";
+                }
+            }
+        }
+
+        /// <summary>
+        /// Trajet hésitant : case survolée après chaque mouvement, avec l'unité qui la retient ; et changements de la règle
+        /// sur le même trajet sans hésitation, d'après <paramref name="monotone"/>, cible de la règle en chaque point, dans
+        /// l'ordre du trajet, avec la présence d'une silhouette sous le point.
+        /// </summary>
+        internal void AddHovered(BattleScene scene, List<Target> hovered, List<(GridPosition? Cell, bool OnSilhouette)> monotone)
+        {
+            Count(scene, hovered, boxes: false);
+            for (int index = 1; index < monotone.Count; index++)
+            {
+                if (monotone[index].Cell != monotone[index - 1].Cell)
+                {
+                    MonotoneChanges++;
+                    MonotoneFloorChanges += monotone[index].OnSilhouette ? 0 : 1;
+                }
+            }
+        }
+
+        /// <summary>Allers-retours imposés, du plus fréquent au moins fréquent.</summary>
+        internal string Pairs() =>
+            ImposedPairs.Count == 0
+                ? "aucun"
+                : string.Join(" ; ", ImposedPairs.OrderByDescending(pair => pair.Value).ThenBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => $"{pair.Key} : {pair.Value}"));
+
+        private static string Label(Target target) =>
+            target.Unit is KnownUnit unit ? $"{unit.Id} {unit.Position}" : target.Cell is GridPosition cell ? $"sol {cell}" : "hors carte";
+
+        private void Count(BattleScene scene, List<Target> targets, bool boxes)
+        {
+            Paths++;
+            Points += targets.Count;
+            foreach (Target target in targets)
+            {
+                if (boxes && target.Unit is KnownUnit unit && target.Cell is GridPosition captured)
+                {
+                    bool fits = Math.Sqrt(((double)unit.WidthMm * unit.WidthMm) + ((double)unit.DepthMm * unit.DepthMm)) <= scene.Projection.CellWidthMm;
+                    bool outside = !InCursorBox(scene, captured, scene.CursorHeightMmAt(captured), target.Point);
+                    Captured++;
+                    CapturedOutsideBox += outside ? 1 : 0;
+                    CapturedFitting += fits ? 1 : 0;
+                    CapturedFittingOutsideBox += fits && outside ? 1 : 0;
+                }
+            }
+
+            // Suites de points de même cible ; classe d'une frontière : sol ou silhouette de chaque côté.
+            var runs = new List<(GridPosition? Cell, int Start, int Length)>();
+            for (int index = 0; index < targets.Count; index++)
+            {
+                if (runs.Count > 0 && runs[^1].Cell == targets[index].Cell)
+                {
+                    runs[^1] = (runs[^1].Cell, runs[^1].Start, runs[^1].Length + 1);
+                }
+                else
+                {
+                    runs.Add((targets[index].Cell, index, 1));
+                }
+            }
+
+            for (int index = 1; index < runs.Count; index++)
+            {
+                int boundary = runs[index].Start;
+                Target at = targets[boundary];
+                int kind = (targets[boundary - 1].Unit is not null ? 1 : 0) + (at.Unit is not null ? 1 : 0);
+                Transitions[kind]++;
+                FloorTransitions += at.OnSilhouette ? 0 : 1;
+                if (runs[index - 1].Cell is GridPosition before && runs[index].Cell is GridPosition after)
+                {
+                    Jumps[kind] += scene.ScreenPointOf(before).DistanceTo(scene.ScreenPointOf(after)) / scene.Projection.CellPixels;
+                    JumpCounts[kind]++;
+                }
+
+                if (index + 1 < runs.Count && runs[index + 1].Cell == runs[index - 1].Cell && runs[index].Length <= 6)
+                {
+                    // Aller-retour A → B → A : bascule vers B en « at », retour vers A en « back ». La case montrée ne change
+                    // que pour prendre la cible de la règle au point même : l'unité lue à chaque bascule est celle de la règle.
+                    Target back = targets[runs[index + 1].Start];
+                    string cycle = $"{Label(back)} → {Label(at)} → {Label(back)}";
+                    string text = $"{cycle} en {at.Point.Round()}, orientation {scene.Projection.Rotation}, {scene.Projection.CellPixels:0} px par case, scénario {scene.Scenario}";
+                    Returns[kind]++;
+                    Example = Example == "aucun" ? text : Example;
+                    if (at.Broken || back.Broken || (!at.OnSilhouette && !back.OnSilhouette))
+                    {
+                        ForbiddenReturns++;
+                        ForbiddenExample = ForbiddenExample == "aucun" ? text : ForbiddenExample;
+                        continue;
+                    }
+
+                    if (at.OnSilhouette && back.OnSilhouette && RuleLevel(at.Unit) == RuleLevel(back.Unit))
+                    {
+                        ImposedSameLevel++;
+                    }
+                    else if (at.OnSilhouette && back.OnSilhouette)
+                    {
+                        ImposedOtherLevel++;
+                    }
+                    else
+                    {
+                        ImposedEntry++;
+                    }
+
+                    string pair = $"touche {scene.Scenario}, {cycle}";
+                    ImposedPairs[pair] = ImposedPairs.GetValueOrDefault(pair) + 1;
+                    ImposedExample = ImposedExample == "aucun" ? text : ImposedExample;
+                }
+            }
+        }
+
+        internal string Describe() =>
+            $"{Paths} trajets, {Points} points ; changements de cible : {Transitions.Sum()} ({string.Join(", ", ClassNames.Select((name, index) => $"{name} {Transitions[index]}"))})"
+            + (MonotoneChanges > 0
+                ? $", contre {MonotoneChanges} pour la règle sur le même trajet sans hésitation ; en un point sans silhouette (sol nu ou hors de la carte, là où la tolérance s'applique) : {FloorTransitions}, contre {MonotoneFloorChanges} pour la règle"
+                : string.Empty)
+            + (Judged > 0
+                ? $" ; allers-retours A → B → A de 6 points au plus : {Returns.Sum()}, dont imposés par la règle {Imposed} (les deux bascules sur une silhouette : à niveau égal {ImposedSameLevel}, de niveaux différents {ImposedOtherLevel} ; entrée dans une silhouette, l'autre bascule au-dessus du sol nu hors de la bande de tolérance : {ImposedEntry}), exemple : {ImposedExample} ; interdits (les deux bascules au-dessus du sol nu, ou une rupture de la tolérance) {ForbiddenReturns}, exemple : {ForbiddenExample}"
+                : $" ; allers-retours A → B → A de 6 points au plus, dans la règle elle-même : {Returns.Sum()} ({string.Join(", ", ClassNames.Select((name, index) => $"{name} {Returns[index]}"))}), exemple : {Example}")
+            + $" ; écart moyen entre les deux cases d'un changement : {string.Join(", ", ClassNames.Select((name, index) => $"{name} {(JumpCounts[index] == 0 ? 0 : Jumps[index] / JumpCounts[index]):0.00}"))} largeur de case (changements vers ou depuis « hors carte » exclus)"
+            + (Judged > 0
+                ? $" ; points jugés contre la règle au point même : {Judged}, dont {SilhouettePoints} sur une silhouette, où la case survolée diffère de la règle au point même en {SilhouetteMismatches} (exemple : {MismatchExample}) ; hors de la tolérance {Deviations} ; ruptures de la tolérance {Breaks} (exemple : {BreakExample}) ; inversions de niveau {Inversions}, exemple : {InversionExample}"
+                : string.Empty)
+            + (Captured > 0 ? $" ; points retenus par une silhouette : {Captured}, dont {CapturedOutsideBox} ({100.0 * CapturedOutsideBox / Captured:0.0} %) hors de la boîte du curseur dessinée" : string.Empty);
     }
 
     /// <summary>Égalité des fiches de deux unités connues, sources comprises (les listes de sources sont comparées élément par élément).</summary>
