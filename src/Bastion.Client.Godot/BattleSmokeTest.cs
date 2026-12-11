@@ -255,6 +255,9 @@ internal static class BattleSmokeTest
 
         // Lot 1S, correctif ergonomique : curseur tactique et stabilité du ciblage, après tous les contrôles antérieurs.
         await CursorAsync(tree, Check, Settle);
+
+        // Lot 1S, accessibilité des cases masquées : modes de ciblage normal et terrain, après tous les contrôles antérieurs.
+        await TerrainAsync(tree, Check, Settle);
         return failures;
 
         void CheckSuspended(int key, BattleProgress expected, string when)
@@ -2173,6 +2176,716 @@ internal static class BattleSmokeTest
         GD.Print($"SMOKE INFO : contrôles du curseur, durée totale {cursorWatch.Elapsed.TotalSeconds:0.0} s, dont sonde {geometryWatch.Elapsed.TotalSeconds + hesitantWatch.Elapsed.TotalSeconds:0.0} s");
     }
 
+    /// <summary>
+    /// Contrôles des deux modes de ciblage (lot 1S, accessibilité des cases masquées), après tous les autres, inchangés et
+    /// dans le même ordre. D'abord la situation signalée par le propriétaire (touche 8, orientation et zoom de départ) : P2
+    /// sélectionnée, cases de sa zone que les silhouettes de H1 et de H2 masquent, mesurées en mode normal, puis visées,
+    /// dégagées et atteintes en mode terrain, et un refus du moteur en mode terrain. Puis : passage entre les modes (bouton,
+    /// Alt, perte du focus) sous un pointeur immobile ; survol = clic en mode terrain, bande de tolérance comprise, et sur
+    /// la silhouette d'un soldat dressé au-dessus d'une autre case ; atténuation d'un soldat du Joueur ; Alt et les
+    /// commandes existantes ; Alt pendant une relecture ; non-fuite (touche 9). Les mentions et les opacités attendues
+    /// sont écrites ici en clair.
+    /// </summary>
+    private static async Task TerrainAsync(SceneTree tree, Action<bool, string> check, Func<string, Task> settle)
+    {
+        Viewport root = tree.Root;
+        var terrainWatch = Stopwatch.StartNew();
+        PressKey(root, Key.Key5, Key.Key5);
+        await settle("terrain-touche-5");
+        if (tree.CurrentScene is not BattleScene scene)
+        {
+            check(false, $"touche 5 : scène de bataille attendue ({tree.CurrentScene?.Name ?? "aucune scène"})");
+            return;
+        }
+
+        BattleInterface ui = scene.Interface;
+        Vector2 away = scene.BoardArea.Position + new Vector2(4f, 4f);
+        string altNote = $"Ciblage : terrain ({(OS.GetName() == "macOS" ? "Option" : "Alt")} maintenue)";
+        string ModeState() =>
+            $"{(scene.Targeting == TargetingMode.Terrain ? "terrain" : "normal")}, bouton {(ui.TerrainPressed ? "enfoncé" : "relâché")} ({TerrainButtonLook(ui.TerrainButton)}), Alt {(scene.AltHeld ? "tenue" : "relâchée")}, mention « {scene.TargetingNoteText} », survol {scene.Hovered?.ToString() ?? "aucun"}";
+
+        // Aspect du bouton attendu, relevé dans le cadre qu'il dessine dans son état courant : fond bleu seulement enfoncé ;
+        // bord jaune clair dès que le mode effectif est terrain, Alt comprise, blanc sinon.
+        bool LooksLike(bool pressed, bool terrain) =>
+            TerrainButtonFrame(ui.TerrainButton) is (Color fill, Color border)
+            && fill == (pressed ? TerrainPressedFill : TerrainReleasedFill) && border == (terrain ? CursorYellow : TerrainIdleBorder);
+        async Task PressTerrainButton(string capture)
+        {
+            Vector2 center = ui.TerrainButton.GetGlobalRect().GetCenter();
+            Move(root, center);
+            Click(root, center);
+            await settle(capture);
+        }
+
+        // Mode normal par défaut ; bouton à droite des commandes de vue, sa légende entre la plus longue légende « Vue » et
+        // le bloc Ressources (étendues mesurées avec la police et la taille effectives).
+        PressKey(root, Key.Key8, Key.Key8);
+        await settle("terrain-touche-8");
+        Rect2 terrainRect = ui.TerrainButton.GetGlobalRect();
+        (float captionLeft, float captionRight) = TextSpan(ui.TerrainCaption);
+        float viewCaptionRight = new[] { "Vue", "Tourner à gauche (Q)", "Tourner à droite (E)", "Zoom avant", "Zoom arrière", "Plein écran (F11)" }
+            .Max(text => TextSpanOf(ui.ViewCaption, text).Right);
+        float resourcesLeft = ui.ResourcesBlock.GetGlobalRect().Position.X;
+        bool laidOut = ui.Banner.GetGlobalRect().Encloses(terrainRect) && terrainRect.Position.X > ui.FullscreenButton.GetGlobalRect().End.X
+            && terrainRect.End.X < resourcesLeft && captionLeft > viewCaptionRight && captionRight < resourcesLeft;
+        check(scene.Targeting == TargetingMode.Normal && !ui.TerrainPressed && !scene.AltHeld && scene.TargetingNoteText.Length == 0
+            && LooksLike(pressed: false, terrain: false) && ui.TerrainButton.ToggleMode && ui.TerrainCaption.Text == "Terrain" && laidOut,
+            $"mode de ciblage normal par défaut (touche 8) : {ModeState()} ; bouton bascule « Terrain » dans le bandeau, à droite du bouton plein écran, avant le bloc Ressources ; sa légende entre la plus longue légende des commandes de vue et le bloc Ressources (marges {captionLeft - viewCaptionRight:0} px et {resourcesLeft - captionRight:0} px)");
+
+        // Situation du propriétaire : P2 sélectionnée ; pour chaque case de sa zone, pixels de son losange au sol (ceux où
+        // le mode terrain la vise) et pixels où la règle M2 du mode normal la vise.
+        var p2 = new UnitId("P2");
+        var h1Cell = new GridPosition(6, 4);
+        KnownUnit two = scene.View.Units.Single(unit => unit.Id == p2);
+        Click(root, Aim(scene, two.Position));
+        await settle("terrain-proprietaire-p2");
+        if (scene.Selected != p2 || scene.Zone is not { Accepted: true } zone)
+        {
+            check(false, $"situation du propriétaire : P2 sélectionnée avec sa zone attendue ({scene.LastResult})");
+            return;
+        }
+
+        bool startView = scene.Projection.Rotation == 0 && scene.ViewFitted;
+        var measureWatch = Stopwatch.StartNew();
+        var measured = new List<(GridPosition Cell, int Ground, int Normal, string[] Covering, KnownUnit? AtCenter)>();
+        foreach (GridPosition cell in zone.Cells)
+        {
+            Vector2[] diamond = GroundDiamond(scene, cell);
+            int ground = 0;
+            int normal = 0;
+            var covering = new SortedSet<string>(StringComparer.Ordinal);
+            for (int y = (int)Mathf.Floor(diamond.Min(point => point.Y)); y <= (int)Mathf.Ceil(diamond.Max(point => point.Y)); y++)
+            {
+                for (int x = (int)Mathf.Floor(diamond.Min(point => point.X)); x <= (int)Mathf.Ceil(diamond.Max(point => point.X)); x++)
+                {
+                    var point = new Vector2(x, y);
+                    if (scene.PickAt(point, TargetingMode.Terrain) != cell)
+                    {
+                        continue;
+                    }
+
+                    ground++;
+                    (GridPosition? target, KnownUnit? unit) = scene.TargetAt(point, TargetingMode.Normal);
+                    if (target == cell)
+                    {
+                        normal++;
+                    }
+                    else if (unit is not null)
+                    {
+                        covering.Add(unit.Id.Value);
+                    }
+                }
+            }
+
+            measured.Add((cell, ground, normal, [.. covering], scene.TargetAt(scene.ScreenPointOf(cell), TargetingMode.Normal).Unit));
+        }
+
+        measureWatch.Stop();
+        static string Share((GridPosition Cell, int Ground, int Normal, string[] Covering, KnownUnit? AtCenter) m) =>
+            $"{m.Cell} {m.Normal} px sur {m.Ground} ({100.0 * m.Normal / Math.Max(1, m.Ground):0.0} %{(m.Covering.Length > 0 ? ", " + string.Join(" ", m.Covering) : string.Empty)})";
+        GD.Print($"SMOKE INFO : situation du propriétaire, mode normal, pixels du losange de chaque case de la zone de P2 où la règle M2 la vise (puis unités dont la silhouette couvre le reste) : {string.Join(" ; ", measured.Select(Share))} ; mesure {measureWatch.Elapsed.TotalSeconds:0.0} s");
+        var masked = measured.Where(m => m.Ground > 0 && m.Normal * 20 <= m.Ground && (m.Covering.Contains("H1") || m.Covering.Contains("H2"))).ToList();
+        GridPosition[] between = [new(4, 2), new(5, 3), new(6, 3)];
+        check(startView && between.All(cell => masked.Any(m => m.Cell == cell && m.Normal == 0)) && masked.Count >= between.Length,
+            $"situation du propriétaire (touche 8, orientation de départ, zoom de départ, P2 sélectionnée en {two.Position}, {zone.Cells.Count} cases dans sa zone) : en mode normal, la règle M2 vise au plus 5 % du losange de {masked.Count} cases de la zone, que les silhouettes de H1 ou de H2 couvrent : {string.Join(" ; ", masked.Select(Share))} ; (4,2), (5,3) et (6,3), entre H1 et H2, y sont inaccessibles (0 px)");
+
+        // Mode normal, pointeur au centre de (5,3) : H1 est visée. Mode terrain (bouton), pointeur au centre de chaque case
+        // masquée : la case est visée, l'unité qui la visait en mode normal est atténuée, la mention est affichée.
+        var chosen = new GridPosition(5, 3);
+        Vector2 chosenPoint = scene.ScreenPointOf(chosen);
+        Move(root, away);
+        Move(root, chosenPoint);
+        await settle("terrain-proprietaire-normal");
+        GridPosition? normalHover = scene.Hovered;
+        string normalCursor = scene.CursorText;
+        await PressTerrainButton("terrain-proprietaire-bouton");
+        bool buttonOn = ui.TerrainPressed && scene.Targeting == TargetingMode.Terrain && scene.TargetingNoteText == "Ciblage : terrain";
+        bool maskedOk = masked.Count > 0;
+        var maskedReport = new List<string>();
+        foreach ((GridPosition cell, _, _, _, KnownUnit? atCenter) in masked)
+        {
+            Move(root, away);
+            Move(root, scene.ScreenPointOf(cell));
+            await settle($"terrain-proprietaire-{cell.Column}-{cell.Row}");
+            HashSet<UnitId> fading = scene.MaskingUnits;
+            (float Face, float Line)? alpha = atCenter is null ? null : scene.UnitAlphaOf(atCenter.Id);
+            maskedOk &= scene.Hovered == cell && scene.CursorText == cell.ToString() && CursorPainted(scene, cell) && atCenter is not null
+                && atCenter.Position != cell && fading.Contains(atCenter.Id) && alpha == (MaskedFaceAlpha, MaskedLineAlpha)
+                && scene.TargetingNoteText == "Ciblage : terrain";
+            maskedReport.Add($"{cell} : survol {scene.Hovered?.ToString() ?? "aucun"}, « {scene.CursorText} », atténuées {Ids(scene.DisplayedUnits.Where(unit => fading.Contains(unit.Id)))}, dont {atCenter?.Id.ToString() ?? "aucune"} (visée au centre en mode normal) peinte à {alpha?.Face:0.00} / {alpha?.Line:0.00}");
+        }
+
+        Move(root, away);
+        Move(root, chosenPoint);
+        await settle("terrain-proprietaire-terrain");
+        check(normalHover == h1Cell && normalCursor == h1Cell.ToString() && buttonOn && maskedOk,
+            $"situation du propriétaire, même pointeur au centre de (5,3) : en mode normal, H1 visée ({normalHover?.ToString() ?? "aucune case"}, « {normalCursor} ») ; bouton enfoncé : mode terrain, « Ciblage : terrain » ; pointeur au centre de chaque case masquée, en mode terrain : case visée, curseur peint sur son losange, unité qui la visait en mode normal atténuée (opacités attendues {MaskedFaceAlpha:0.00} et {MaskedLineAlpha:0.00}) : {string.Join(" ; ", maskedReport)}");
+
+        // Clic en mode terrain au centre de (5,3) : ordre de marche de P2, résultat du moteur sur l'état d'avant le clic.
+        BattleState beforeWalk = scene.State;
+        WalkResult expectedWalk = BattleRules.OrderWalk(beforeWalk, p2, chosen);
+        KnownUnit? expectedTwo = expectedWalk.State.ViewOf(Side.Player).Units.FirstOrDefault(unit => unit.Id == p2);
+        Click(root, chosenPoint);
+        await settle("terrain-proprietaire-marche-p2");
+        KnownUnit? walked = scene.View.Units.FirstOrDefault(unit => unit.Id == p2);
+        check(expectedWalk.Accepted && scene.LastClickCell == chosen && scene.LastWalk?.Message == expectedWalk.Message
+            && !ReferenceEquals(scene.State, beforeWalk) && walked is not null && expectedTwo is not null
+            && walked.Position == chosen && expectedTwo.Position == chosen && walked.Orientation == expectedTwo.Orientation
+            && walked.Resources?.Tu == expectedTwo.Resources?.Tu && walked.Resources?.Energy == expectedTwo.Resources?.Energy
+            && scene.Trace.Count > 1 && scene.Trace[^1] == chosen && scene.Selected == p2,
+            $"situation du propriétaire : clic en mode terrain au centre de (5,3), case visée {scene.LastClickCell?.ToString() ?? "aucune"} ; P2 y marche par le moteur (« {scene.LastWalk?.Message} ») ; vue du Joueur : P2 en {walked?.Position.ToString() ?? "absente"}, face {walked?.Orientation}, {walked?.Resources?.Tu} TU et {walked?.Resources?.Energy} d'énergie, comme le moteur l'a rendu ; trace jusqu'à (5,3)");
+
+        // Clic de mode terrain sur une case hors de la zone, par Alt tenue (clavier et modificateurs de la souris) : (5,4),
+        // que H1 couvre et qui n'est jamais dans la zone ; refus du moteur avec son motif, rien ne bouge.
+        await PressTerrainButton("terrain-proprietaire-bouton-relache");
+        var outside = new GridPosition(5, 4);
+        Vector2 outsidePoint = scene.ScreenPointOf(outside);
+        GridPosition? normalOutside = scene.PickAt(outsidePoint, TargetingMode.Normal);
+        PushAlt(root, pressed: true);
+        MoveAlt(root, away, alt: true);
+        MoveAlt(root, outsidePoint, alt: true);
+        await settle("terrain-proprietaire-alt-5-4");
+        GridPosition? altHover = scene.Hovered;
+        string altShown = scene.TargetingNoteText;
+        BattleState beforeRefusal = scene.State;
+        WalkResult expectedRefusal = BattleRules.OrderWalk(beforeRefusal, p2, outside);
+        ClickAlt(root, outsidePoint);
+        await settle("terrain-proprietaire-refus");
+        bool refused = expectedRefusal.Refusal == BattleCommandRefusal.DestinationOutsideZone && scene.LastClickCell == outside
+            && scene.LastResult == expectedRefusal.Message && scene.LastResult.Contains("destination hors de la zone atteignable", StringComparison.Ordinal)
+            && ReferenceEquals(scene.State, beforeRefusal) && scene.View.Units.Single(unit => unit.Id == p2).Position == chosen;
+        PushAlt(root, pressed: false);
+        await settle("terrain-proprietaire-alt-relachee");
+        check(refused && altHover == outside && altShown == altNote && normalOutside == h1Cell && scene.Targeting == TargetingMode.Normal,
+            $"situation du propriétaire : Alt tenue, pointeur au centre de (5,4) (mode normal : {normalOutside?.ToString() ?? "aucune case"}, H1) : survol {altHover?.ToString() ?? "aucun"}, « {altShown} » ; clic : refus du moteur, « {scene.LastResult} », état inchangé, P2 reste en (5,3) ; Alt relâchée : {ModeState()}");
+
+        // Passage entre les modes, pointeur immobile au centre de (4,2), que H1 couvre entièrement : mode normal, H1 ; mode
+        // terrain, (4,2). À chaque étape : mode effectif, état du bouton et son aspect (fond, bord), Alt, mention, case
+        // survolée relue.
+        PressKey(root, Key.R, Key.R);
+        await settle("terrain-modes-touche-r");
+        var cell42 = new GridPosition(4, 2);
+        Vector2 still = scene.ScreenPointOf(cell42);
+        var modeSteps = new List<(string What, bool Ok, string Shown)>();
+        void Step(string what, TargetingMode mode, bool pressed, bool alt, string note, GridPosition? hovered) =>
+            modeSteps.Add((what, scene.Targeting == mode && ui.TerrainPressed == pressed && scene.AltHeld == alt && scene.TargetingNoteText == note
+                && scene.Hovered == hovered && LooksLike(pressed, mode == TargetingMode.Terrain), ModeState()));
+        Move(root, away);
+        Move(root, still);
+        await settle("terrain-modes-depart");
+        Step("départ", TargetingMode.Normal, false, false, string.Empty, h1Cell);
+        await PressTerrainButton("terrain-modes-bouton-enfonce");
+        Step("bouton enfoncé, pointeur sur le bouton", TargetingMode.Terrain, true, false, "Ciblage : terrain", null);
+        Move(root, still);
+        await settle("terrain-modes-bouton-retour");
+        Step("pointeur revenu", TargetingMode.Terrain, true, false, "Ciblage : terrain", cell42);
+        PushAlt(root, pressed: true);
+        await settle("terrain-modes-bouton-et-alt");
+        Step("Alt appuyée, bouton enfoncé", TargetingMode.Terrain, true, true, "Ciblage : terrain", cell42);
+        PushAlt(root, pressed: false);
+        await settle("terrain-modes-bouton-alt-relachee");
+        Step("Alt relâchée, bouton enfoncé", TargetingMode.Terrain, true, false, "Ciblage : terrain", cell42);
+        PushAlt(root, pressed: true);
+        root.PropagateNotification((int)Node.NotificationWMWindowFocusOut);
+        await settle("terrain-modes-bouton-perte-focus");
+        Step("bouton enfoncé, Alt tenue, perte du focus", TargetingMode.Terrain, true, false, "Ciblage : terrain", cell42);
+        await PressTerrainButton("terrain-modes-bouton-relache");
+        Step("bouton relâché, pointeur sur le bouton", TargetingMode.Normal, false, false, string.Empty, null);
+        Move(root, still);
+        await settle("terrain-modes-bouton-relache-retour");
+        Step("pointeur revenu", TargetingMode.Normal, false, false, string.Empty, h1Cell);
+        PushAlt(root, pressed: true);
+        await settle("terrain-modes-alt");
+        Step("Alt appuyée", TargetingMode.Terrain, false, true, altNote, cell42);
+        PushAlt(root, pressed: true, echo: true);
+        await settle("terrain-modes-alt-echo");
+        Step("écho d'Alt tenue", TargetingMode.Terrain, false, true, altNote, cell42);
+        PushAlt(root, pressed: false);
+        await settle("terrain-modes-alt-relachee");
+        Step("Alt relâchée", TargetingMode.Normal, false, false, string.Empty, h1Cell);
+        PushAlt(root, pressed: true, echo: true);
+        await settle("terrain-modes-echo-seul");
+        Step("écho d'appui seul, ignoré", TargetingMode.Normal, false, false, string.Empty, h1Cell);
+        MoveAlt(root, still + new Vector2(1f, 0f), alt: true);
+        await settle("terrain-modes-souris-alt");
+        Step("souris avec Alt (appui manqué)", TargetingMode.Terrain, false, true, altNote, cell42);
+        MoveAlt(root, still, alt: false);
+        await settle("terrain-modes-souris-sans-alt");
+        Step("souris sans Alt (relâche manquée)", TargetingMode.Normal, false, false, string.Empty, h1Cell);
+        PushAlt(root, pressed: true);
+        await settle("terrain-modes-alt-avant-focus");
+        Step("Alt appuyée", TargetingMode.Terrain, false, true, altNote, cell42);
+        root.PropagateNotification((int)Node.NotificationWMWindowFocusOut);
+        await settle("terrain-modes-perte-focus");
+        Step("perte du focus, Alt tenue (relâche jamais reçue)", TargetingMode.Normal, false, false, string.Empty, h1Cell);
+        check(modeSteps.All(item => item.Ok),
+            $"passage entre les modes, pointeur immobile au centre de (4,2), couverte par H1 (case survolée relue à chaque étape ; aspect du bouton attendu : fond bleu seulement enfoncé, bord jaune clair dès que le mode est terrain, Alt seule comprise, blanc sinon) : {string.Join(" ; ", modeSteps.Select(item => $"{item.What} → {item.Shown}{(item.Ok ? string.Empty : " (ÉCART)")}"))}");
+
+        // Survol = clic en mode terrain. A : de (4,2) vers (4,3), par pas de 1 px, sous la silhouette de H1 : un seul
+        // changement, du 2e au 6e pixel au-delà de la frontière (tolérance), et un clic dans la bande vise (4,2).
+        await PressTerrainButton("terrain-clic-bouton");
+        var cell43 = new GridPosition(4, 3);
+        Vector2 from = scene.ScreenPointOf(cell42);
+        Vector2 toward = scene.ScreenPointOf(cell43);
+        Vector2 direction = (toward - from).Normalized();
+        int span = (int)from.DistanceTo(toward);
+        int boundary = Enumerable.Range(0, span).First(step => scene.PickAt(from + (direction * step), TargetingMode.Terrain) == cell43);
+        Move(root, away);
+        var crossing = new List<GridPosition?>();
+        for (int step = 0; step <= span; step++)
+        {
+            Move(root, from + (direction * step));
+            crossing.Add(scene.Hovered);
+        }
+
+        int change = crossing.FindIndex(cell => cell != cell42);
+        bool underH1 = scene.TargetAt(from + (direction * boundary), TargetingMode.Normal).Unit?.Id == H1;
+        bool oneChange = change > boundary && change - boundary <= 5 && crossing.Skip(change).All(cell => cell == cell43);
+        Move(root, away);
+        Vector2 band = from + (direction * (boundary + 1));
+        for (int step = 0; step <= boundary + 1; step++)
+        {
+            Move(root, from + (direction * step));
+        }
+
+        GridPosition? bandShown = scene.Hovered;
+        GridPosition? bandRule = scene.PickAt(band, TargetingMode.Terrain);
+        Click(root, band);
+        await settle("terrain-clic-tolerance");
+        bool bandClick = bandShown == cell42 && bandRule == cell43 && scene.LastClickCell == cell42
+            && scene.LastResult == "Aucune unité connue en (4,2) : aucune sélection." && scene.Selected is null;
+        check(underH1 && oneChange && bandClick,
+            $"survol = clic en mode terrain, tolérance sous une silhouette : de (4,2) vers (4,3), par pas de 1 px, sous la silhouette de H1 ({(underH1 ? "oui" : "NON")}) : frontière au {boundary}e pixel, un seul changement de case, au {change}e (+{change - boundary} px) ; dans la bande de tolérance, survol {bandShown?.ToString() ?? "aucun"}, règle du terrain au point même {bandRule?.ToString() ?? "aucune"}, clic sur {scene.LastClickCell?.ToString() ?? "aucune case"} (« {scene.LastResult} »)");
+
+        // B : pointeur hésitant (avance de 3 px, recul de 2 px) au travers du torse de chaque unité dessinée, en mode
+        // terrain : chaque case survolée est celle du sol à 3 px au plus, jamais celle d'une silhouette ; clics au point du survol.
+        var probeWatch = Stopwatch.StartNew();
+        int probePoints = 0;
+        int probeOnSilhouette = 0;
+        int probeDeviations = 0;
+        int probeClicks = 0;
+        int probeBandClicks = 0;
+        int probeMismatches = 0;
+        int probeSample = 0;
+        float cellPixels = scene.Projection.CellPixels;
+        foreach (KnownUnit unit in scene.DisplayedUnits.ToList())
+        {
+            Vector2 torso = scene.Projection.Project(scene.Projection.CellCenterMm(unit.Position), unit.HeightMm * 0.6f);
+            Vector2 start = torso - new Vector2(cellPixels, 0f);
+            int length = (int)(2f * cellPixels);
+            var steps = new List<int> { 0 };
+            for (int step = 0; step + 3 <= length; step++)
+            {
+                steps.Add(step + 3);
+                steps.Add(step + 1);
+            }
+
+            Move(root, away);
+            int bandClicks = 0;
+            foreach (int step in steps)
+            {
+                Vector2 point = start + new Vector2(step, 0f);
+                if (!scene.BoardArea.HasPoint(point))
+                {
+                    continue;
+                }
+
+                Move(root, point);
+                GridPosition? shown = scene.Hovered;
+                GridPosition? rule = scene.PickAt(point, TargetingMode.Terrain);
+                bool near = shown == rule || (shown is not null && Enumerable.Range(0, 8).Any(index => scene.PickAt(point + RetentionOffset(index), TargetingMode.Terrain) == shown));
+                probePoints++;
+                probeOnSilhouette += scene.TargetAt(point, TargetingMode.Normal).Unit is not null ? 1 : 0;
+                probeDeviations += near ? 0 : 1;
+                bool inBand = shown is not null && shown != rule;
+                if (shown is GridPosition target && ((inBand && bandClicks < 2) || ++probeSample % 41 == 0))
+                {
+                    bandClicks += inBand ? 1 : 0;
+                    probeBandClicks += inBand ? 1 : 0;
+                    probeClicks++;
+                    Click(root, point);
+                    probeMismatches += scene.LastClickCell == target ? 0 : 1;
+                    if (scene.Selected is not null)
+                    {
+                        RightClick(root, point);
+                    }
+                }
+            }
+        }
+
+        probeWatch.Stop();
+        await settle("terrain-sonde");
+        check(probePoints > 1000 && probeOnSilhouette > 500 && probeDeviations == 0 && probeClicks >= 20 && probeBandClicks >= 5 && probeMismatches == 0
+            && ui.TerrainPressed,
+            $"survol = clic en mode terrain, pointeur hésitant (avance de 3 px, recul de 2 px) au travers du torse des {scene.DisplayedUnits.Count} unités de la touche 8 : {probePoints} points, dont {probeOnSilhouette} sur une silhouette ; chaque case survolée est la case du sol sous le pointeur à {BattleBoard.RetentionPixels:0} px au plus, jamais celle d'une silhouette ({probeDeviations} exception) ; {probeClicks} clics au point du survol, dont {probeBandClicks} dans une bande de tolérance : la case visée par le clic est chaque fois la case survolée ({probeMismatches} écart) ; {probeWatch.Elapsed.TotalSeconds:0.0} s");
+
+        // C : silhouette d'un soldat du Joueur dressé au-dessus d'une autre case du sol, vide : en mode terrain, survol et clic
+        // visent cette case du sol ; en mode normal, le soldat, que le clic sélectionne.
+        (KnownUnit Soldier, Vector2 Point, GridPosition Ground, float Share)? standing = null;
+        foreach (KnownUnit soldier in scene.View.Units.Where(unit => unit.Side == Side.Player && unit.Condition == UnitCondition.ConsciousFit
+            && unit.Posture == Posture.Standing))
+        {
+            foreach (float share in new[] { 0.95f, 0.8f, 0.6f })
+            {
+                Vector2 point = scene.Projection.Project(scene.Projection.CellCenterMm(soldier.Position), soldier.HeightMm * share);
+                GridPosition ground = scene.Projection.CellAt(point);
+                if (standing is null && scene.View.Map.Contains(ground) && ground != soldier.Position && scene.View.Units.All(unit => unit.Position != ground)
+                    && scene.TargetAt(point, TargetingMode.Normal) is (GridPosition cell, KnownUnit holder) && cell == soldier.Position && holder.Id == soldier.Id)
+                {
+                    standing = (soldier, point, ground, share);
+                }
+            }
+        }
+
+        bool soldierOk = false;
+        string soldierText = "aucun soldat du Joueur dressé au-dessus d'une case du sol vide";
+        if (standing is (KnownUnit dressed, Vector2 onBody, GridPosition below, float bodyShare))
+        {
+            Move(root, away);
+            Move(root, onBody);
+            await settle("terrain-soldat-terrain");
+            GridPosition? terrainShown = scene.Hovered;
+            Click(root, onBody);
+            await settle("terrain-soldat-terrain-clic");
+            GridPosition? terrainClick = scene.LastClickCell;
+            string terrainResult = scene.LastResult;
+            UnitId? terrainSelected = scene.Selected;
+            await PressTerrainButton("terrain-soldat-bouton-relache");
+            Move(root, away);
+            Move(root, onBody);
+            await settle("terrain-soldat-normal");
+            GridPosition? normalShown = scene.Hovered;
+            Click(root, onBody);
+            await settle("terrain-soldat-normal-clic");
+            soldierOk = terrainShown == below && terrainClick == below && terrainResult == $"Aucune unité connue en {below} : aucune sélection."
+                && terrainSelected is null && normalShown == dressed.Position && scene.LastClickCell == dressed.Position && scene.Selected == dressed.Id;
+            soldierText = $"pointeur sur {dressed.Id} en {dressed.Position}, sur son axe à {bodyShare:0.00} de sa hauteur, au-dessus de la case du sol vide {below} : mode terrain, survol {terrainShown?.ToString() ?? "aucun"}, clic sur {terrainClick?.ToString() ?? "aucune case"} (« {terrainResult} », sélection {terrainSelected?.ToString() ?? "aucune"}) ; mode normal, survol {normalShown?.ToString() ?? "aucun"}, clic sur {scene.LastClickCell?.ToString() ?? "aucune case"}, sélection {scene.Selected?.ToString() ?? "aucune"}";
+            RightClick(root, onBody);
+        }
+
+        check(soldierOk, $"silhouette d'un soldat du Joueur dressé au-dessus d'une autre case : {soldierText}");
+
+        // Atténuation : un soldat du Joueur dont la silhouette couvre le centre d'une case vide placée derrière lui. Mode
+        // terrain, pointeur au centre de la case : le soldat est peint atténué ; mode normal, la case visée par sa partie
+        // dégagée : il reste opaque. En mode terrain, pointeur au centre de sa propre case : opaque (il n'est pas devant).
+        // Sur la même case, (4,0) en touche 8, H2, devant elle, n'en couvre qu'un bord, hors des 5 points de la règle du
+        // mode normal (centre et milieux des demi-diagonales) : opaque en mode normal, règle inchangée ; atténuée en mode
+        // terrain, où les 4 sommets du losange comptent aussi.
+        (KnownUnit Soldier, GridPosition Cell, Vector2 Clear)? screened = null;
+        foreach (GridPosition cell in AllCells(scene).Where(cell => scene.View.Units.All(unit => unit.Position != cell)))
+        {
+            Vector2 center = scene.ScreenPointOf(cell);
+            if (screened is null && scene.TargetAt(center, TargetingMode.Normal).Unit is { Side: Side.Player } soldier
+                && DepthOf(scene, soldier) > scene.Projection.Depth(scene.Projection.CellCenterMm(cell)) && TryAim(scene, cell) is Vector2 clear)
+            {
+                screened = (soldier, cell, clear);
+            }
+        }
+
+        bool fadingOk = false;
+        string fadingText = "aucune case vide dont un soldat du Joueur couvre le centre";
+        if (screened is (KnownUnit front, GridPosition behind, Vector2 clearPoint))
+        {
+            Move(root, away);
+            Move(root, clearPoint);
+            await settle("terrain-attenuation-normal");
+            (GridPosition? Hovered, (float Face, float Line)? Alpha, bool Listed) normalCase = (scene.Hovered, scene.UnitAlphaOf(front.Id), scene.MaskingUnits.Contains(front.Id));
+            (float Face, float Line)? edgeNormal = scene.UnitAlphaOf(new UnitId("H2"));
+            await PressTerrainButton("terrain-attenuation-bouton");
+            Move(root, away);
+            Move(root, scene.ScreenPointOf(behind));
+            await settle("terrain-attenuation-terrain");
+            (GridPosition? Hovered, (float Face, float Line)? Alpha, bool Listed) terrainCase = (scene.Hovered, scene.UnitAlphaOf(front.Id), scene.MaskingUnits.Contains(front.Id));
+            (float Face, float Line)? edgeTerrain = scene.UnitAlphaOf(new UnitId("H2"));
+            Move(root, away);
+            Move(root, scene.ScreenPointOf(front.Position));
+            await settle("terrain-attenuation-sa-case");
+            (GridPosition? Hovered, (float Face, float Line)? Alpha, bool Listed) ownCase = (scene.Hovered, scene.UnitAlphaOf(front.Id), scene.MaskingUnits.Contains(front.Id));
+            fadingOk = normalCase == (behind, (OpaqueAlpha, OpaqueAlpha), false) && terrainCase == (behind, (MaskedFaceAlpha, MaskedLineAlpha), true)
+                && ownCase == (front.Position, (OpaqueAlpha, OpaqueAlpha), false)
+                && behind == new GridPosition(4, 0) && edgeNormal == (OpaqueAlpha, OpaqueAlpha) && edgeTerrain == (MaskedFaceAlpha, MaskedLineAlpha);
+            fadingText = $"{front.Id} en {front.Position}, devant la case vide {behind} : mode normal, {behind} visée par sa partie dégagée (survol {normalCase.Hovered}), {front.Id} peint à {normalCase.Alpha?.Face:0.00} / {normalCase.Alpha?.Line:0.00} ; mode terrain, pointeur au centre de {behind} (survol {terrainCase.Hovered}), {front.Id} peint à {terrainCase.Alpha?.Face:0.00} / {terrainCase.Alpha?.Line:0.00} ; mode terrain, pointeur au centre de {front.Position} (survol {ownCase.Hovered}), {front.Id} peint à {ownCase.Alpha?.Face:0.00} / {ownCase.Alpha?.Line:0.00} ; H2, devant {behind} par un bord seulement : mode normal, peinte à {edgeNormal?.Face:0.00} / {edgeNormal?.Line:0.00} (attendu opaque) ; mode terrain, peinte à {edgeTerrain?.Face:0.00} / {edgeTerrain?.Line:0.00} (attendu atténué, sommets du losange)";
+        }
+
+        check(fadingOk,
+            $"atténuation d'un soldat du Joueur (attendu en clair : atténué {MaskedFaceAlpha:0.00} / {MaskedLineAlpha:0.00} pour les faces et les traits, opaque {OpaqueAlpha:0.00} / {OpaqueAlpha:0.00}) : {fadingText}");
+
+        // Alt et les commandes existantes, bouton relâché : Alt tenue (clavier, puis modificateurs de chaque événement),
+        // molette, Q, E, flèche, + du pavé, glissé du bouton du milieu, Origine, F11, T agissent comme sans Alt ; la case
+        // survolée est relue en mode terrain. Bouton enfoncé, Alt tenue, R recharge la bataille : bouton relâché, Alt
+        // gardée, mode terrain par Alt.
+        await PressTerrainButton("terrain-alt-commandes-bouton-relache");
+        Move(root, away);
+        PushAlt(root, pressed: true);
+        MoveAlt(root, still, alt: true);
+        var altChecks = new List<(string What, bool Ok)>();
+        bool TerrainFresh() =>
+            scene.Targeting == TargetingMode.Terrain && scene.Pointer is Vector2 pointer && (scene.Hovered == scene.PickAt(pointer, TargetingMode.Terrain)
+                || Enumerable.Range(0, 8).Any(index => scene.PickAt(pointer + RetentionOffset(index), TargetingMode.Terrain) == scene.Hovered));
+        float pixels = scene.Projection.CellPixels;
+        WheelAlt(root, still, MouseButton.WheelUp);
+        altChecks.Add(("molette", Mathf.IsEqualApprox(scene.Projection.CellPixels, pixels * BattleScene.ZoomStep) && TerrainFresh()));
+        int rotation = scene.Projection.Rotation;
+        PressKeyAlt(root, Key.Q);
+        altChecks.Add(("Q", scene.Projection.Rotation == (rotation + 1) % ViewProjection.Orientations && TerrainFresh()));
+        PressKeyAlt(root, Key.E);
+        altChecks.Add(("E", scene.Projection.Rotation == rotation && TerrainFresh()));
+        Vector2 before = scene.ScreenPointOf(cell42);
+        PressKeyAlt(root, Key.Right);
+        altChecks.Add(("flèche", scene.ScreenPointOf(cell42).DistanceTo(before + new Vector2(-BattleScene.ArrowPanPixels, 0f)) < 0.5f && TerrainFresh()));
+        pixels = scene.Projection.CellPixels;
+        PressKeyAlt(root, Key.KpAdd);
+        altChecks.Add(("+ du pavé", Mathf.IsEqualApprox(scene.Projection.CellPixels, pixels * BattleScene.ZoomStep) && TerrainFresh()));
+        before = scene.ScreenPointOf(cell42);
+        root.PushInput(new InputEventMouseButton { ButtonIndex = MouseButton.Middle, Pressed = true, Position = still, GlobalPosition = still, AltPressed = true });
+        root.PushInput(new InputEventMouseMotion
+        {
+            Position = still + new Vector2(30f, 20f),
+            GlobalPosition = still + new Vector2(30f, 20f),
+            Relative = new Vector2(30f, 20f),
+            ButtonMask = MouseButtonMask.Middle,
+            AltPressed = true,
+        });
+        root.PushInput(new InputEventMouseButton
+        {
+            ButtonIndex = MouseButton.Middle,
+            Pressed = false,
+            Position = still + new Vector2(30f, 20f),
+            GlobalPosition = still + new Vector2(30f, 20f),
+            AltPressed = true,
+        });
+        altChecks.Add(("glissé du milieu", scene.ScreenPointOf(cell42).DistanceTo(before + new Vector2(30f, 20f)) < 0.5f && TerrainFresh()));
+        PressKeyAlt(root, Key.Home);
+        altChecks.Add(("Origine", scene.ViewFitted && TerrainFresh()));
+        int toggles = scene.FullscreenToggles;
+        PressKeyAlt(root, Key.F11);
+        PressKeyAlt(root, Key.F11);
+        altChecks.Add(("F11 deux fois", scene.FullscreenToggles == toggles + 2 && TerrainFresh()));
+        int turn = scene.State.Turn;
+        PressKeyAlt(root, Key.T);
+        altChecks.Add(("T", scene.State.Turn == turn + 1 && TerrainFresh()));
+        await settle("terrain-alt-commandes");
+        Vector2 buttonCenter = ui.TerrainButton.GetGlobalRect().GetCenter();
+        MoveAlt(root, buttonCenter, alt: true);
+        ClickAlt(root, buttonCenter);
+        await settle("terrain-alt-bouton-enfonce");
+        MoveAlt(root, still, alt: true);
+        bool pressedBeforeReset = ui.TerrainPressed && scene.AltHeld;
+        PressKeyAlt(root, Key.R);
+        await settle("terrain-alt-touche-r");
+        altChecks.Add(("R (bouton relâché, Alt gardée, mode terrain)", pressedBeforeReset && !ui.TerrainPressed && scene.AltHeld && scene.State.Turn == 1
+            && scene.TargetingNoteText == altNote && TerrainFresh()));
+        PushAlt(root, pressed: false);
+        MoveAlt(root, still, alt: false);
+        await settle("terrain-alt-relachee");
+        check(altChecks.All(item => item.Ok) && scene.Targeting == TargetingMode.Normal,
+            $"Alt tenue et commandes existantes, mêmes effets que sans Alt, case survolée relue en mode terrain : {string.Join(", ", altChecks.Select(item => $"{item.What} {(item.Ok ? "oui" : "NON")}"))} ; Alt relâchée : {ModeState()}");
+
+        // Chargement d'une bataille (R, touches 5 à 9) : le bouton revient relâché, mode normal, et son aspect le montre
+        // (fond sombre, bord blanc : plus de bord jaune clair).
+        await PressTerrainButton("terrain-chargement-bouton");
+        bool pressedThen = ui.TerrainPressed;
+        PressKey(root, Key.Key9, Key.Key9);
+        await settle("terrain-chargement-touche-9");
+        check(pressedThen && scene.Scenario == BattleScenarios.Hidden && !ui.TerrainPressed && scene.Targeting == TargetingMode.Normal
+            && scene.TargetingNoteText.Length == 0 && LooksLike(pressed: false, terrain: false),
+            $"chargement d'une bataille (touche 9, bouton enfoncé avant) : bouton relâché, mode normal, aspect attendu fond sombre et bord blanc ({ModeState()}) ; de même par R (contrôle précédent)");
+
+        // Alt pendant une relecture (touche 9, essai 1) : elle ne la termine pas, et le mode suit Alt.
+        scene.ReplayClockRunning = false;
+        Click(root, Aim(scene, new GridPosition(1, 1)));
+        Click(root, Aim(scene, new GridPosition(6, 1)));
+        bool replaying = scene.Replaying;
+        int replayStep = scene.ReplayStep ?? -1;
+        PushAlt(root, pressed: true);
+        await settle("terrain-relecture-alt");
+        bool duringAlt = scene.Replaying && scene.ReplayStep == replayStep && scene.Targeting == TargetingMode.Terrain && scene.TargetingNoteText == altNote;
+        PushAlt(root, pressed: false);
+        bool afterAlt = scene.Replaying && scene.ReplayStep == replayStep && scene.Targeting == TargetingMode.Normal;
+        scene.FinishReplay();
+        check(replaying && duringAlt && afterAlt,
+            $"Alt pendant la relecture (touche 9, P1 vers (6,1)) : appuyée puis relâchée, la relecture continue au pas {replayStep + 1} ; mode terrain tant qu'Alt est tenue (« {altNote} »), normal ensuite");
+
+        // Non-fuite en mode terrain (touche 9, état de départ, orientation de départ) : à l'emplacement de H1, cachée, en
+        // (4,1), et sur le témoin (2,1) (choisi pour le contrôle du curseur : même disposition devant lui) : même curseur,
+        // cubes devant chacune atténués, aucune étiquette, même mention. Les unités atténuées sont celles qu'expliquent les
+        // seules unités dessinées, recalculées ici (ExpectedFading) : en (4,1), P4 en couvre un sommet. Aucun point de la
+        // silhouette qu'aurait H1 ne vise autre chose que la case du sol. H1 révélée, sa case répond autrement.
+        PressKey(root, Key.R, Key.R);
+        await settle("terrain-non-fuite-touche-r");
+        await PressTerrainButton("terrain-non-fuite-bouton");
+        var hidden = new GridPosition(4, 1);
+        var witness = new GridPosition(2, 1);
+        Vector2 hiddenGround = scene.Projection.CellCenterMm(hidden);
+        bool groundOnly = true;
+        foreach (Vector2 point in from share in new[] { 0.1f, 0.3f, 0.5f, 0.7f, 0.9f }
+                                  from offset in new[] { -150f, 0f, 150f }
+                                  select scene.Projection.Project(hiddenGround + new Vector2(offset, 0f), 1800f * share))
+        {
+            Move(root, away);
+            Move(root, point);
+            GridPosition ground = scene.Projection.CellAt(point);
+            groundOnly &= scene.PickedUnitAt(point) is null && scene.Hovered == (scene.View.Map.Contains(ground) ? ground : null);
+        }
+
+        (GridPosition? Hovered, string Tag, float Height, string Detail, string Fading, string Alphas, bool Painted, string Note) Cursor(GridPosition cell) =>
+            (scene.Hovered, scene.CursorText, scene.CursorHeightMm, scene.HoverDetailText, Ids(scene.DisplayedUnits.Where(unit => scene.MaskingUnits.Contains(unit.Id))),
+                string.Join(" ", scene.DisplayedUnits.Select(unit => $"{unit.Id}={scene.UnitAlphaOf(unit.Id)?.Face:0.00}")), CursorPainted(scene, cell), scene.TargetingNoteText);
+        static GridPosition[] Front(GridPosition cell) => [new(cell.Column, cell.Row + 1), new(cell.Column + 1, cell.Row + 1)];
+
+        // Unités qu'atténue le mode terrain sur une case, recalculées ici à partir des seules unités dessinées, sans passer
+        // par le plateau : devant la case, dont la silhouette (enveloppe de la boîte, StandingHull) contient l'un des
+        // 9 points de son losange (centre, milieux des demi-diagonales, sommets). Un point à moins d'un demi-pixel d'un
+        // bord est ambigu : l'unité peut alors être atténuée ou non.
+        (HashSet<UnitId> Must, HashSet<UnitId> May) ExpectedFading(GridPosition cell)
+        {
+            Vector2[] diamond = GroundDiamond(scene, cell);
+            Vector2 center = scene.ScreenPointOf(cell);
+            Vector2[] points = [center, .. diamond.Select(corner => center.Lerp(corner, 0.5f)), .. diamond];
+            float depth = scene.Projection.Depth(scene.Projection.CellCenterMm(cell));
+            var must = new HashSet<UnitId>();
+            var may = new HashSet<UnitId>();
+            foreach (KnownUnit unit in scene.DisplayedUnits.Where(unit => DepthOf(scene, unit) > depth))
+            {
+                Vector2[] hull = StandingHull(scene, unit);
+                float inside = points.Max(point => InsideBy(hull, point));
+                if (inside > 0.5f)
+                {
+                    must.Add(unit.Id);
+                }
+                else if (inside >= -0.5f)
+                {
+                    may.Add(unit.Id);
+                }
+            }
+
+            return (must, may);
+        }
+
+        bool Explained(GridPosition cell)
+        {
+            (HashSet<UnitId> must, HashSet<UnitId> may) = ExpectedFading(cell);
+            HashSet<UnitId> fading = [.. scene.DisplayedUnits.Where(unit => scene.MaskingUnits.Contains(unit.Id)).Select(unit => unit.Id)];
+            return must.IsSubsetOf(fading) && fading.IsSubsetOf([.. must, .. may]) && scene.UnitAlphaOf(H1) is null;
+        }
+        Move(root, away);
+        Move(root, scene.ScreenPointOf(hidden));
+        await settle("terrain-non-fuite-case-h1");
+        var atHidden = Cursor(hidden);
+        bool hiddenExplained = Explained(hidden);
+        HashSet<GridPosition> transparent = [.. scene.MaskingVolumes.Select(volume => volume.Cell)];
+        bool hiddenFront = Front(hidden).All(transparent.Contains);
+        Move(root, away);
+        Move(root, scene.ScreenPointOf(witness));
+        await settle("terrain-non-fuite-temoin");
+        var atWitness = Cursor(witness);
+        bool witnessExplained = Explained(witness);
+        transparent = [.. scene.MaskingVolumes.Select(volume => volume.Cell)];
+        bool witnessFront = Front(witness).All(transparent.Contains);
+        float oneCell = scene.Projection.CellWidthMm;
+        bool same = groundOnly && scene.Projection.Rotation == 0 && hiddenFront && witnessFront
+            && atHidden.Hovered == hidden && atHidden.Tag == "(4,1)" && atWitness.Hovered == witness && atWitness.Tag == "(2,1)"
+            && atHidden.Height == oneCell && atWitness.Height == oneCell && atHidden.Detail.Length == 0 && atWitness.Detail.Length == 0
+            && hiddenExplained && witnessExplained && atHidden.Alphas == atWitness.Alphas && atHidden.Painted && atWitness.Painted
+            && atHidden.Note == "Ciblage : terrain" && atWitness.Note == atHidden.Note;
+        Click(root, Aim(scene, new GridPosition(1, 1)));
+        Click(root, Aim(scene, new GridPosition(6, 1)));
+        scene.FinishReplay();
+        Move(root, away);
+        Move(root, scene.ScreenPointOf(hidden));
+        await settle("terrain-non-fuite-h1-revelee");
+        var atRevealed = Cursor(hidden);
+        check(same && scene.View.Units.Any(unit => unit.Id == H1) && atRevealed.Hovered == hidden && atRevealed.Height > oneCell
+            && atRevealed.Detail.StartsWith("H1 — Hostile", StringComparison.Ordinal),
+            $"non-fuite en mode terrain (touche 9, orientation {scene.Projection.Rotation}) : aux points de la silhouette qu'aurait H1, cachée, survol de la case du sol ({(groundOnly ? "oui" : "NON")}) ; (4,1) et le témoin (2,1) : même curseur (marques peintes, boîte d'une case de {atHidden.Height:0} et {atWitness.Height:0} mm, « {atHidden.Tag} » et « {atWitness.Tag} »), aucune étiquette ; unités atténuées en (4,1) : {(atHidden.Fading.Length > 0 ? atHidden.Fading : "aucune")} ({atHidden.Alphas}), en (2,1) : {(atWitness.Fading.Length > 0 ? atWitness.Fading : "aucune")} ({atWitness.Alphas}), celles qu'expliquent les seules unités dessinées, recalculées par le contrôle ({(hiddenExplained && witnessExplained ? "oui" : "NON")}), mêmes opacités des deux côtés ({(atHidden.Alphas == atWitness.Alphas ? "oui" : "NON")}) ; cubes devant chacune rendus transparents ({(hiddenFront && witnessFront ? "oui" : "NON")}), même mention « {atHidden.Note} » ; H1 révélée, sa case reçoit une boîte de {atRevealed.Height:0} mm et l'étiquette de H1");
+
+        PressKey(root, Key.Escape, Key.Escape);
+        await settle("terrain-touche-echap");
+        check(tree.CurrentScene is PrototypeScene { Scenario: 1 }, $"touche Échap après les contrôles du ciblage du terrain : retour au prototype ({tree.CurrentScene?.Name ?? "aucune scène"})");
+        GD.Print($"SMOKE INFO : contrôles du ciblage du terrain, durée totale {terrainWatch.Elapsed.TotalSeconds:0.0} s, dont mesure de la situation du propriétaire {measureWatch.Elapsed.TotalSeconds:0.0} s et pointeur hésitant {probeWatch.Elapsed.TotalSeconds:0.0} s");
+    }
+
+    // Opacités de peinture d'une unité, attendues telles que le plateau les fixe (POLITIQUE_TRANSPARENT de Kowlting :
+    // ALPHA_MUR_ATTENUE et ALPHA_TRAIT_MUR_ATTENUE, pour les faces et les traits), écrites ici en clair, sans relire le
+    // code testé.
+    private const float MaskedFaceAlpha = 0.32f;
+    private const float MaskedLineAlpha = 0.55f;
+    private const float OpaqueAlpha = 1f;
+
+    /// <summary>Losange au sol d'une case, à l'écran : projection de ses quatre coins.</summary>
+    private static Vector2[] GroundDiamond(BattleScene scene, GridPosition cell)
+    {
+        float width = scene.Projection.CellWidthMm;
+        return
+        [
+            .. new Vector2[]
+            {
+                new(cell.Column * width, cell.Row * width), new((cell.Column + 1) * width, cell.Row * width),
+                new((cell.Column + 1) * width, (cell.Row + 1) * width), new(cell.Column * width, (cell.Row + 1) * width),
+            }.Select(corner => scene.Projection.Project(corner)),
+        ];
+    }
+
+    /// <summary>Étendue horizontale qu'aurait le texte <paramref name="text"/> dans une étiquette centrée (comme <see cref="TextSpan"/>).</summary>
+    private static (float Left, float Right) TextSpanOf(Label label, string text)
+    {
+        Font font = label.GetThemeFont("font");
+        int size = label.GetThemeFontSize("font_size");
+        float width = font.GetStringSize(text, HorizontalAlignment.Left, -1, size).X;
+        float center = label.GetGlobalRect().GetCenter().X;
+        return (center - (width / 2f), center + (width / 2f));
+    }
+
+    /// <summary>Appui ou relâche de la touche Alt (gauche), éventuellement en écho de la répétition automatique.</summary>
+    private static void PushAlt(Viewport root, bool pressed, bool echo = false) =>
+        root.PushInput(new InputEventKey { Keycode = Key.Alt, PhysicalKeycode = Key.Alt, Pressed = pressed, Echo = echo, AltPressed = pressed });
+
+    /// <summary>Mouvement de la souris, Alt dans ses modificateurs ou non.</summary>
+    private static void MoveAlt(Viewport root, Vector2 position, bool alt) =>
+        root.PushInput(new InputEventMouseMotion { Position = position, GlobalPosition = position, AltPressed = alt });
+
+    /// <summary>Clic gauche, Alt tenue.</summary>
+    private static void ClickAlt(Viewport root, Vector2 position)
+    {
+        foreach (bool pressed in new[] { true, false })
+        {
+            root.PushInput(new InputEventMouseButton
+            {
+                ButtonIndex = MouseButton.Left,
+                Pressed = pressed,
+                Position = position,
+                GlobalPosition = position,
+                AltPressed = true,
+            });
+        }
+    }
+
+    /// <summary>Cran de molette, Alt tenue.</summary>
+    private static void WheelAlt(Viewport root, Vector2 position, MouseButton button)
+    {
+        foreach (bool pressed in new[] { true, false })
+        {
+            root.PushInput(new InputEventMouseButton
+            {
+                ButtonIndex = button,
+                Pressed = pressed,
+                Factor = 1f,
+                Position = position,
+                GlobalPosition = position,
+                AltPressed = true,
+            });
+        }
+    }
+
+    /// <summary>Touche donnée par son libellé et sa position, Alt tenue.</summary>
+    private static void PressKeyAlt(Viewport root, Key key)
+    {
+        foreach (bool pressed in new[] { true, false })
+        {
+            root.PushInput(new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = pressed, AltPressed = true });
+        }
+    }
+
     /// <summary>Zooms de la sonde du pointeur hésitant, en crans de molette : à l'orientation de départ, puis aux trois autres.</summary>
     private static readonly int[] ProbeZoomsAtStart = [0, 3];
 
@@ -2189,6 +2902,45 @@ internal static class BattleSmokeTest
 
     /// <summary>Blanc des étiquettes d'unité non sélectionnée.</summary>
     private static readonly Color LabelWhite = new(1f, 1f, 1f);
+
+    /// <summary>Fond du bouton du ciblage du terrain enfoncé : bleu des boutons de Kowlting (COULEUR_BOUTON).</summary>
+    private static readonly Color TerrainPressedFill = new(0.30f, 0.45f, 0.60f);
+
+    /// <summary>Fond du bouton du ciblage du terrain relâché : voile sombre de Kowlting (COULEUR_VOILE).</summary>
+    private static readonly Color TerrainReleasedFill = new(0f, 0f, 0f, 0.55f);
+
+    /// <summary>Bord du bouton du ciblage du terrain en mode normal : blanc.</summary>
+    private static readonly Color TerrainIdleBorder = new(1f, 1f, 1f);
+
+    /// <summary>
+    /// Fond et bord du cadre que le bouton dessine dans son état courant (normal, survolé, enfoncé, enfoncé et survolé),
+    /// relevés dans son thème, ou <c>null</c> si ce cadre n'est pas un aplat.
+    /// </summary>
+    private static (Color Fill, Color Border)? TerrainButtonFrame(Button button)
+    {
+        string state = button.GetDrawMode() switch
+        {
+            BaseButton.DrawMode.Pressed => "pressed",
+            BaseButton.DrawMode.Hover => "hover",
+            BaseButton.DrawMode.HoverPressed => "hover_pressed",
+            BaseButton.DrawMode.Disabled => "disabled",
+            _ => "normal",
+        };
+        return button.GetThemeStylebox(state) is StyleBoxFlat frame ? (frame.BgColor, frame.BorderColor) : null;
+    }
+
+    /// <summary>Aspect du bouton du ciblage du terrain, en mots : fond, bord.</summary>
+    private static string TerrainButtonLook(Button button)
+    {
+        if (TerrainButtonFrame(button) is not (Color fill, Color border))
+        {
+            return "cadre inattendu";
+        }
+
+        string fillText = fill == TerrainPressedFill ? "fond bleu" : fill == TerrainReleasedFill ? "fond sombre" : $"fond {fill}";
+        string borderText = border == CursorYellow ? "bord jaune clair" : border == TerrainIdleBorder ? "bord blanc" : $"bord {border}";
+        return $"{fillText}, {borderText}";
+    }
 
     // Marques du curseur au sol, attendues telles que le correctif ergonomique les fixe, écrites ici en clair comme les
     // teintes ci-dessus, sans relire les constantes du plateau : un voile rendu invisible (opacité nulle), un trait

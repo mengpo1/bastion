@@ -44,6 +44,13 @@ namespace Bastion.Client;
 /// devant). La touche 9 est annoncée comme un scénario technique de validation (perception physique seule,
 /// sans vision ; <see cref="BattleScenarios.Note"/>).
 /// </para>
+/// <para>
+/// Accessibilité des cases masquées (lot 1S) : deux modes de ciblage (<see cref="TargetingMode"/>). Le mode normal, par
+/// défaut, est la règle M2 ci-dessus, inchangée. Le mode terrain vise la case du sol sous le pointeur, sans silhouette ;
+/// il est effectif tant que le bouton bascule du bandeau est enfoncé ou que la touche Alt (Option sur Mac) est tenue
+/// (<see cref="Targeting"/>). Survol et clic passent par la même lecture, dans le mode effectif ; la case reçoit ensuite
+/// la même réponse par case que dans le mode normal (sélection, ordre de marche, refus du moteur).
+/// </para>
 /// </remarks>
 public partial class BattleScene : Node2D
 {
@@ -101,6 +108,7 @@ public partial class BattleScene : Node2D
     private WalkReplay? _replay;
     private string _eventHeadline = string.Empty;
     private string _eventDetails = string.Empty;
+    private bool _altHeld;
 
     /// <summary>Touche du scénario chargé : 5, 6, 7, 8 ou 9.</summary>
     internal int Scenario { get; private set; }
@@ -177,6 +185,25 @@ public partial class BattleScene : Node2D
 
     /// <summary>Mention du scénario peinte en haut à droite du plateau au dernier dessin, vide pour les touches 5 à 8.</summary>
     internal string NoteText => _board?.LastNote ?? string.Empty;
+
+    /// <summary>Vrai tant que la touche Alt (Option sur Mac) est tenue, selon ses appuis et relâchements et les modificateurs de la souris.</summary>
+    internal bool AltHeld => _altHeld;
+
+    /// <summary>
+    /// Mode de ciblage effectif, au survol comme au clic : terrain tant que le bouton bascule du bandeau est enfoncé ou
+    /// qu'Alt est tenue ; normal sinon, par défaut.
+    /// </summary>
+    internal TargetingMode Targeting => _ui.TerrainPressed || _altHeld ? TargetingMode.Terrain : TargetingMode.Normal;
+
+    /// <summary>Mention du mode de ciblage peinte sur le plateau au dernier dessin, vide en mode normal.</summary>
+    internal string TargetingNoteText => _board?.LastTargetingNote ?? string.Empty;
+
+    /// <summary>Opacités (faces, traits) de la peinture d'une unité au dernier dessin, ou <c>null</c> si elle n'est pas peinte.</summary>
+    internal (float Face, float Line)? UnitAlphaOf(UnitId id) =>
+        _board is not null && _board.LastUnitAlphas.TryGetValue(id, out (float Face, float Line) alphas) ? alphas : null;
+
+    /// <summary>Nom de la touche du ciblage temporaire, tel qu'il est gravé sur le clavier : Option sur Mac, Alt ailleurs.</summary>
+    private static string AltKeyName => OS.GetName() == "macOS" ? "Option" : "Alt";
 
     /// <summary>Hauteur de la boîte du curseur que le plateau donnerait à une case, avec les unités dessinées (contrôle fumée).</summary>
     internal float CursorHeightMmAt(GridPosition cell) => _board.CursorHeightMm(DisplayedUnits, cell);
@@ -257,7 +284,10 @@ public partial class BattleScene : Node2D
     /// <summary>Cases infranchissables et murs dessinés atténués parce qu'ils masquent la case survolée ou une unité connue.</summary>
     internal HashSet<(GridPosition Cell, Direction? Edge)> MaskingVolumes => _board.MaskingVolumes(Frame());
 
-    /// <summary>Unités non-Joueur dessinées atténuées parce qu'elles masquent la case survolée ou l'unité sélectionnée.</summary>
+    /// <summary>
+    /// Unités dessinées atténuées : non-Joueur qui masquent la case survolée ou l'unité sélectionnée ; en mode terrain, en
+    /// plus, toute unité qui masque la case ciblée, soldats du Joueur compris.
+    /// </summary>
     internal HashSet<UnitId> MaskingUnits => _board.MaskingUnits(Frame());
 
     public override void _Ready()
@@ -271,7 +301,8 @@ public partial class BattleScene : Node2D
             ZoomIn: () => ZoomAtCenter(ZoomStep),
             ZoomOut: () => ZoomAtCenter(1f / ZoomStep),
             ToggleFullscreen: ToggleFullscreen,
-            PointerLeftBoard: PointerLeftBoard));
+            PointerLeftBoard: PointerLeftBoard,
+            TerrainToggled: TargetingChanged));
         GetViewport().SizeChanged += OnViewportResized;
         Load(BattleScenarios.Main, "Bataille principale chargée (touche 5).");
     }
@@ -310,12 +341,32 @@ public partial class BattleScene : Node2D
     }
 
     /// <summary>
-    /// Pendant la relecture, avant l'interface et le plateau : un clic (bouton gauche, droit ou du milieu, sur le plateau
-    /// comme sur un bouton) ou une touche la termine aussitôt et n'a pas d'autre effet ; aucune commande n'atteint donc
-    /// le moteur tant qu'elle dure. La molette, les gestes et le survol, qui ne changent que la vue, restent actifs.
+    /// Avant l'interface et le plateau. D'abord la touche Alt (Option sur Mac), qui tient le ciblage du terrain : lue par
+    /// ses appuis et relâchements, échos ignorés, et resynchronisée par les modificateurs de chaque événement de la souris,
+    /// sur le plateau comme sur l'interface (un appui ou une relâche perdus sont ainsi rattrapés au mouvement suivant).
+    /// Modificateur du ciblage, elle n'a aucun autre effet et ne termine pas une relecture : comme la molette et le
+    /// survol, elle ne change que la lecture de la case. Ensuite, pendant la relecture : un clic (bouton gauche, droit ou
+    /// du milieu, sur le plateau comme sur un bouton) ou une autre touche la termine aussitôt et n'a pas d'autre effet ;
+    /// aucune commande n'atteint donc le moteur tant qu'elle dure. La molette, les gestes et le survol, qui ne changent
+    /// que la vue, restent actifs.
     /// </summary>
     public override void _Input(InputEvent @event)
     {
+        if (@event is InputEventKey { Keycode: Key.Alt } alt)
+        {
+            if (!alt.Echo)
+            {
+                SetAltHeld(alt.Pressed);
+            }
+
+            return;
+        }
+
+        if (@event is InputEventMouse mouse)
+        {
+            SetAltHeld(mouse.AltPressed);
+        }
+
         if (_replay is null)
         {
             return;
@@ -385,6 +436,18 @@ public partial class BattleScene : Node2D
         }
     }
 
+    /// <summary>
+    /// Perte du focus de la fenêtre ou de l'application (Alt+Tab, par exemple) : la relâche d'Alt n'arrivera pas ; Alt est
+    /// tenue pour relâchée, et le ciblage revient au mode du bouton.
+    /// </summary>
+    public override void _Notification(int what)
+    {
+        if (what is (int)NotificationWMWindowFocusOut or (int)NotificationApplicationFocusOut)
+        {
+            SetAltHeld(false);
+        }
+    }
+
     public override void _Draw()
     {
         DrawRect(new Rect2(Vector2.Zero, GetViewportRect().Size), BattleBoard.BackgroundColor);
@@ -396,18 +459,22 @@ public partial class BattleScene : Node2D
     // ------------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// Case visée par un point de l'écran, au clic comme au survol (décision M2, option B, règle à trois niveaux) : celle
+    /// Case visée par un point de l'écran, au clic comme au survol, dans le mode de ciblage <paramref name="mode"/>, par
+    /// défaut le mode effectif (<see cref="Targeting"/>). Mode normal (décision M2, option B, règle à trois niveaux) : celle
     /// du soldat du Joueur ni mort ni inconscient dessiné le plus devant dont la silhouette contient le point, même à travers une
     /// autre unité dessinée devant lui ; sinon celle de toute autre unité, corps compris, dessinée le plus devant dont la
-    /// silhouette contient le point ; sinon la case du sol sous le point ; <c>null</c> hors de la carte.
+    /// silhouette contient le point ; sinon la case du sol sous le point ; <c>null</c> hors de la carte. Mode terrain :
+    /// toujours la case du sol sous le point, <c>null</c> hors de la carte.
     /// </summary>
-    internal GridPosition? PickAt(Vector2 screen) => _board.PickAt(DisplayedUnits, View.Map, screen);
+    internal GridPosition? PickAt(Vector2 screen, TargetingMode? mode = null) => _board.PickAt(DisplayedUnits, View.Map, screen, mode ?? Targeting);
 
     /// <summary>Unité dont la silhouette retient le point dans <see cref="PickAt"/>, ou <c>null</c> quand le point vise le sol.</summary>
-    internal KnownUnit? PickedUnitAt(Vector2 screen) => _board.TargetAt(DisplayedUnits, View.Map, screen).Unit;
+    internal KnownUnit? PickedUnitAt(Vector2 screen, TargetingMode? mode = null) =>
+        _board.TargetAt(DisplayedUnits, View.Map, screen, mode ?? Targeting).Unit;
 
     /// <summary>Case de <see cref="PickAt"/> et unité qui la retient (<c>null</c> pour le sol), en une seule évaluation (contrôle fumée).</summary>
-    internal (GridPosition? Cell, KnownUnit? Unit) TargetAt(Vector2 screen) => _board.TargetAt(DisplayedUnits, View.Map, screen);
+    internal (GridPosition? Cell, KnownUnit? Unit) TargetAt(Vector2 screen, TargetingMode? mode = null) =>
+        _board.TargetAt(DisplayedUnits, View.Map, screen, mode ?? Targeting);
 
     /// <summary>Centre du losange au sol d'une case, à l'écran, dans la vue courante.</summary>
     internal Vector2 ScreenPointOf(GridPosition cell) => _board.ScreenPointOf(cell);
@@ -430,9 +497,40 @@ public partial class BattleScene : Node2D
     {
         Rect2 area = BoardArea;
         string note = BattleScenarios.Note(Scenario);
+        TargetingMode targeting = Targeting;
+        string targetingNote = targeting == TargetingMode.Normal ? string.Empty
+            : _ui.TerrainPressed ? "Ciblage : terrain"
+            : $"Ciblage : terrain ({AltKeyName} maintenue)";
         return _replay is { } replay
-            ? new BoardFrame(View, replay.Units, null, replay.Trace, Selected, Hovered, DebugVisible, area.Position, area.Size, replay.Portions, note)
-            : new BoardFrame(View, View.Units, Zone, Trace, Selected, Hovered, DebugVisible, area.Position, area.Size, [], note);
+            ? new BoardFrame(View, replay.Units, null, replay.Trace, Selected, Hovered, DebugVisible, area.Position, area.Size, replay.Portions, note,
+                targeting, targetingNote)
+            : new BoardFrame(View, View.Units, Zone, Trace, Selected, Hovered, DebugVisible, area.Position, area.Size, [], note, targeting, targetingNote);
+    }
+
+    /// <summary>Note l'état d'Alt ; si le mode de ciblage effectif en change, la case survolée est relue aussitôt.</summary>
+    private void SetAltHeld(bool held)
+    {
+        if (held != _altHeld)
+        {
+            TargetingMode before = Targeting;
+            _altHeld = held;
+            if (Targeting != before)
+            {
+                TargetingChanged();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Le mode de ciblage effectif a pu changer (bouton, Alt, perte du focus) : sans effet de jeu, le bouton du bandeau
+    /// montre le mode effectif, la case survolée est relue sous le pointeur, comme après une rotation ou un zoom, puis le
+    /// plateau redessiné (curseur, atténuation, mention).
+    /// </summary>
+    private void TargetingChanged()
+    {
+        _ui.ShowTargeting(Targeting == TargetingMode.Terrain);
+        UpdateHover();
+        QueueRedraw();
     }
 
     // ------------------------------------------------------------------------------------------------
@@ -602,6 +700,12 @@ public partial class BattleScene : Node2D
         }
 
         BattleProgress begun = BattleRules.Begin(creation.State);
+
+        // Chaque bataille chargée, par R comme par les touches 5 à 9, part du mode de ciblage normal, celui qui vise les
+        // silhouettes : un clic sur un soldat le sélectionne dès le départ. Alt, état d'une touche physique, est gardée ;
+        // le bouton montre le mode effectif qui en résulte.
+        _ui.SetTerrainPressed(false);
+        _ui.ShowTargeting(Targeting == TargetingMode.Terrain);
         Scenario = scenario;
         State = begun.State;
         Selected = null;
@@ -875,14 +979,16 @@ public partial class BattleScene : Node2D
     /// survolée est gardée, quand aucune silhouette ne contient le pointeur, tant que la règle la donne encore à
     /// <see cref="BattleBoard.RetentionPixels"/> pixels du pointeur (<see cref="BattleBoard.StablePickAt"/>) ; sur une
     /// silhouette, la règle s'applique au point même. Après un plus grand déplacement, la règle s'applique au point même.
-    /// Le clic passe par cette méthode (<see cref="AimClick"/>) : il vise la case que le survol montre.
+    /// La lecture se fait dans le mode de ciblage effectif (<see cref="Targeting"/>) ; en mode terrain, aucune silhouette
+    /// ne compte et la tolérance s'applique partout. Le clic passe par cette méthode (<see cref="AimClick"/>) : il vise la
+    /// case que le survol montre, dans les deux modes.
     /// </summary>
     private void UpdateHover()
     {
         GridPosition? kept = _pointer is Vector2 now && _hoverPointer is Vector2 before && now.DistanceTo(before) <= RetentionStepPixels
             ? Hovered
             : null;
-        GridPosition? hovered = _pointer is Vector2 pointer ? _board.StablePickAt(DisplayedUnits, View.Map, pointer, kept) : null;
+        GridPosition? hovered = _pointer is Vector2 pointer ? _board.StablePickAt(DisplayedUnits, View.Map, pointer, kept, Targeting) : null;
         _hoverPointer = _pointer;
         if (hovered != Hovered)
         {

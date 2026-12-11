@@ -12,6 +12,8 @@
 
 **Correctif ergonomique du 6 décembre 2026 :** §16 (curseur tactique, stabilité du ciblage, mention du scénario technique). Captures : `docs/reviews/LOT-1S-CORRECTIF-ERGONOMIE-CAPTURES/`. Présentation des prochaines mécaniques : `docs/reviews/LOT-1S-PRESENTATION-PERCEPTION-TACTIQUE.md`.
 
+**Accessibilité des cases masquées, 11 décembre 2026 :** §17 (mode de ciblage terrain). Captures : `docs/reviews/LOT-1S-ACCESSIBILITE-CASES-MASQUEES-CAPTURES/`.
+
 Traçabilité simulation : MEC-0006 — tranche I3 : unités cachées, blocages, rencontres physiques, composition des connaissances, non-fuite et intégration du noyau exact jusqu'à la classe 4
 
 Quatre états sont distingués et jamais mélangés : **exécuté et réussi**, **exécuté et échoué**, **inspecté seulement**, **non vérifié**.
@@ -578,6 +580,11 @@ Aucun ne bloque la tranche. Les lectures littérales sont appliquées telles que
      - le libellé et la place de la mention « scénario technique ».
    - **Visée par l'enveloppe convexe** (« zones fantômes » près de la tête, inchangées depuis M2). Recommandé : rouvrir la question avec les postures et les lignes de vue (`LOT-1S-PRESENTATION-PERCEPTION-TACTIQUE.md`).
 9. **Prochaines mécaniques** : les paquets de décisions A et B de `docs/reviews/LOT-1S-PRESENTATION-PERCEPTION-TACTIQUE.md` §4 débloquent la rédaction de la fiche du prochain incrément.
+10. **Mode de ciblage terrain** (11 décembre, §17), à juger avec un clavier et une souris réels :
+    - **Bouton relâché à chaque chargement de bataille** (R, touches 5 à 9). C'est un choix du producteur : un bouton oublié empêcherait sinon de sélectionner un soldat par sa silhouette. Recommandé : le garder. Option : le laisser enfoncé d'une bataille à l'autre.
+    - **Alt/Option** : à essayer sur le système du propriétaire. Sous macOS, Option tient le mode ; sous Linux, certains gestionnaires de fenêtres prennent Alt+clic ; sous Windows, Alt seule peut ouvrir le menu de la fenêtre. Le bouton reste disponible dans tous les cas.
+    - **Présentation** : le pictogramme et la place du bouton, la mention et sa place, et l'opacité des unités translucides (celle d'une unité non-Joueur masquante en mode normal).
+    - **Constat antérieur, hors périmètre, non corrigé** : un pointeur passé directement du plateau sur un bouton de vue (rotation, zoom, fin de tour probablement) y laisse la case survolée et l'ancienne position du pointeur ; une rotation ou un zoom relit alors la case à cette ancienne position. Seul le nouveau bouton « Terrain » efface le survol. Option : étendre ce comportement aux autres boutons, dans un correctif distinct.
 
 ## 13. Essai manuel
 
@@ -631,6 +638,8 @@ Pour le correctif ergonomique (§16), restent aussi hors dépôt :
 - les 272 captures de la passe Xvfb finale.
 
 Le dépôt garde 8 de ces captures.
+
+Pour le mode terrain (§17), restent hors dépôt les rapports du producteur et du relecteur, les sorties des contrôles et des défauts, et les 332 captures de la passe Xvfb. Le dépôt garde 8 de ces captures.
 
 ## 15. Audit de consolidation (autorisation de nuit, P2)
 
@@ -836,3 +845,111 @@ Le relecteur est un agent distinct du producteur. Il travaille en lecture seule 
 - Le contrôle des deux soldats qui se recouvrent recalcule lui-même la silhouette d'un soldat debout : il devra suivre si le plateau change cette définition.
 
 **À juger à l'écran** : voir le §12, point 8.
+
+## 17. Accessibilité des cases masquées : mode de ciblage terrain (11 décembre 2026)
+
+Mandat : `docs/mandates/BASTION-MANDAT-LOT-1S-v1.0-ACCESSIBILITE-CASES-MASQUEES-transcription.md`. Message du propriétaire du 11 décembre 2026. Il autorise le commit et le push sur la seule branche de la PR nº 41.
+
+### 17.1 Essais du propriétaire
+
+Résultats rapportés par le propriétaire sur le correctif du §16, cités sans interprétation :
+- satisfaisants : « la stabilité du curseur ; le ciblage des personnages ; la précision des déplacements ; le confort général » ;
+- « Un problème subsiste : la difficulté de cibler les cases situées entre H1 et H2 pour déplacer P2. »
+
+Il valide deux modes de ciblage complémentaires. Rien n'est inscrit dans les registres.
+
+### 17.2 Situation reproduite
+
+Touche 8, orientation et zoom de départ, P2 sélectionnée en (0,3) [exécuté et réussi, contrôle fumée].
+- En mode normal, 6 cases de la zone de P2 ne sont visées que sur 5 % au plus de leur losange : (4,0) 4,8 %, (5,1) 4,3 %, (4,1) 1,7 %, et (4,2), (5,3), (6,3) jamais.
+- Les silhouettes de H1 (2 700 mm de large, 2 000 mm de haut) et de H2 les couvrent : la règle M2 vise alors H1 ou H2.
+
+### 17.3 Réalisation (client seulement)
+
+- **Mode normal**, actif par défaut : la règle M2, la tolérance, la sélection et le lien survol-clic sont inchangés.
+- **Mode terrain** : survol et clic visent la case du sol sous le pointeur, aucune silhouette ne l'emportant. La tolérance de 3 px s'applique partout. Le clic suit ensuite la même logique par case jusqu'au moteur (marche, refus et motif, sélection).
+- **Généricité** : un mode de ciblage côté client, qui désigne une case sans rien supposer de son usage. Il pourra servir aux grenades et aux interactions ; rien de ces mécaniques n'est implémenté.
+- **Lisibilité** : en mode terrain, toute unité dessinée devant la case visée qui la masque devient translucide, soldats du Joueur compris. Pour dégager le contour, le test porte sur 9 points du losange au lieu de 5. Cubes et murs l'étaient déjà. Voile, contour et coordonnées sont inchangés.
+- **Activation** : un bouton bascule « Terrain » dans le bandeau, ou Alt (Option sur Mac) tant qu'elle est tenue. Alt est tenue pour relâchée quand la fenêtre perd le focus. Chaque chargement de bataille (R, touches 5 à 9) relâche le bouton.
+- **Affichage** : le bord du bouton passe au jaune clair dès que le mode est terrain, Alt comprise ; son fond n'est bleu que s'il est enfoncé. Une mention « Ciblage : terrain » ou « Ciblage : terrain (Alt maintenue) » s'affiche en haut à droite du plateau.
+- **Non-fuite** : la case ne dépend d'aucune unité ; l'atténuation ne dépend que des unités dessinées.
+- **Fichiers** : `BattleBoard.cs`, `BattleInterface.cs`, `BattleScene.cs`, `BattleSmokeTest.cs` (partie `TerrainAsync`, ajoutée après les contrôles existants), et le `README.md` du client (commandes ; section « Ciblage du terrain », avec 5 essais manuels).
+- **Captures** : 8 dans `docs/reviews/LOT-1S-ACCESSIBILITE-CASES-MASQUEES-CAPTURES/`, tirées de la passe Xvfb du coordinateur :
+  - 234 et 242 : même pointeur sur (5,3), en mode normal (H1 visée) puis en mode terrain ;
+  - 243 : P2 arrivée en (5,3) ;
+  - 246 : refus du moteur pour (5,4), Alt tenue ;
+  - 257 : Alt seule (bouton relâché, bord jaune clair) ;
+  - 275 : H2, P5 et P6 translucides devant (4,0) ;
+  - 287 et 288 : case de H1 cachée et témoin (2,1), touche 9.
+
+### 17.4 Contrôles
+
+**Contrôle fumée** : 15 contrôles ajoutés après les 308 existants, qui restent identiques et dans le même ordre. Ils couvrent :
+- la situation du propriétaire : marche de P2 vers (5,3), et refus de (5,4) hors de sa zone ;
+- le passage entre les modes en 16 étapes : bouton, Alt, échos, souris avec ou sans Alt, perte du focus ; à chaque étape, la case relue, la mention et l'aspect du bouton ;
+- survol = clic en mode terrain, y compris dans la bande de tolérance ;
+- un soldat dressé au-dessus d'une autre case ;
+- l'atténuation, avec les valeurs attendues écrites en clair ;
+- Alt tenue avec les commandes existantes, et pendant une relecture ;
+- le bouton relâché au chargement ;
+- la non-fuite à l'emplacement de H1 cachée, comparée au témoin (2,1).
+
+**Défauts réintroduits par le producteur**, dans des copies jetables, sur le code final : tous détectés (code 1).
+- clic en mode terrain lu par la règle normale ;
+- Alt non remise à zéro à la perte du focus ;
+- soldats du Joueur jamais atténués ;
+- une silhouette qui l'emporte en mode terrain ;
+- bouton qui n'affiche pas le mode avec Alt seule.
+
+**Validation du coordinateur** (après `git fetch origin main` ; `origin/main` = `9226cf8`). Durées indicatives, sur une machine partagée avec le relecteur.
+
+| # | Commande | Sortie utile | Code | Durée |
+|---|---|---|---|---|
+| 1 | `dotnet build` | 0 Warning(s), 0 Error(s) | 0 | – |
+| 2 | `dotnet test` | Passed! Failed: 0, Passed: 358, Skipped: 0, Total: 358 | 0 | – |
+| 3 | `dotnet format --verify-no-changes` | sortie vide | 0 | – |
+| 4 | `bash scripts/harness/test-hooks.sh` | `== 75 tests, 0 échec(s) ==` | 0 | – |
+| 5 | `dotnet build <client> -c Release --no-incremental` | 0 Warning(s), 0 Error(s) | 0 | – |
+| 6 | `dotnet build <client> --no-incremental` (Debug) | 0 Warning(s), 0 Error(s) | 0 | – |
+| 7 | `dotnet format <client> --verify-no-changes` | sortie vide | 0 | – |
+| 8 | `timeout 300 "$GODOT" --headless --path src/Bastion.Client.Godot -- --smoke-test` | `SMOKE : RÉUSSITE` ; 323 `SMOKE OK`, aucun échec ; les 308 premières lignes sont identiques à celles de la base, relevées sur `HEAD` par le relecteur | 0 | 62,4 s |
+| 9 | `timeout 400 xvfb-run -a -s "-screen 0 1280x900x24" "$GODOT" --path src/Bastion.Client.Godot -- --smoke-test --capture=<dossier>` | `SMOKE : RÉUSSITE` ; 655 `SMOKE OK`, dont 332 captures ; mêmes contrôles qu'en headless, hors une durée | 0 | 92,7 s |
+| 10 | `git diff --quiet HEAD -- docs/gameplay docs/decisions docs/references src/Bastion.Simulation tests .claude scripts .github CLAUDE.md` | sortie vide | 0 | – |
+| 11 | `git diff --check` | sortie vide | 0 | – |
+
+`<client>` désigne `src/Bastion.Client.Godot/Bastion.Client.Godot.csproj`. Les commandes 1 à 4 ne compilent pas le client ; elles ont été lancées avant sa modification, puis relancées sur l'état livré, avec les mêmes résultats.
+
+### 17.5 Relecture indépendante
+
+Agent distinct du producteur, en lecture seule ; sabotages et sondes dans des copies jetables. Ses rapports complets restent hors dépôt (§14).
+
+**1. Relecture : conforme, avec 4 réserves mineures** ; rien de bloquant ni de majeur.
+- Mode normal intact : les 308 premières lignes et les mesures des sondes du curseur sont identiques à la base.
+- Essai manuel rejoué : P2 atteint (5,3), (4,2) et (6,3) ; le refus de (5,4) porte le message du README.
+- Non-fuite : en touche 9, aucune différence avec ou sans les unités cachées (21 049 relevés de chaque côté, 3 modes, 4 orientations).
+- Alt : aucun état bloqué ni aucun écart d'affichage sur 800 événements aléatoires.
+- Six sabotages du relecteur, tous détectés : mention sans mode effectif ; Alt relue au seul clavier ; atténuation aussi en mode normal ; case non relue au changement de mode ; mention qui lit la vue Hostile ; aucune tolérance en mode terrain.
+- Réserves :
+  - contour de la case visée souvent caché en partie par une unité restée opaque (jusqu'à 50 %) ;
+  - mode invisible avec le panneau de débogage ouvert et Alt seule ;
+  - trois inexactitudes du README ;
+  - rapport non encore mis à jour.
+
+**2. Corrections** : 9 points testés au lieu de 5 en mode terrain ; bouton qui montre le mode effectif, Alt comprise ; README corrigé.
+
+**3. Vérification ciblée : conforme.**
+- Le contrôle de non-fuite modifié n'est pas affaibli. Deux sabotages où des unités cachées participent à l'atténuation ou à la mention font échouer la fumée.
+- Une unité cachée sur la case survolée elle-même échappe aux deux versions du contrôle. Mais une sonde différentielle (touche 9) ne trouve aucune différence sur 21 049 relevés : rien n'est observable dans les scénarios actuels.
+- Mode normal inchangé ; bouton cohérent avec le mode effectif (0 écart sur 800 événements aléatoires) ; README exact.
+- Réserve mineure : un bouton non remis à jour au chargement n'était pas détecté par le contrôle fumée. Le contrôle du chargement exige désormais l'aspect du bouton relâché, en couleurs écrites en clair. Le même défaut fait maintenant échouer la fumée (code 1). L'égalité des opacités entre (4,1) et le témoin est aussi rétablie dans le contrôle de non-fuite.
+
+### 17.6 Limites et points à décider
+
+**Limites**
+- Clavier, souris et focus sont simulés : rien n'a été essayé sur un matériel réel, ni sous Windows, macOS, AltGr ou Wayland [non vérifié].
+- Certains gestionnaires de fenêtres Linux prennent Alt+clic pour déplacer la fenêtre ; le bouton reste alors disponible [non vérifié].
+- Une unité opaque peut encore cacher jusqu'à 13 % du contour de la case visée, sur 20 cases mesurées sur 704. La mesure vient d'une sonde ponctuelle, hors du contrôle fumée.
+- Relâcher Alt gauche pendant qu'Alt droite est tenue repasse en mode normal jusqu'au mouvement de souris suivant ; l'affichage reste cohérent.
+- Le panneau de débogage, ouvert, couvre la mention ; le bouton du bandeau montre encore le mode.
+
+**Points à décider** (§12, point 10).

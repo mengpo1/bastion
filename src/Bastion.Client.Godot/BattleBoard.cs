@@ -9,7 +9,9 @@ namespace Bastion.Client;
 /// Ce que le plateau montre à une image : vue du Joueur (sa carte), unités dessinées, zone, trace, sélection, survol,
 /// débogage, zone utile et, pendant la relecture d'un ordre (R2), portions marquées au sol. Hors relecture, les unités
 /// dessinées sont celles de la vue du Joueur ; pendant la relecture, celles de la vue du Joueur après le pas rejoué,
-/// plus les unités rencontrées pendant ce pas (<see cref="BattleScene.DisplayedUnits"/>). <paramref name="Note"/> est la
+/// plus les unités rencontrées pendant ce pas (<see cref="BattleScene.DisplayedUnits"/>). <paramref name="Targeting"/> est
+/// le mode de ciblage effectif, qui a désigné <paramref name="Hovered"/> ; <paramref name="TargetingNote"/>, sa mention sur
+/// le plateau (« Ciblage : terrain »), ou une chaîne vide en mode normal. <paramref name="Note"/> est la
 /// mention discrète du scénario, en haut à droite du plateau (scénario technique de la touche 9), ou une chaîne vide.
 /// </summary>
 internal sealed record BoardFrame(
@@ -23,7 +25,24 @@ internal sealed record BoardFrame(
     Vector2 AreaPosition,
     Vector2 AreaSize,
     IReadOnlyList<PortionMark> Portions,
-    string Note);
+    string Note,
+    TargetingMode Targeting,
+    string TargetingNote);
+
+/// <summary>
+/// Mode de ciblage du pointeur (lot 1S, accessibilité des cases masquées) : comment un point de l'écran désigne une case,
+/// au survol comme au clic. Il désigne une case et n'en suppose rien : ce que la case reçoit (sélection, ordre de marche,
+/// refus) reste décidé par la scène et le moteur, case par case, dans les deux modes. Il pourra servir à d'autres
+/// ciblages (grenades, interactions avec l'environnement), qui n'existent pas encore.
+/// </summary>
+internal enum TargetingMode
+{
+    /// <summary>Par défaut : règle à trois niveaux de la décision M2 (silhouettes des unités dessinées, puis le sol).</summary>
+    Normal,
+
+    /// <summary>Priorité au terrain : la case du sol sous le point (z = 0), aucune silhouette n'étant prise en compte.</summary>
+    Terrain,
+}
 
 /// <summary>
 /// Portion d'un pas marquée au sol pendant la relecture d'un ordre (R2) : celle d'une rencontre ou d'une révélation par
@@ -51,7 +70,11 @@ internal readonly record struct PortionMark(StepPortion Portion, GridPosition Fr
 /// l'unité visée, et ses coordonnées dans un cartouche ; la sélection garde sa seule boîte jaune pur et l'identifiant de
 /// l'unité sélectionnée s'écrit dans ce jaune. Rien de cela ne dépend d'une unité cachée. Le survol garde une tolérance
 /// de quelques pixels (<see cref="StablePickAt"/>), au-dessus du sol nu seulement : sur une silhouette, la cible est
-/// exactement celle de la règle à trois niveaux.
+/// exactement celle de la règle à trois niveaux. Mode de ciblage du terrain (<see cref="TargetingMode.Terrain"/>,
+/// accessibilité des cases masquées, lot 1S) : aucune silhouette ne compte, la case est celle du sol sous le pointeur,
+/// avec la même tolérance partout ; toute unité dessinée devant la case ciblée qui la masque (centre, milieux des
+/// demi-diagonales ou sommets du losange), soldats du Joueur compris, est peinte atténuée, et le mode est mentionné en
+/// haut à droite du plateau.
 /// </remarks>
 internal sealed class BattleBoard
 {
@@ -138,6 +161,7 @@ internal sealed class BattleBoard
     internal const int DetailFontSize = 15;
     internal const int CursorTagFontSize = 15;
     internal const int NoteFontSize = 14;
+    internal const int TargetingNoteFontSize = 16;
 
     private enum Rank
     {
@@ -190,6 +214,15 @@ internal sealed class BattleBoard
     /// <summary>Mention du scénario peinte par le dernier <see cref="Draw"/>, ou chaîne vide.</summary>
     internal string LastNote { get; private set; } = string.Empty;
 
+    /// <summary>Mention du mode de ciblage peinte par le dernier <see cref="Draw"/>, ou chaîne vide (mode normal).</summary>
+    internal string LastTargetingNote { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// Opacités de peinture de chaque unité au dernier <see cref="Draw"/> (faces, traits) : 1 et 1 pour une unité opaque,
+    /// celles des volumes gênants pour une unité atténuée. Relevées par la routine même qui peint l'unité.
+    /// </summary>
+    internal IReadOnlyDictionary<UnitId, (float Face, float Line)> LastUnitAlphas => _unitAlphas;
+
     /// <summary>Unité entourée de la boîte de sélection jaune pur au dernier <see cref="Draw"/>, ou <c>null</c>.</summary>
     internal UnitId? LastSelectionBoxed { get; private set; }
 
@@ -199,6 +232,8 @@ internal sealed class BattleBoard
     private readonly List<(Vector2[] Polygon, Color Color, float Width)> _cursorMarks = [];
 
     private readonly Dictionary<UnitId, Color> _labelColors = [];
+
+    private readonly Dictionary<UnitId, (float Face, float Line)> _unitAlphas = [];
 
     /// <summary>Hauteur des cases infranchissables et des murs, en millimètres (0,95 case, HAUTEUR_MUR).</summary>
     internal float WallHeightMm => WallHeightCells * Projection.CellWidthMm;
@@ -216,16 +251,18 @@ internal sealed class BattleBoard
     /// (<see cref="ClickPriority"/> : un soldat du Joueur ni mort ni inconscient, puis toute autre unité, corps compris), et, à
     /// priorité égale, l'unité dessinée le plus devant ; la case visée est celle de l'unité retenue. Sans silhouette sous
     /// le point, c'est la case du sol sous le point, à z = 0 ; <c>null</c> hors de la carte. Une case que des silhouettes
-    /// couvrent entièrement se vise en tournant la vue.
+    /// couvrent entièrement se vise en tournant la vue, ou en mode terrain. En mode terrain (<paramref name="mode"/>),
+    /// aucune silhouette ne compte : c'est toujours la case du sol sous le point, ou <c>null</c> hors de la carte.
     /// </summary>
-    internal GridPosition? PickAt(IReadOnlyList<KnownUnit> units, TacticalMap map, Vector2 screen) => TargetAt(units, map, screen).Cell;
+    internal GridPosition? PickAt(IReadOnlyList<KnownUnit> units, TacticalMap map, Vector2 screen, TargetingMode mode) =>
+        TargetAt(units, map, screen, mode).Cell;
 
     /// <summary>
     /// Cible de <see cref="PickAt"/> et unité dont la silhouette la retient : <c>null</c> quand c'est le sol (ou hors de
-    /// la carte).
+    /// la carte), donc toujours en mode terrain.
     /// </summary>
-    internal (GridPosition? Cell, KnownUnit? Unit) TargetAt(IReadOnlyList<KnownUnit> units, TacticalMap map, Vector2 screen) =>
-        TargetAmong(Silhouettes(units), map, screen);
+    internal (GridPosition? Cell, KnownUnit? Unit) TargetAt(IReadOnlyList<KnownUnit> units, TacticalMap map, Vector2 screen, TargetingMode mode) =>
+        TargetAmong(Silhouettes(units, mode), map, screen);
 
     /// <summary>
     /// Case survolée et visée par le clic, avec une tolérance de <see cref="RetentionPixels"/> pixels au-dessus du sol nu
@@ -238,11 +275,12 @@ internal sealed class BattleBoard
     /// de la main à la frontière de deux cases du sol, ou juste en sortant d'une silhouette, ne fait plus basculer la
     /// case ; le pointeur qui entre dans une silhouette la vise dès son premier pixel, et d'une silhouette à l'autre la
     /// règle s'applique telle quelle. Seules comptent les unités dessinées <paramref name="units"/> ; une unité cachée n'y
-    /// joue aucun rôle.
+    /// joue aucun rôle. En mode terrain (<paramref name="mode"/>), aucune silhouette ne compte, ni au point ni autour : la
+    /// case est celle du sol, et la tolérance s'applique partout, comme au-dessus du sol nu.
     /// </summary>
-    internal GridPosition? StablePickAt(IReadOnlyList<KnownUnit> units, TacticalMap map, Vector2 screen, GridPosition? kept)
+    internal GridPosition? StablePickAt(IReadOnlyList<KnownUnit> units, TacticalMap map, Vector2 screen, GridPosition? kept, TargetingMode mode)
     {
-        List<(KnownUnit Unit, Vector2[] Hull, (int, float, int, int) Key)> silhouettes = Silhouettes(units);
+        List<(KnownUnit Unit, Vector2[] Hull, (int, float, int, int) Key)> silhouettes = Silhouettes(units, mode);
         (GridPosition? strict, KnownUnit? strictUnit) = TargetAmong(silhouettes, map, screen);
         if (kept is not GridPosition keep || strict == keep || strictUnit is not null)
         {
@@ -262,10 +300,15 @@ internal sealed class BattleBoard
         Mathf.Max(CursorHeightCells * Projection.CellWidthMm,
             units.Where(unit => unit.Position == cell).Select(unit => TopMm(unit) * SelectionHeightShare).DefaultIfEmpty(0f).Max());
 
-    /// <summary>Silhouette de chaque unité dessinée, avec sa clé de priorité : (priorité M2, profondeur, rang, ordre de la vue).</summary>
-    private List<(KnownUnit Unit, Vector2[] Hull, (int, float, int, int) Key)> Silhouettes(IReadOnlyList<KnownUnit> units) =>
-        units.Select((unit, index) => (unit, Silhouette(unit), (ClickPriority(unit), Projection.Depth(CenterMm(unit)), (int)UnitRank(unit), index)))
-            .ToList();
+    /// <summary>
+    /// Silhouettes pointables : en mode normal, celle de chaque unité dessinée, avec sa clé de priorité (priorité M2,
+    /// profondeur, rang, ordre de la vue) ; en mode terrain, aucune, sans même lire les unités.
+    /// </summary>
+    private List<(KnownUnit Unit, Vector2[] Hull, (int, float, int, int) Key)> Silhouettes(IReadOnlyList<KnownUnit> units, TargetingMode mode) =>
+        mode == TargetingMode.Terrain
+            ? []
+            : units.Select((unit, index) => (unit, Silhouette(unit), (ClickPriority(unit), Projection.Depth(CenterMm(unit)), (int)UnitRank(unit), index)))
+                .ToList();
 
     private (GridPosition? Cell, KnownUnit? Unit) TargetAmong(List<(KnownUnit Unit, Vector2[] Hull, (int, float, int, int) Key)> silhouettes,
         TacticalMap map, Vector2 screen)
@@ -314,7 +357,12 @@ internal sealed class BattleBoard
 
     /// <summary>
     /// Unités Hostiles ou Neutres, et corps de ces camps, qui masquent la case survolée ou l'unité sélectionnée : elles
-    /// sont peintes atténuées, comme les murs gênants. Les unités du Joueur restent opaques.
+    /// sont peintes atténuées, comme les murs gênants. En mode normal, les unités du Joueur restent opaques. En mode
+    /// terrain, toute unité dessinée qui masque la case ciblée est atténuée en plus, soldats du Joueur compris, et le
+    /// masque se juge sur 9 points de la case au lieu de 5 : les 4 sommets du losange s'ajoutent, pour dégager son contour
+    /// (une unité qui n'en couvre qu'un bord est atténuée). Une unité qui se tient sur cette case, à la même profondeur,
+    /// n'est pas devant elle et ne l'est pas à ce titre. Seules comptent les unités dessinées : une unité cachée n'atténue
+    /// rien et n'est jamais atténuée.
     /// </summary>
     internal HashSet<UnitId> MaskingUnits(BoardFrame frame)
     {
@@ -324,22 +372,32 @@ internal sealed class BattleBoard
             targets.Add(UnitTarget(chosen));
         }
 
+        bool terrain = frame.Targeting == TargetingMode.Terrain;
+        List<(float Depth, Vector2[] Points)> outlined = terrain ? HoveredTarget(frame, withCorners: true) : [];
         return frame.Units
-            .Where(unit => unit.Side != Side.Player && Masks(Projection.Depth(CenterMm(unit)), Silhouette(unit), targets))
+            .Where(unit =>
+            {
+                float depth = Projection.Depth(CenterMm(unit));
+                Vector2[] silhouette = Silhouette(unit);
+                return (unit.Side != Side.Player && Masks(depth, silhouette, targets)) || (terrain && Masks(depth, silhouette, outlined));
+            })
             .Select(unit => unit.Id)
             .ToHashSet();
     }
 
-    /// <summary>Points de la case survolée : son centre et le milieu de chaque demi-diagonale du losange.</summary>
-    private List<(float Depth, Vector2[] Points)> HoveredTarget(BoardFrame frame)
+    /// <summary>
+    /// Points de la case survolée : son centre et le milieu de chaque demi-diagonale du losange ; avec
+    /// <paramref name="withCorners"/> (atténuation du mode terrain), aussi les 4 sommets du losange.
+    /// </summary>
+    private List<(float Depth, Vector2[] Points)> HoveredTarget(BoardFrame frame, bool withCorners = false)
     {
         var targets = new List<(float Depth, Vector2[] Points)>();
         if (frame.Hovered is GridPosition hovered)
         {
             Vector2[] diamond = CellPolygon(hovered, 0f);
             Vector2 center = ScreenPointOf(hovered);
-            targets.Add((Projection.Depth(Projection.CellCenterMm(hovered)),
-                [center, .. diamond.Select(corner => center.Lerp(corner, 0.5f))]));
+            Vector2[] points = [center, .. diamond.Select(corner => center.Lerp(corner, 0.5f))];
+            targets.Add((Projection.Depth(Projection.CellCenterMm(hovered)), withCorners ? [.. points, .. diamond] : points));
         }
 
         return targets;
@@ -415,6 +473,7 @@ internal sealed class BattleBoard
 
         HashSet<UnitId> fading = MaskingUnits(frame);
         var painted = new List<KnownUnit>();
+        _unitAlphas.Clear();
         LastSelectionBoxed = null;
         LastSelectionBoxColor = null;
         for (int index = 0; index < frame.Units.Count; index++)
@@ -424,8 +483,11 @@ internal sealed class BattleBoard
             bool fades = fading.Contains(unit.Id);
             Action paintUnit = () =>
             {
-                PaintUnit(canvas, unit, fades ? MaskingFaceAlpha : 1f, fades ? MaskingLineAlpha : 1f);
+                float faceAlpha = fades ? MaskingFaceAlpha : 1f;
+                float lineAlpha = fades ? MaskingLineAlpha : 1f;
+                PaintUnit(canvas, unit, faceAlpha, lineAlpha);
                 painted.Add(unit);
+                _unitAlphas[unit.Id] = (faceAlpha, lineAlpha);
             };
             items.Add((depth, (int)UnitRank(unit), index, paintUnit));
             if (unit.Id == frame.Selected)
@@ -476,7 +538,8 @@ internal sealed class BattleBoard
         LastCursorText = frame.Hovered is GridPosition tagged ? DrawCursorTag(canvas, font, frame, tagged) : string.Empty;
         LastDetail = frame.Hovered is GridPosition detailed ? DrawDetail(canvas, font, frame, detailed) : string.Empty;
 
-        // 5. Rose des vents, dans le coin bas gauche du plateau ; mention du scénario, discrète, en haut à droite.
+        // 5. Rose des vents, dans le coin bas gauche du plateau ; mention du scénario, discrète, en haut à droite ; dessous,
+        // mention du mode de ciblage du terrain, dans le jaune du curseur.
         DrawCompass(canvas, font, frame.AreaPosition + new Vector2(42f, frame.AreaSize.Y - 42f));
         LastNote = frame.Note;
         if (frame.Note.Length > 0)
@@ -485,6 +548,31 @@ internal sealed class BattleBoard
             canvas.DrawStringOutline(font, position, frame.Note, HorizontalAlignment.Right, frame.AreaSize.X - 8f, NoteFontSize, 4, InkColor);
             canvas.DrawString(font, position, frame.Note, HorizontalAlignment.Right, frame.AreaSize.X - 8f, NoteFontSize, CompassColor);
         }
+
+        LastTargetingNote = frame.TargetingNote;
+        if (frame.TargetingNote.Length > 0)
+        {
+            DrawTargetingNote(canvas, font, frame);
+        }
+    }
+
+    /// <summary>
+    /// Mention du mode de ciblage du terrain, « Ciblage : terrain », dans un cartouche comme celui des coordonnées (noir
+    /// cerné de la teinte du curseur, texte dans cette teinte), en haut à droite du plateau, sous la mention du scénario
+    /// quand il y en a une : elle ne masque ni cette mention, ni l'indicateur de tour, ni le bandeau.
+    /// </summary>
+    private static void DrawTargetingNote(CanvasItem canvas, Font font, BoardFrame frame)
+    {
+        const float Padding = 6f;
+        Vector2 size = font.GetStringSize(frame.TargetingNote, HorizontalAlignment.Left, -1f, TargetingNoteFontSize)
+            + new Vector2(2f * Padding, 2f * Padding);
+        float top = frame.AreaPosition.Y + (frame.Note.Length > 0 ? NoteFontSize + 14f : 4f);
+        var anchor = new Vector2(Mathf.Max(frame.AreaPosition.X, frame.AreaPosition.X + frame.AreaSize.X - 8f - size.X), top);
+        var box = new Rect2(anchor, size);
+        canvas.DrawRect(box, new Color(0f, 0f, 0f, 0.85f));
+        canvas.DrawRect(box, HoverColor, filled: false, width: 1.5f);
+        canvas.DrawString(font, anchor + new Vector2(Padding, Padding + font.GetAscent(TargetingNoteFontSize)), frame.TargetingNote,
+            HorizontalAlignment.Left, -1f, TargetingNoteFontSize, HoverColor);
     }
 
     /// <summary>
