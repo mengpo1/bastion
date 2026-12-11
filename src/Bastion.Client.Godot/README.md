@@ -379,6 +379,31 @@ Pointeur sur la tête d'une unité, au-dessus d'une autre case du sol : voile, c
 
 **Vérifié, et limites :** contrôle fumée en mode headless et captures sous Xvfb, en local ; Alt, souris et focus simulés par des événements injectés, ni clavier, ni souris, ni écran réels. Non essayés : les gestionnaires de fenêtres Linux qui prennent Alt+clic pour déplacer la fenêtre (le clic n'atteint alors pas le jeu ; le bouton reste disponible) ; Alt seule sous Windows, qui peut y ouvrir le menu de la fenêtre ; Option sous macOS ; AltGr ; les modificateurs de la souris sous Wayland. Une unité translucide est celle qui couvre l'un des 9 points de la case visée : entre ces points, une unité peut encore cacher une part du contour. Mesuré par une sonde ponctuelle, hors du contrôle fumée, en mode terrain (touches 5, 8 et 9, 4 orientations, zoom de départ, contour échantillonné en 40 points), la part du contour cachée par une unité restée opaque devant la case est nulle pour 684 cases visées sur 704, de 13 % au plus pour les 20 autres (H4 en touche 5, le corps H3 en touche 8) ; avec les 5 points du mode normal, elle l'était pour 450 cases seulement, et allait jusqu'à 50 %. Le panneau de débogage, ouvert, couvre la mention ; le bouton du bandeau montre encore le mode.
 
+## Observation tactique (MEC-0007, touche 0 — lot 1T)
+
+**Ouvrir.** Appuyer sur **5** pour ouvrir la scène de bataille, puis sur **0** (« à » d'un clavier AZERTY, reconnu par sa position). **R** recrée la bataille. Les touches 5 à 9 sont inchangées.
+
+**Données provisoires.** `BattleScenarios.Observation()` (`BuildObservation`) suit le contrat du lot (§2 et §3) : carte de 16 × 12 cases de 1 500 mm, bâtiment en blocs pleins et murs (3 000 mm), caisses (1 300 mm), murets (1 000 mm) ; P1 à P4 à l'ouest (P4 à genou derrière une caisse), H1 à H3, un corps (H4), un Neutre (N1) ; profil « fantassin » (postures 4 / 4 / 8 TU, 1 TU par huitième de tour, champ 90°, portée 18 000 mm) ; aucune déclaration. Ces positions sont provisoires : elles seront remplacées par la copie du scénario des tests d'acceptation.
+
+**Commandes du soldat sélectionné** (rangée d'actions au-dessus du bandeau, à droite de la rose des vents ; montrée seulement pour un soldat du Joueur dont la vue donne le profil, donc jamais dans les touches 5 à 9) :
+
+- **D**, **G**, **C** ou les boutons « Posture » : debout, à genou, couché. Sous chaque bouton, le coût lu dans le profil de l'unité (« actuelle » pour la posture courante, allumée).
+- **Z**, **X** ou les boutons « Pivoter » : pivoter le soldat d'un huitième de tour à gauche (sens antihoraire) ou à droite ; coût dessous. **Q** / **E** et les boutons du groupe « Vue » tournent toujours la vue, pas le soldat (infobulles « Tourner la vue… » contre « Pivoter le soldat… »).
+- Touches choisies hors de toute commande existante (D, G, C, Z, X étaient libres ; reconnues par leur libellé, donc les lettres gravées en AZERTY comme en QWERTY). Sans sélection, un message l'indique et rien n'est envoyé au moteur.
+
+Chaque commande appelle `BattleRules.ChangePosture` ou `BattleRules.Rotate` ; la scène ne calcule ni coût ni effet. Le message du moteur s'affiche en haut et entre au journal (commande acceptée, action refusée comprise) ; un refus ne change que ce que le moteur rend.
+
+**Présentation.**
+
+- Obstacles à leur hauteur réelle (touche 0 seulement) : cases bloquées à `BlockHeightMm`, murs à `FullHeightMm`. Un obstacle bas (caisse, muret) est en brique claire, avec un carré inscrit sur son dessus. Les touches 5 à 9 gardent la hauteur de présentation validée (0,95 case).
+- Postures : le volume dessiné est celui de la vue (`WidthMm`, `DepthMm`, `HeightMm`, orientation) ; couché, un volume bas et allongé.
+- Champ de vision du soldat sélectionné, au sol : secteur ambre très léger, bords et arc dans l'ambre du contour de portée de Kowlting, d'après `Profile.FieldOfViewDegrees` et `Profile.ViewRangeMm`. Simple présentation du profil : aucune ligne de vue n'est calculée.
+- Découvertes : une unité repérée par la vue (`Sighted` d'une action ou d'un pas) reçoit un « ! » dans la couleur de son camp, jusqu'à la commande suivante ; le bandeau d'événements titre « H1 repérée par la vue de P4. ». Survol : « Source : vue ».
+- Marche interrompue (`WalkResult.Interruption`) : la relecture pas à pas (comme en touche 9) s'arrête au pas où l'ennemi est repéré, avec « Marche interrompue : … » ; puis le bandeau titre « Marche de P1 interrompue au pas n sur m : ennemi repéré. », suivi de la cause écrite par le moteur et des ressources restantes.
+- Débogage : en tête du panneau, « Vue consultée : Joueur / Hostile / Neutre » liste les unités de `State.ViewOf(camp)` ; le plateau garde toujours la vue du Joueur. Chaque chargement revient au Joueur.
+
+**Contrôle fumée.** Après les 323 contrôles antérieurs, inchangés et dans le même ordre, `ObservationAsync` et `ActionsAsync` (`BattleSmokeTest.cs`) ajoutent 21 contrôles : création du scénario ; touche 0 en AZERTY ; unités dessinées = vue ; obstacles à leur hauteur, bas reconnaissables ; boutons et infobulles ; commande sans sélection ; modes de ciblage normal, Terrain et Alt ; vue Hostile et Neutre en débogage, retour au Joueur ; rangée d'actions et coûts du profil ; champ de vision ; posture (bouton, C, D, refus « inchangée ») et pivot (bouton, Z) comparés au moteur ; découverte par la vue après une action et interruption d'une marche, cherchées en interrogeant le moteur (les données étant provisoires) ; touche 8 inchangée et refus « sans profil » ; R et Échap. Les contrôles qui demandent le moteur MEC-0007 (profils dans la vue, actions, vision) échouent explicitement tant qu'il n'est pas réalisé. Captures : `bataille-291-observation-…` et suivantes.
+
 ## Prérequis
 
 - **SDK .NET 10** (`global.json` du dépôt).

@@ -189,7 +189,9 @@ public class BattleHiddenNonLeakTests
         {
             WalkResult walk = Order(state, unit, destination);
             state = walk.State;
-            trace.Add(full ? Observe(walk) + Observe(state.Units) + Observe(state.Obstructions) + Observe(state.Maintained)
+            // M7-C07 : le contact maintenu d'I3 (état interne Maintained) est remplacé par le contact au repos, porté avec la
+            // vue par la perception de l'état ; la trace de l'état interne compare donc ses deux listes de paires.
+            trace.Add(full ? Observe(walk) + Observe(state.Units) + Observe(state.Obstructions) + Observe(state.Perception.Contacts) + Observe(state.Perception.Sightings)
                 : string.Join(" | ", walk.Steps.Select(step =>
                     $"{step.Outcome.Direction} {step.Outcome.Refusal} {step.Passage} {string.Join(",", Met(step))} {string.Join(",", Blocked(step))} {string.Join(",", Gone(step))}"))
                     + $" => {Known(state)} {string.Join(",", Sorted(state.ViewOf(Side.Player).Units.Where(u => u.Side == Side.Player).Select(u => $"{u.Id}{u.Position}{u.Orientation}")))}");

@@ -38,7 +38,10 @@ internal enum SuspensionReason
     PlayerWithoutFitUnit,
 }
 
-/// <summary>Unité dans l'état de bataille : données du scénario et ressources courantes. Immuable.</summary>
+/// <summary>
+/// Unité dans l'état de bataille : données du scénario, ressources courantes et profil éventuel de son type (MEC-0007).
+/// Immuable.
+/// </summary>
 internal sealed record BattleUnit(
     UnitId Id,
     Side Side,
@@ -47,25 +50,28 @@ internal sealed record BattleUnit(
     GridPosition Position,
     Direction Orientation,
     UnitBody Body,
-    UnitResources Resources)
+    UnitResources Resources,
+    UnitProfile? Profile = null)
 {
     internal static BattleUnit From(BattleUnitSetup setup) =>
-        new(setup.Id, setup.Side, setup.Condition, setup.Posture, setup.Position, setup.Orientation, setup.Body, setup.Resources);
+        new(setup.Id, setup.Side, setup.Condition, setup.Posture, setup.Position, setup.Orientation, setup.Body, setup.Resources, setup.Profile);
 }
 
 /// <summary>
-/// État d'une bataille de MEC-0006, distinct de <c>TurnState</c> (QO-15, M6-I02). Immuable : chaque commande rend un
-/// nouvel état, et un refus rend l'état d'entrée lui-même (M6-I06). Se crée par <see cref="BattleRules.Create"/>.
+/// État d'une bataille de MEC-0006 et MEC-0007, distinct de <c>TurnState</c> (QO-15, M6-I02). Immuable : chaque commande
+/// rend un nouvel état, et un refus rend l'état d'entrée lui-même (M6-I06). Se crée par <see cref="BattleRules.Create"/>.
 /// Les unités sont rangées dans l'ordre canonique de leurs identifiants (QO-13). L'état réel n'est lu publiquement
 /// que par projection : <see cref="ViewOf"/> rend la vue d'un camp.
 /// </summary>
 public sealed class BattleState
 {
     private readonly HashSet<(Side Observer, UnitId Unit)> _declarations;
-    private readonly HashSet<UnitId> _obstructed;
-    private readonly HashSet<UnitId> _maintained;
+    private readonly HashSet<(Side Observer, UnitId Unit)> _obstructed;
 
-    /// <summary>État sans connaissance acquise : ni obstruction ni maintien (création, tranches I1 et I2).</summary>
+    /// <summary>
+    /// État sans obstruction, dont la perception est calculée en entier (création, M7-C09 : la vue et le contact au repos
+    /// sont évalués dès la création).
+    /// </summary>
     internal BattleState(
         TacticalMap map,
         SideRelations relations,
@@ -76,13 +82,14 @@ public sealed class BattleState
         Side activeSide,
         BattleStatus status,
         SuspensionReason? suspension)
-        : this(map, relations, units, declarations, movementRules, turn, activeSide, status, suspension, [], [])
+        : this(map, relations, units, declarations, movementRules, turn, activeSide, status, suspension, [], Perception.Compute(map, units))
     {
     }
 
     /// <summary>
-    /// État complet. <paramref name="obstructions"/> et <paramref name="maintained"/> portent les connaissances acquises
-    /// par le Joueur (M6-C12, M6-C14) ; ils sont rangés dans l'ordre canonique.
+    /// État complet. <paramref name="obstructions"/> porte les obstructions actives (M6-C12), rangées dans l'ordre
+    /// canonique ; <paramref name="perception"/> est la perception de l'état physique de <paramref name="units"/>, que
+    /// l'appelant a calculée ou conservée (M7-C09).
     /// </summary>
     internal BattleState(
         TacticalMap map,
@@ -95,7 +102,7 @@ public sealed class BattleState
         BattleStatus status,
         SuspensionReason? suspension,
         IEnumerable<Obstruction> obstructions,
-        IEnumerable<UnitId> maintained)
+        Perception perception)
     {
         Map = map;
         MovementRules = movementRules;
@@ -104,9 +111,9 @@ public sealed class BattleState
         Declarations = declarations;
         _declarations = declarations.Select(declaration => (declaration.Observer, declaration.Unit)).ToHashSet();
         Obstructions = new ValueList<Obstruction>(obstructions.Distinct().OrderBy(o => o.Revealer).ThenBy(o => o.Unit));
-        Maintained = new ValueList<UnitId>(maintained.Distinct().Order());
-        _obstructed = Obstructions.Select(obstruction => obstruction.Unit).ToHashSet();
-        _maintained = Maintained.ToHashSet();
+        Dictionary<UnitId, Side> sides = units.ToDictionary(unit => unit.Id, unit => unit.Side);
+        _obstructed = Obstructions.Select(obstruction => (sides[obstruction.Revealer], obstruction.Unit)).ToHashSet();
+        Perception = perception;
         Turn = turn;
         ActiveSide = activeSide;
         Status = status;
@@ -150,25 +157,28 @@ public sealed class BattleState
     internal IReadOnlyList<DeclaredKnowledge> Declarations { get; }
 
     /// <summary>
-    /// Obstructions actives du Joueur (M6-C12) : paires (révélateur, unité révélée), rangées par révélateur puis par
-    /// unité. Une obstruction cesse au premier pas accepté de son révélateur (1P-Q9) ; ni la sélection, ni une fin de
-    /// phase, ni un changement de tour ne la modifient.
+    /// Obstructions actives (M6-C12, M7-C03, M7-C04) : paires (révélateur, unité révélée), rangées par révélateur puis par
+    /// unité ; elles renseignent le camp du révélateur. Une obstruction cesse au premier pas de marche accepté de son
+    /// révélateur (1P-Q9) ; ni la sélection, ni une fin de phase, ni un changement de tour, ni une rotation ou un
+    /// changement de posture ne la modifient.
     /// </summary>
     internal IReadOnlyList<Obstruction> Obstructions { get; }
 
     /// <summary>
-    /// Unités non-Joueur maintenues visibles par contact (M6-C14), dans l'ordre canonique, telles que le dernier pas
-    /// d'une unité du Joueur les a évaluées (R4) ; aucune autre commande ne les réévalue.
+    /// Vue et contact au repos de tous les camps (M7-C06, M7-C07), pour l'état physique des unités ; elle remplace le
+    /// contact maintenu de la tranche I3. Calculée à la création, recalculée après chaque changement physique, conservée
+    /// telle quelle par les transitions de phase (M7-C09).
     /// </summary>
-    internal IReadOnlyList<UnitId> Maintained { get; }
+    internal Perception Perception { get; }
 
     /// <summary>
-    /// Vue d'un camp (M6-C08, CT-07) : la carte entière (B-7) ; ses unités, avec leurs ressources ; les unités des
-    /// autres camps qu'il connaît, sans leurs ressources ; aucune unité cachée. Le Joueur connaît une unité non-Joueur
-    /// par déclaration, obstruction ou contact maintenu (M6-C14) ; les autres camps ne connaissent que leurs
-    /// déclarations, puisqu'ils n'apprennent rien des déplacements du Joueur (bloc 9). Chaque unité figure une seule
-    /// fois, avec toutes ses sources actives, dans l'ordre de <see cref="KnowledgeBasis"/>. Ordre canonique des
-    /// identifiants. Aucune mémoire : une unité sans source n'y figure pas, sans marqueur ni dernière position (S12).
+    /// Vue d'un camp (M6-C08, CT-07, M7-C09) : la carte entière (B-7) ; ses unités, avec leurs ressources et le profil de
+    /// leur type ; les unités des autres camps qu'il connaît, sans leurs ressources ni leur profil ; aucune unité cachée.
+    /// Un camp connaît une unité d'un autre camp par déclaration, par obstruction (camp du révélateur), par contact au
+    /// repos d'une de ses unités conscientes ou par la vue d'une de ses unités conscientes ; les mêmes règles valent pour
+    /// les trois camps. Chaque unité figure une seule fois, avec toutes ses sources actives, dans l'ordre de
+    /// <see cref="KnowledgeBasis"/>. Ordre canonique des identifiants. Aucune mémoire : une unité sans source n'y figure
+    /// pas, sans marqueur ni dernière position (S12).
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">Camp hors de l'énumération.</exception>
     public SideView ViewOf(Side observer)
@@ -183,26 +193,11 @@ public sealed class BattleState
         {
             if (unit.Side == observer)
             {
-                known.Add(Describe(unit, unit.Resources, [KnowledgeBasis.Own]));
+                known.Add(Describe(unit, unit.Resources, [KnowledgeBasis.Own], unit.Profile));
                 continue;
             }
 
-            var bases = new List<KnowledgeBasis>(3);
-            if (_declarations.Contains((observer, unit.Id)))
-            {
-                bases.Add(KnowledgeBasis.Declared);
-            }
-
-            if (observer == Side.Player && _obstructed.Contains(unit.Id))
-            {
-                bases.Add(KnowledgeBasis.Obstruction);
-            }
-
-            if (observer == Side.Player && _maintained.Contains(unit.Id))
-            {
-                bases.Add(KnowledgeBasis.Contact);
-            }
-
+            List<KnowledgeBasis> bases = BasesOf(observer, unit);
             if (bases.Count > 0)
             {
                 known.Add(Describe(unit, null, bases));
@@ -212,26 +207,34 @@ public sealed class BattleState
         return new SideView(observer, Map, new ValueList<KnownUnit>(known));
     }
 
-    /// <summary>L'unité non-Joueur est-elle visible du Joueur : déclarée, obstruée ou maintenue (M6-C14) ?</summary>
-    internal bool IsVisibleToPlayer(BattleUnit unit) =>
-        unit.Side == Side.Player
-        || _declarations.Contains((Side.Player, unit.Id))
-        || _obstructed.Contains(unit.Id)
-        || _maintained.Contains(unit.Id);
+    /// <summary>Le camp connaît-il l'unité d'un autre camp par au moins une source active (M7-C09) ?</summary>
+    internal bool IsKnownTo(Side observer, BattleUnit unit) =>
+        unit.Side == observer
+        || _declarations.Contains((observer, unit.Id))
+        || _obstructed.Contains((observer, unit.Id))
+        || Perception.Touches(observer, unit.Id)
+        || Perception.Sees(observer, unit.Id);
+
+    /// <summary>L'unité est-elle connue du Joueur : unité du Joueur, ou unité connue par une source active ?</summary>
+    internal bool IsVisibleToPlayer(BattleUnit unit) => IsKnownTo(Side.Player, unit);
 
     /// <summary>
-    /// Copie de l'état avec de nouvelles unités et un nouveau déroulement ; le reste, connaissances acquises comprises,
-    /// est conservé (M6-C12 (c), M6-C14 : une fin de phase ou un changement de tour ne les modifie pas).
+    /// Copie de l'état avec de nouvelles unités et un nouveau déroulement ; le reste, obstructions et perception comprises,
+    /// est conservé (M6-C12 (c) ; M7-C09 : une fin de phase ou un changement de tour ne réévalue rien). Réservée aux
+    /// transitions de phase, qui ne changent que les ressources : l'état physique des unités doit rester celui de cet état.
     /// </summary>
     internal BattleState With(IReadOnlyList<BattleUnit> units, int turn, Side activeSide, BattleStatus status, SuspensionReason? suspension) =>
-        new(Map, Relations, units, Declarations, MovementRules, turn, activeSide, status, suspension, Obstructions, Maintained);
+        new(Map, Relations, units, Declarations, MovementRules, turn, activeSide, status, suspension, Obstructions, Perception);
 
-    /// <summary>Copie de l'état après un pas : nouvelles unités et nouvelles connaissances acquises du Joueur.</summary>
-    internal BattleState WithKnowledge(IReadOnlyList<BattleUnit> units, IEnumerable<Obstruction> obstructions, IEnumerable<UnitId> maintained) =>
-        new(Map, Relations, units, Declarations, MovementRules, Turn, ActiveSide, Status, Suspension, obstructions, maintained);
+    /// <summary>
+    /// Copie de l'état après un événement physique (pas, rotation, posture, refusé ou accepté) : nouvelles unités, nouvelles
+    /// obstructions et perception correspondante.
+    /// </summary>
+    internal BattleState WithKnowledge(IReadOnlyList<BattleUnit> units, IEnumerable<Obstruction> obstructions, Perception perception) =>
+        new(Map, Relations, units, Declarations, MovementRules, Turn, ActiveSide, Status, Suspension, obstructions, perception);
 
-    /// <summary>Instantané d'une unité telle qu'un camp la connaît, avec les sources données.</summary>
-    internal static KnownUnit Describe(BattleUnit unit, UnitResources? resources, IEnumerable<KnowledgeBasis> bases) =>
+    /// <summary>Instantané d'une unité telle qu'un camp la connaît, avec les sources données et, pour son camp, son profil.</summary>
+    internal static KnownUnit Describe(BattleUnit unit, UnitResources? resources, IEnumerable<KnowledgeBasis> bases, UnitProfile? profile = null) =>
         new(
             unit.Id,
             unit.Side,
@@ -243,12 +246,41 @@ public sealed class BattleState
             unit.Body.DepthMm,
             unit.Body.HeightMm,
             resources,
-            new ValueList<KnowledgeBasis>(bases));
+            new ValueList<KnowledgeBasis>(bases),
+            profile);
+
+    /// <summary>Sources actives de la connaissance d'une unité d'un autre camp, dans l'ordre de <see cref="KnowledgeBasis"/>.</summary>
+    private List<KnowledgeBasis> BasesOf(Side observer, BattleUnit unit)
+    {
+        var bases = new List<KnowledgeBasis>(4);
+        if (_declarations.Contains((observer, unit.Id)))
+        {
+            bases.Add(KnowledgeBasis.Declared);
+        }
+
+        if (_obstructed.Contains((observer, unit.Id)))
+        {
+            bases.Add(KnowledgeBasis.Obstruction);
+        }
+
+        if (Perception.Touches(observer, unit.Id))
+        {
+            bases.Add(KnowledgeBasis.Contact);
+        }
+
+        if (Perception.Sees(observer, unit.Id))
+        {
+            bases.Add(KnowledgeBasis.Sight);
+        }
+
+        return bases;
+    }
 }
 
 /// <summary>
 /// Obstruction active (M6-C12) : l'unité <paramref name="Unit"/>, cachée au Joueur, a bloqué la première portion bloquée
-/// d'un pas refusé de son unité <paramref name="Revealer"/>. Donnée interne de l'état ; le Joueur n'en voit que la
-/// source <see cref="KnowledgeBasis.Obstruction"/>.
+/// d'un pas refusé de son unité <paramref name="Revealer"/>, ou un changement de posture ou une rotation de celle-ci
+/// (MEC-0007, M7-C03, M7-C04). Elle dure jusqu'au premier pas de marche accepté du révélateur (1P-Q9). Donnée interne de
+/// l'état ; le camp du révélateur n'en voit que la source <see cref="KnowledgeBasis.Obstruction"/>.
 /// </summary>
 internal readonly record struct Obstruction(UnitId Revealer, UnitId Unit);

@@ -1,0 +1,250 @@
+using Bastion.Simulation.Movement;
+using Bastion.Simulation.Movement.Geometry;
+
+namespace Bastion.Simulation.Battle;
+
+/// <summary>
+/// Actions d'une unité du Joueur sur place (MEC-0007) : changement de posture (M7-C03) et rotation volontaire (M7-C04).
+/// Chaque contrôle suit l'ordre du contrat ; un refus est atomique : ni coût ni modification de l'unité, et seul le refus
+/// faute de place révèle, par obstruction, les unités cachées en cause. Une action acceptée débite son coût, actualise
+/// l'unité et réévalue la perception de tous les camps pour cette unité (M7-C09).
+/// </summary>
+internal static class BattleActions
+{
+    internal static UnitActionResult ChangePosture(BattleState state, UnitId unit, Posture posture)
+    {
+        if (!Enum.IsDefined(posture))
+        {
+            throw new ArgumentOutOfRangeException(nameof(posture), posture, "Posture inconnue.");
+        }
+
+        var request = new Request(state, unit, UnitActionKind.Posture, posture, null);
+        BattleCommandRefusal refusal = Check(state, unit);
+        if (refusal != BattleCommandRefusal.None)
+        {
+            return request.Refused(refusal);
+        }
+
+        BattleUnit actor = state.Units.Single(candidate => candidate.Id == unit);
+        UnitProfile profile = actor.Profile!;
+        if (posture == actor.Posture)
+        {
+            return request.Without(ActionRefusal.Unchanged, null);
+        }
+
+        // Ressources, avant l'espace : aucun de ces refus ne révèle rien (D3, 1Q-QF1).
+        StepCost cost = profile.PostureCosts.Of(actor.Posture, posture);
+        if (cost.Tu > actor.Resources.Tu)
+        {
+            return request.Without(ActionRefusal.InsufficientTu, cost);
+        }
+
+        if (cost.Energy > actor.Resources.Energy)
+        {
+            return request.Without(ActionRefusal.InsufficientEnergy, cost);
+        }
+
+        // Place : le volume de la nouvelle posture, centré sur la case, orientation courante, ne chevauche ni un obstacle
+        // fixe (mur, case infranchissable, bord) ni le volume d'une unité consciente, apte ou inapte ; contact admis, corps
+        // traversables.
+        UnitBody body = profile.ShapeOf(posture).Body;
+        int width = state.Map.CellWidthMm;
+        bool mapFree = new StepGeometry(state.Map, body).RestIsFree(actor.Position, actor.Orientation);
+        ConvexPolygon shape = UnitFootprints.Polygon(actor.Position, actor.Orientation, body, width);
+        List<BattleUnit> blockers = ConsciousOthers(state, unit)
+            .Where(other => UnitFootprints.Overlap(shape, Shape(other, width)))
+            .ToList();
+        if (!mapFree || blockers.Count > 0)
+        {
+            return request.Blocked(cost, blockers);
+        }
+
+        BattleUnit changed = actor with
+        {
+            Posture = posture,
+            Body = body,
+            Resources = actor.Resources with { Tu = actor.Resources.Tu - cost.Tu, Energy = actor.Resources.Energy - cost.Energy },
+        };
+        return request.Accepted(changed, cost, RotationSense.None, []);
+    }
+
+    internal static UnitActionResult Rotate(BattleState state, UnitId unit, Direction orientation)
+    {
+        if (!Enum.IsDefined(orientation))
+        {
+            throw new ArgumentOutOfRangeException(nameof(orientation), orientation, "Orientation inconnue.");
+        }
+
+        var request = new Request(state, unit, UnitActionKind.Rotation, null, orientation);
+        BattleCommandRefusal refusal = Check(state, unit);
+        if (refusal != BattleCommandRefusal.None)
+        {
+            return request.Refused(refusal);
+        }
+
+        BattleUnit actor = state.Units.Single(candidate => candidate.Id == unit);
+        UnitProfile profile = actor.Profile!;
+        if (orientation == actor.Orientation)
+        {
+            return request.Without(ActionRefusal.Unchanged, null);
+        }
+
+        // Coût : plus court nombre de huitièmes de tour (1 à 4), 0 énergie ; TU insuffisantes ne révèlent rien.
+        int clockwise = RotationRules.ClockwiseEighths(actor.Orientation, orientation);
+        int eighths = Math.Min(clockwise, 8 - clockwise);
+        var cost = new StepCost(checked(eighths * profile.RotationTuPerEighth), 0);
+        if (cost.Tu > actor.Resources.Tu)
+        {
+            return request.Without(ActionRefusal.InsufficientTu, cost);
+        }
+
+        int width = state.Map.CellWidthMm;
+        var geometry = new StepGeometry(state.Map, actor.Body);
+        RotationSense sense;
+        if (eighths < 4)
+        {
+            sense = clockwise < 4 ? RotationSense.Clockwise : RotationSense.CounterClockwise;
+        }
+        else
+        {
+            // Demi-tour : sens choisi sur la vue du Joueur (carte et unités conscientes qu'il connaît), horaire s'il y est
+            // libre, sinon antihoraire ; les deux sens bloqués sur la vue : refus, sans rien à révéler (la cause est
+            // connue). Le volume balayé d'un demi-tour est le même dans les deux sens (rectangle centré, symétrie
+            // centrale) ; la règle est néanmoins appliquée telle quelle.
+            List<BattleUnit> known = ConsciousOthers(state, unit).Where(state.IsVisibleToPlayer).ToList();
+            RotationSense? chosen = RotationRules.ChooseHalfTurn(
+                IsFree(geometry, actor, orientation, RotationSense.Clockwise, known, width),
+                IsFree(geometry, actor, orientation, RotationSense.CounterClockwise, known, width));
+            if (chosen is not RotationSense free)
+            {
+                return request.Blocked(cost, []);
+            }
+
+            sense = free;
+        }
+
+        // Contrôle sur l'état réel du seul sens retenu, sans repli sur l'autre sens (analogue d'A-6).
+        List<BattleUnit> blockers = ConsciousOthers(state, unit)
+            .Where(other => UnitFootprints.RotationOverlaps(actor.Position, actor.Orientation, orientation, sense, actor.Body, width, Shape(other, width)))
+            .ToList();
+        if (!geometry.RotationIsFree(actor.Position, actor.Orientation, orientation, sense) || blockers.Count > 0)
+        {
+            return request.Blocked(cost, blockers);
+        }
+
+        // Rencontres (M6-C13 étendue par M7-C04) : unités cachées au Joueur, de tout état, touchées pendant la rotation à
+        // un instant autre que l'initial ; source transitoire, restituée dans le résultat.
+        List<KnownUnit> encountered = state.Units
+            .Where(other => other.Side != Side.Player && !state.IsVisibleToPlayer(other))
+            .Where(other => UnitFootprints.RotationMeetsAfterStart(
+                actor.Position, actor.Orientation, orientation, sense, actor.Body, width, Shape(other, width)))
+            .Select(other => BattleState.Describe(other, null, [KnowledgeBasis.Encounter]))
+            .ToList();
+        BattleUnit changed = actor with
+        {
+            Orientation = orientation,
+            Resources = actor.Resources with { Tu = actor.Resources.Tu - cost.Tu },
+        };
+        return request.Accepted(changed, cost, sense, encountered);
+    }
+
+    /// <summary>
+    /// Refus de commande, dans cet ordre : ceux de <see cref="BattleRules.CheckSelection"/> (une unité cachée reçoit la
+    /// réponse d'une unité inexistante, M6-C16), puis <see cref="BattleCommandRefusal.NoProfile"/>. Aucun ne révèle rien.
+    /// </summary>
+    private static BattleCommandRefusal Check(BattleState state, UnitId unit)
+    {
+        BattleCommandRefusal selection = BattleRules.CheckSelection(state, unit).Refusal;
+        if (selection != BattleCommandRefusal.None)
+        {
+            return selection;
+        }
+
+        return state.Units.Single(candidate => candidate.Id == unit).Profile is null
+            ? BattleCommandRefusal.NoProfile
+            : BattleCommandRefusal.None;
+    }
+
+    /// <summary>La rotation est-elle libre de la carte et des occupants donnés (chevauchement des intérieurs) ?</summary>
+    private static bool IsFree(
+        StepGeometry geometry, BattleUnit actor, Direction to, RotationSense sense, IEnumerable<BattleUnit> occupants, int width) =>
+        geometry.RotationIsFree(actor.Position, actor.Orientation, to, sense)
+        && !occupants.Any(other => UnitFootprints.RotationOverlaps(actor.Position, actor.Orientation, to, sense, actor.Body, width, Shape(other, width)));
+
+    /// <summary>Unités conscientes, aptes ou inaptes, autres que l'acteur : les seules dont le volume fait obstacle.</summary>
+    private static IEnumerable<BattleUnit> ConsciousOthers(BattleState state, UnitId unit) =>
+        state.Units.Where(other => other.Id != unit && other.Condition.IsConscious());
+
+    private static ConvexPolygon Shape(BattleUnit unit, int width) => UnitFootprints.Polygon(unit.Position, unit.Orientation, unit.Body, width);
+
+    /// <summary>Demande d'action et construction de ses résultats.</summary>
+    private sealed record Request(BattleState State, UnitId Unit, UnitActionKind Kind, Posture? Posture, Direction? Orientation)
+    {
+        /// <summary>Commande refusée : l'état d'entrée lui-même, sans coût.</summary>
+        public UnitActionResult Refused(BattleCommandRefusal refusal) =>
+            Result(State, refusal, ActionRefusal.None, null, RotationSense.None, [], [], [], [], []);
+
+        /// <summary>Action sans effet (inchangée, ressources insuffisantes) : l'état d'entrée lui-même, rien de révélé.</summary>
+        public UnitActionResult Without(ActionRefusal refusal, StepCost? cost) =>
+            Result(State, BattleCommandRefusal.None, refusal, cost, RotationSense.None, [], [], [], [], []);
+
+        /// <summary>
+        /// Refus faute de place, sans coût : les unités cachées au Joueur parmi <paramref name="blockers"/> sont révélées
+        /// par obstruction, l'acteur étant le révélateur (M6-C12, 1P-Q9 : jusqu'à son premier pas de marche accepté). Si
+        /// aucune n'est cachée, l'état d'entrée est rendu lui-même.
+        /// </summary>
+        public UnitActionResult Blocked(StepCost cost, IReadOnlyList<BattleUnit> blockers)
+        {
+            List<BattleUnit> hidden = blockers.Where(blocker => !State.IsVisibleToPlayer(blocker)).OrderBy(blocker => blocker.Id).ToList();
+            if (hidden.Count == 0)
+            {
+                return Result(State, BattleCommandRefusal.None, ActionRefusal.Blocked, cost, RotationSense.None, [], [], [], [], []);
+            }
+
+            BattleState next = State.WithKnowledge(
+                State.Units,
+                State.Obstructions.Concat(hidden.Select(blocker => new Obstruction(Unit, blocker.Id))),
+                State.Perception);
+            List<KnownUnit> revealed = hidden.Select(blocker => BattleState.Describe(blocker, null, [KnowledgeBasis.Obstruction])).ToList();
+            return Result(next, BattleCommandRefusal.None, ActionRefusal.Blocked, cost, RotationSense.None, revealed, [], [], [], []);
+        }
+
+        /// <summary>
+        /// Action acceptée : l'unité changée remplace l'acteur, la perception est réévaluée pour elle ; découvertes par la
+        /// vue, par le seul contact au repos, et disparitions, du point de vue du Joueur.
+        /// </summary>
+        public UnitActionResult Accepted(BattleUnit changed, StepCost cost, RotationSense sense, IReadOnlyList<KnownUnit> encountered)
+        {
+            HashSet<UnitId> before = KnownNonPlayer(State);
+            var units = new ValueList<BattleUnit>(State.Units.Select(candidate => candidate.Id == Unit ? changed : candidate));
+            BattleState next = State.WithKnowledge(units, State.Obstructions, State.Perception.Update(State.Map, units, Unit));
+            HashSet<UnitId> after = KnownNonPlayer(next);
+            List<KnownUnit> discovered = next.ViewOf(Side.Player).Units
+                .Where(known => known.Side != Side.Player && !before.Contains(known.Id))
+                .ToList();
+            var met = encountered.Select(known => known.Id).ToHashSet();
+            List<KnownUnit> sighted = discovered.Where(known => known.Bases.Contains(KnowledgeBasis.Sight)).ToList();
+            List<KnownUnit> touched = discovered
+                .Where(known => !known.Bases.Contains(KnowledgeBasis.Sight) && !met.Contains(known.Id))
+                .ToList();
+            List<UnitId> disappeared = before.Concat(met).Where(id => !after.Contains(id)).Distinct().Order().ToList();
+            return Result(next, BattleCommandRefusal.None, ActionRefusal.None, cost, sense, [], encountered, sighted, disappeared, touched);
+        }
+
+        private UnitActionResult Result(
+            BattleState state,
+            BattleCommandRefusal refusal,
+            ActionRefusal actionRefusal,
+            StepCost? cost,
+            RotationSense sense,
+            IReadOnlyList<KnownUnit> revealed,
+            IReadOnlyList<KnownUnit> encountered,
+            IReadOnlyList<KnownUnit> sighted,
+            IReadOnlyList<UnitId> disappeared,
+            IReadOnlyList<KnownUnit> touched) =>
+            new(state, Unit, Kind, Posture, Orientation, refusal, actionRefusal, cost, sense, revealed, encountered, sighted, disappeared, touched);
+
+        private static HashSet<UnitId> KnownNonPlayer(BattleState state) =>
+            state.Units.Where(unit => unit.Side != Side.Player && state.IsVisibleToPlayer(unit)).Select(unit => unit.Id).ToHashSet();
+    }
+}

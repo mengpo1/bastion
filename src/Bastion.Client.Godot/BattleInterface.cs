@@ -1,8 +1,16 @@
+using Bastion.Simulation.Battle;
+using Bastion.Simulation.Movement;
 using Godot;
+using Side = Bastion.Simulation.Battle.Side;
 
 namespace Bastion.Client;
 
-/// <summary>Commandes que l'interface de bataille transmet à la scène ; aucune ne contient de règle.</summary>
+/// <summary>
+/// Commandes que l'interface de bataille transmet à la scène ; aucune ne contient de règle. Depuis le lot 1T :
+/// <paramref name="ChangePosture"/> demande une posture pour l'unité sélectionnée, <paramref name="Pivot"/> la fait
+/// pivoter d'un huitième de tour (vrai : à droite, sens horaire), <paramref name="ConsultSide"/> choisit la vue montrée
+/// dans le panneau de débogage.
+/// </summary>
 internal sealed record BattleCommands(
     Action EndTurn,
     Action ToggleDebug,
@@ -12,15 +20,30 @@ internal sealed record BattleCommands(
     Action ZoomOut,
     Action ToggleFullscreen,
     Action PointerLeftBoard,
-    Action TerrainToggled);
+    Action TerrainToggled,
+    Action<Posture> ChangePosture,
+    Action<bool> Pivot,
+    Action<Side> ConsultSide);
+
+/// <summary>
+/// Actions offertes à l'unité sélectionnée (lot 1T, MEC-0007), lues dans sa fiche de la vue du Joueur : posture et
+/// orientation courantes, coût de chaque changement de posture (<see cref="PostureCosts.Of"/>) et d'un huitième de tour
+/// (<see cref="UnitProfile.RotationTuPerEighth"/>), tels que le profil les donne. Ce sont des données, pas une règle :
+/// le moteur décide de chaque action et de son coût réel.
+/// </summary>
+internal sealed record UnitActions(Posture Current, IReadOnlyDictionary<Posture, StepCost> PostureCosts, int TuPerEighth);
 
 /// <summary>
 /// Interface de la scène de bataille (addendum correctif nº 2 du lot 1R) : message de résultat en haut à gauche,
 /// indicateur de tour et bouton DEBUG en haut à droite, bandeau d'unité en bas, panneau de débogage masqué par défaut
 /// sur le bord droit. Depuis le lot 1S (tranche I3), un bandeau d'événements, posé sur le bandeau d'unité et masqué
 /// quand il n'a rien à dire, restitue la relecture d'un ordre, son interruption et ses événements de connaissance ; un
-/// bouton bascule du bandeau active le ciblage du terrain (<see cref="TerrainButton"/>). Classe simple, sans script Godot : elle construit des nœuds Control sous une CanvasLayer et
-/// garde leurs références ; la scène y écrit des textes déjà composés et reçoit les commandes par
+/// bouton bascule du bandeau active le ciblage du terrain (<see cref="TerrainButton"/>). Depuis le lot 1T (MEC-0007), une
+/// rangée d'actions de l'unité (<see cref="ActionBar"/>), posée sur le bandeau au-dessus du bloc d'identité, porte les
+/// trois postures et le pivotement du soldat, avec leurs coûts ; elle n'apparaît que pour une unité sélectionnée qui a
+/// un profil (touche 0), et le bandeau d'événements monte alors au-dessus d'elle. Le panneau de débogage permet de
+/// consulter la vue d'un autre camp. Classe simple, sans script Godot : elle construit des nœuds Control sous une
+/// CanvasLayer et garde leurs références ; la scène y écrit des textes déjà composés et reçoit les commandes par
 /// <see cref="BattleCommands"/>.
 /// </summary>
 /// <remarks>
@@ -49,6 +72,20 @@ internal sealed class BattleInterface
     private const float DebugButtonHeight = 36f;
     private const float DebugPanelWidth = 470f;
     private const float GaugeHeight = 14f;
+
+    // Rangée d'actions de l'unité (lot 1T) : titres de groupe, boutons à pictogramme de 40 px (comme les commandes de vue),
+    // coût sous chaque bouton. Valeurs de présentation, à juger à l'écran.
+    private const float ActionBarHeight = 88f;
+    private const float ActionButtonSize = 40f;
+    private const float ActionButtonGap = 6f;
+    private const float ActionGroupGap = 26f;
+    private const float ActionPadding = 10f;
+    private const float ActionTitleTop = 4f;
+    private const float ActionButtonTop = 24f;
+    private const int ActionFontSize = 14;
+
+    /// <summary>Bas du bandeau d'événements, au-dessus du bandeau d'unité ; il monte au-dessus de la rangée d'actions quand elle est montrée.</summary>
+    private const float EventPanelBottom = -BannerHeight - 4f;
 
     internal static readonly Color ButtonColor = new(0.30f, 0.45f, 0.60f); // COULEUR_BOUTON
     internal static readonly Color TextColor = new(1f, 1f, 1f); // COULEUR_TEXTE
@@ -128,7 +165,7 @@ internal sealed class BattleInterface
         EventPanel.AnchorBottom = 1f;
         EventPanel.OffsetLeft = CompassClearance;
         EventPanel.OffsetRight = -Margin;
-        EventPanel.OffsetBottom = -BannerHeight - 4f;
+        EventPanel.OffsetBottom = EventPanelBottom;
         EventPanel.OffsetTop = EventPanel.OffsetBottom;
         EventPanel.GrowVertical = Control.GrowDirection.Begin;
         var eventColumn = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
@@ -141,6 +178,9 @@ internal sealed class BattleInterface
         EventPanel.AddChild(eventColumn);
         EventPanel.Visible = false;
         Root.AddChild(EventPanel);
+
+        ActionBar = BuildActionBar(commands);
+        Root.AddChild(ActionBar);
 
         DebugPanel = BuildDebugPanel(commands);
         Root.AddChild(DebugPanel);
@@ -266,6 +306,99 @@ internal sealed class BattleInterface
 
     internal bool DebugVisible => DebugPanel.Visible;
 
+    /// <summary>
+    /// Rangée d'actions de l'unité sélectionnée (lot 1T, MEC-0007), posée sur le bandeau au-dessus du bloc d'identité :
+    /// trois boutons de posture et deux de pivotement du soldat, avec leurs coûts. Masquée sans unité sélectionnée qui a
+    /// un profil : les touches 5 à 9 n'en montrent jamais.
+    /// </summary>
+    internal Panel ActionBar { get; private set; } = null!;
+
+    /// <summary>Boutons de posture : debout, à genou, couché.</summary>
+    internal IReadOnlyDictionary<Posture, Button> PostureButtons => _postureButtons;
+
+    /// <summary>Coût affiché sous chaque bouton de posture (« 4 TU », ou « actuelle » pour la posture courante).</summary>
+    internal IReadOnlyDictionary<Posture, Label> PostureCostLabels => _postureCosts;
+
+    /// <summary>Pivoter le soldat d'un huitième de tour à gauche (sens antihoraire).</summary>
+    internal Button PivotLeftButton { get; private set; } = null!;
+
+    /// <summary>Pivoter le soldat d'un huitième de tour à droite (sens horaire).</summary>
+    internal Button PivotRightButton { get; private set; } = null!;
+
+    internal Label PivotLeftCost { get; private set; } = null!;
+
+    internal Label PivotRightCost { get; private set; } = null!;
+
+    /// <summary>Posture montrée comme courante par la rangée d'actions (bouton allumé), ou <c>null</c> si elle est masquée.</summary>
+    internal Posture? ShownPosture { get; private set; }
+
+    /// <summary>Coûts affichés par la rangée d'actions, dans l'ordre des boutons, ou chaîne vide si elle est masquée.</summary>
+    internal string ActionsText => ActionBar.Visible
+        ? string.Join(" ; ", _postureCosts.Values.Select(label => label.Text).Concat([PivotLeftCost.Text, PivotRightCost.Text]))
+        : string.Empty;
+
+    /// <summary>Boutons du choix de la vue consultée dans le panneau de débogage : Joueur, Hostile, Neutre.</summary>
+    internal IReadOnlyDictionary<Side, Button> SideButtons => _sideButtons;
+
+    /// <summary>Vue d'un autre camp, dans le seul panneau de débogage ; un simple rappel quand la vue consultée est celle du Joueur.</summary>
+    internal Label ConsultedView { get; private set; } = null!;
+
+    private readonly Dictionary<Posture, Button> _postureButtons = [];
+    private readonly Dictionary<Posture, Label> _postureCosts = [];
+    private readonly Dictionary<Side, Button> _sideButtons = [];
+
+    /// <summary>
+    /// Montre la rangée d'actions pour l'unité sélectionnée, avec ses coûts, sa posture courante allumée ; ou la masque
+    /// (<c>null</c>). Le bandeau d'événements monte au-dessus d'elle tant qu'elle est montrée.
+    /// </summary>
+    internal void ShowActions(UnitActions? actions)
+    {
+        ActionBar.Visible = actions is not null;
+        ShownPosture = actions?.Current;
+        EventPanel.OffsetBottom = actions is null ? EventPanelBottom : EventPanelBottom - ActionBarHeight - 4f;
+        EventPanel.OffsetTop = EventPanel.OffsetBottom;
+        if (actions is null)
+        {
+            return;
+        }
+
+        foreach ((Posture posture, Button button) in _postureButtons)
+        {
+            bool current = posture == actions.Current;
+            _postureCosts[posture].Text = current ? "actuelle"
+                : actions.PostureCosts.TryGetValue(posture, out StepCost cost) ? CostText(cost) : "—";
+            foreach (string state in new[] { "normal", "hover" })
+            {
+                if (current)
+                {
+                    button.AddThemeStyleboxOverride(state, Box(ButtonPressedColor, border: BattleBoard.HoverColor, borderWidth: 2));
+                }
+                else
+                {
+                    button.RemoveThemeStyleboxOverride(state);
+                }
+            }
+
+            button.QueueRedraw();
+        }
+
+        string pivot = CostText(new StepCost(actions.TuPerEighth, 0));
+        PivotLeftCost.Text = pivot;
+        PivotRightCost.Text = pivot;
+    }
+
+    /// <summary>Coût d'une action : « 4 TU », et l'énergie seulement si elle n'est pas nulle.</summary>
+    private static string CostText(StepCost cost) => cost.Energy == 0 ? $"{cost.Tu} TU" : $"{cost.Tu} TU, {cost.Energy} én.";
+
+    /// <summary>Enfonce le bouton du camp consulté au débogage, sans émettre sa commande.</summary>
+    internal void ShowConsultedSide(Side side)
+    {
+        foreach ((Side each, Button button) in _sideButtons)
+        {
+            button.SetPressedNoSignal(each == side);
+        }
+    }
+
     /// <summary>Texte du bloc d'identité du bandeau, ses lignes jointes.</summary>
     internal string IdentityText => $"{Identity.Text}\n{Details.Text}";
 
@@ -384,6 +517,40 @@ internal sealed class BattleInterface
         column.AddThemeConstantOverride("separation", 10);
         scroll.AddChild(column);
 
+        // Vue consultée (lot 1T), en tête du panneau pour rester à portée sans défilement : celle du Joueur par défaut,
+        // celle du plateau ; celle d'un autre camp, au seul débogage (M7-C10 : les vues des autres camps ne sont jamais
+        // présentées au Joueur ailleurs).
+        var sides = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        sides.AddThemeConstantOverride("separation", 8);
+        sides.AddChild(TextLabel(DebugFontSize, text: "Vue consultée :"));
+        var group = new ButtonGroup();
+        foreach (Side side in new[] { Side.Player, Side.Hostile, Side.Neutral })
+        {
+            var button = new Button
+            {
+                Name = $"BoutonVue{side}",
+                Text = BattleRules.Label(side),
+                ToggleMode = true,
+                ButtonGroup = group,
+                FocusMode = Control.FocusModeEnum.None,
+                TooltipText = side == Side.Player ? "Vue du Joueur : celle du plateau" : $"Consulter la vue du camp {BattleRules.Label(side)} (débogage)",
+            };
+            button.AddThemeFontSizeOverride("font_size", DebugFontSize);
+            button.AddThemeStyleboxOverride("pressed", Box(ButtonColor, border: BattleBoard.HoverColor, borderWidth: 2));
+            button.AddThemeStyleboxOverride("hover_pressed", Box(ButtonColor, border: BattleBoard.HoverColor, borderWidth: 2));
+            button.AddThemeStyleboxOverride("normal", Box(VeilColor, border: TextColor, borderWidth: 1));
+            button.Pressed += () => commands.ConsultSide(side);
+            sides.AddChild(button);
+            _sideButtons[side] = button;
+        }
+
+        _sideButtons[Side.Player].SetPressedNoSignal(true);
+        column.AddChild(sides);
+        ConsultedView = TextLabel(DebugFontSize, autowrap: true);
+        ConsultedView.Name = "VueConsultee";
+        column.AddChild(ConsultedView);
+        column.AddChild(new HSeparator());
+
         Hud = TextLabel(DebugFontSize, autowrap: true);
         Hud.Name = "Hud";
         Journal = TextLabel(DebugFontSize, autowrap: true);
@@ -402,15 +569,98 @@ internal sealed class BattleInterface
             "Clic milieu glissé, défilement à deux doigts, flèches : déplacer la vue",
             "Origine (Home) : recadrer la vue",
             "F11 : plein écran",
-            "Bouton DEBUG : afficher ou masquer ce panneau");
+            "Bouton DEBUG : afficher ou masquer ce panneau",
+            "",
+            "Commandes du soldat sélectionné (touche 0, unités avec profil) :",
+            "D / G / C : se mettre debout / à genou / se coucher",
+            "Z / X : pivoter le soldat d'un huitième de tour à gauche / à droite (Q / E tournent la vue, pas le soldat)");
         column.AddChild(ViewCommands);
         return panel;
     }
 
     /// <summary>
+    /// Rangée d'actions de l'unité (lot 1T), posée sur le bandeau à gauche, après la rose des vents, comme le bandeau
+    /// d'événements : sur un voile sombre filé de bleu en haut, un groupe « Posture » de trois boutons (debout, à genou,
+    /// couché) et un groupe « Pivoter le soldat » de deux boutons (huitième de tour à gauche, à droite), chacun avec son
+    /// coût dessous. Les pictogrammes montrent le soldat, pour qu'on ne les confonde pas avec la rotation de la vue
+    /// (Q / E, boutons du groupe « Vue »). Elle retient les clics, comme le bandeau, et n'en laisse aucun au plateau.
+    /// </summary>
+    private Panel BuildActionBar(BattleCommands commands)
+    {
+        var bar = new Panel { Name = "ActionsUnite", MouseFilter = Control.MouseFilterEnum.Stop };
+        bar.AddThemeStyleboxOverride("panel", Box(MessageColor, border: ButtonColor with { A = 0.6f }, borderWidth: 0, borderTop: 2));
+        bar.MouseEntered += commands.PointerLeftBoard;
+
+        float postureWidth = (3f * ActionButtonSize) + (2f * ActionButtonGap);
+        float pivotLeft = ActionPadding + postureWidth + ActionGroupGap;
+        float pivotWidth = (2f * ActionButtonSize) + ActionButtonGap;
+        float width = pivotLeft + pivotWidth + ActionPadding + 28f;
+        bar.AnchorTop = 1f;
+        bar.AnchorBottom = 1f;
+        bar.OffsetLeft = CompassClearance;
+        bar.OffsetRight = CompassClearance + width;
+        bar.OffsetBottom = EventPanelBottom;
+        bar.OffsetTop = EventPanelBottom - ActionBarHeight;
+
+        Label postureTitle = TextLabel(ActionFontSize, text: "Posture (D, G, C)");
+        Place(postureTitle, left: ActionPadding, top: ActionTitleTop, width: postureWidth + 20f, height: 18f);
+        bar.AddChild(postureTitle);
+        Label pivotTitle = TextLabel(ActionFontSize, text: "Pivoter (Z, X)");
+        Place(pivotTitle, left: pivotLeft, top: ActionTitleTop, width: pivotWidth + 40f, height: 18f);
+        bar.AddChild(pivotTitle);
+
+        var postures = new (Posture Posture, string Name, string Tip)[]
+        {
+            (Posture.Standing, "BoutonDebout", "Se mettre debout (D)"),
+            (Posture.Kneeling, "BoutonAGenou", "Se mettre à genou (G)"),
+            (Posture.Prone, "BoutonCouche", "Se coucher (C)"),
+        };
+        for (int index = 0; index < postures.Length; index++)
+        {
+            (Posture posture, string name, string tip) = postures[index];
+            float left = ActionPadding + (index * (ActionButtonSize + ActionButtonGap));
+            Button button = IconButton(name, tip, ActionButtonSize, button => DrawPosture(button, posture, ShownPosture == posture));
+            button.Pressed += () => commands.ChangePosture(posture);
+            Place(button, left: left, top: ActionButtonTop, width: ActionButtonSize, height: ActionButtonSize);
+            bar.AddChild(button);
+            _postureButtons[posture] = button;
+            _postureCosts[posture] = CostLabel(bar, left);
+        }
+
+        PivotLeftButton = IconButton("BoutonPivoterGauche", "Pivoter le soldat d'un huitième de tour à gauche (Z)", ActionButtonSize,
+            button => DrawPivot(button, clockwise: false));
+        PivotLeftButton.Pressed += () => commands.Pivot(false);
+        Place(PivotLeftButton, left: pivotLeft, top: ActionButtonTop, width: ActionButtonSize, height: ActionButtonSize);
+        bar.AddChild(PivotLeftButton);
+        PivotLeftCost = CostLabel(bar, pivotLeft);
+
+        float pivotRight = pivotLeft + ActionButtonSize + ActionButtonGap;
+        PivotRightButton = IconButton("BoutonPivoterDroite", "Pivoter le soldat d'un huitième de tour à droite (X)", ActionButtonSize,
+            button => DrawPivot(button, clockwise: true));
+        PivotRightButton.Pressed += () => commands.Pivot(true);
+        Place(PivotRightButton, left: pivotRight, top: ActionButtonTop, width: ActionButtonSize, height: ActionButtonSize);
+        bar.AddChild(PivotRightButton);
+        PivotRightCost = CostLabel(bar, pivotRight);
+
+        bar.Visible = false;
+        return bar;
+    }
+
+    /// <summary>Coût sous un bouton de la rangée d'actions, centré sur lui.</summary>
+    private static Label CostLabel(Control bar, float buttonLeft)
+    {
+        Label label = TextLabel(ActionFontSize);
+        label.HorizontalAlignment = HorizontalAlignment.Center;
+        Place(label, left: buttonLeft - 14f, top: ActionButtonTop + ActionButtonSize + 2f, width: ActionButtonSize + 28f, height: 18f);
+        bar.AddChild(label);
+        return label;
+    }
+
+    /// <summary>
     /// Légende des couleurs et des marques, reprise de la scène du lot 1R : ses huit pastilles sont inchangées ; ses deux
     /// lignes de texte sont réécrites pour le nouveau dessin (dalle de corps, nez) et une troisième est ajoutée (marques
-    /// en débogage).
+    /// en débogage). Depuis le lot 1T, deux pastilles (obstacle bas, champ de vision) et une ligne (repère de découverte)
+    /// s'y ajoutent.
     /// </summary>
     private static Control BuildLegend()
     {
@@ -427,6 +677,8 @@ internal sealed class BattleInterface
             ("chemin exécuté", BattleBoard.TraceColor, false),
             ("sélection", BattleBoard.SelectionColor, true),
             ("survol", BattleBoard.HoverColor, true),
+            ("obstacle bas (touche 0)", BattleBoard.LowObstacleColor, false),
+            ("champ de vision", BattleBoard.FieldOfViewLineColor, true),
         };
         foreach ((string text, Color color, bool outline) in entries)
         {
@@ -443,7 +695,8 @@ internal sealed class BattleInterface
         legend.AddChild(TextLabel(DebugFontSize, autowrap: true, text: string.Join("\n",
             "État : A apte, I inapte, Z inconscient, M mort ; corps en dalle basse sombre.",
             "Posture : D debout, G agenouillé, C couché. Nez sombre de la tête : face.",
-            "Marques d'état et de posture : à côté de l'identifiant, en débogage.")));
+            "Marques d'état et de posture : à côté de l'identifiant, en débogage.",
+            "« ! » au-dessus d'une unité : repérée par la vue lors de la dernière action.")));
         return legend;
     }
 
@@ -721,6 +974,63 @@ internal sealed class BattleInterface
         Vector2 normal = new(-tangent.Y, tangent.X);
         float head = side * 0.16f;
         button.DrawColoredPolygon([tip + (tangent * head), tip + (normal * head * 0.8f), tip - (normal * head * 0.8f)], TextColor);
+    }
+
+    /// <summary>
+    /// Posture (lot 1T) : le soldat vu de profil, sur une ligne de sol, debout, à genou (une jambe repliée en avant,
+    /// l'autre genou à terre) ou couché ; dans la teinte du curseur sur le bouton de la posture courante.
+    /// </summary>
+    private static void DrawPosture(Button button, Posture posture, bool current)
+    {
+        float side = button.Size.X;
+        Color color = current ? BattleBoard.HoverColor : TextColor;
+        float width = side * 0.09f;
+        Vector2 At(float x, float y) => new(side * x, side * y);
+        void Limb(params Vector2[] points) => button.DrawPolyline(points, color, width, antialiased: true);
+        button.DrawLine(At(0.14f, 0.86f), At(0.86f, 0.86f), DimTextColor, side * 0.04f);
+        switch (posture)
+        {
+            case Posture.Standing:
+                button.DrawCircle(At(0.5f, 0.20f), side * 0.08f, color);
+                Limb(At(0.5f, 0.30f), At(0.5f, 0.58f));
+                Limb(At(0.40f, 0.84f), At(0.5f, 0.58f), At(0.60f, 0.84f));
+                break;
+            case Posture.Kneeling:
+                button.DrawCircle(At(0.42f, 0.38f), side * 0.08f, color);
+                Limb(At(0.42f, 0.48f), At(0.42f, 0.66f));
+                Limb(At(0.42f, 0.66f), At(0.64f, 0.66f), At(0.64f, 0.84f));
+                Limb(At(0.42f, 0.66f), At(0.34f, 0.84f), At(0.20f, 0.84f));
+                break;
+            default:
+                button.DrawCircle(At(0.22f, 0.70f), side * 0.08f, color);
+                Limb(At(0.32f, 0.76f), At(0.84f, 0.80f));
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Pivoter le soldat (lot 1T) : le soldat vu de dessus (une tête et son nez, vers le haut) et un arc d'un huitième de
+    /// tour qui part de sa face vers la gauche ou vers la droite. Distinct de la rotation de la vue (arc de trois quarts
+    /// de tour, sans soldat).
+    /// </summary>
+    private static void DrawPivot(Button button, bool clockwise)
+    {
+        float side = button.Size.X;
+        var center = new Vector2(side * 0.5f, side * 0.58f);
+        float head = side * 0.13f;
+        button.DrawCircle(center, head, BattleBoard.HeadColor);
+        button.DrawColoredPolygon(
+            [center + new Vector2(0f, -head * 1.55f), center + new Vector2(-head * 0.5f, -head * 0.45f), center + new Vector2(head * 0.5f, -head * 0.45f)],
+            BattleBoard.InkColor);
+        float radius = side * 0.32f;
+        float start = -Mathf.Pi / 2f;
+        float end = start + ((clockwise ? 1f : -1f) * Mathf.Pi / 4f * 1.6f);
+        button.DrawArc(center, radius, start, end, 16, TextColor, side * 0.07f, antialiased: true);
+        Vector2 tip = center + (new Vector2(Mathf.Cos(end), Mathf.Sin(end)) * radius);
+        Vector2 tangent = new Vector2(-Mathf.Sin(end), Mathf.Cos(end)) * (clockwise ? 1f : -1f);
+        Vector2 normal = new(-tangent.Y, tangent.X);
+        float arrow = side * 0.14f;
+        button.DrawColoredPolygon([tip + (tangent * arrow), tip + (normal * arrow * 0.75f), tip - (normal * arrow * 0.75f)], TextColor);
     }
 
     /// <summary>Zoom : une loupe, marquée + ou −.</summary>

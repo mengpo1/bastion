@@ -101,6 +101,7 @@ internal static class BattleWalk
         var realSteps = new List<StepOutcome>();
         var toldSteps = new List<StepOutcome>();
         var reports = new List<WalkStepReport>();
+        WalkInterruption? interruption = null;
         for (int index = 0; index < plan.Path.Steps.Count; index++)
         {
             Direction direction = plan.Path.Steps[index];
@@ -115,7 +116,8 @@ internal static class BattleWalk
             if (outcome.Accepted)
             {
                 // 1. L'état physique avance ; 2. les obstructions dont le marcheur est le révélateur cessent (1P-Q9) ;
-                // 3. rencontres (M6-C13) ; 4. maintien (M6-C14) ; 5. visibles = déclarées ∪ obstruées ∪ maintenues.
+                // 3. rencontres (M6-C13) ; 4. perception réévaluée pour le marcheur : vue et contact au repos de tous les
+                // camps (M7-C06, M7-C07, M7-C09) ; 5. connues = déclarées ∪ obstruées ∪ au contact ∪ vues.
                 UnitState after = outcome.State;
                 BattleUnit moved = mover with
                 {
@@ -125,30 +127,32 @@ internal static class BattleWalk
                 };
                 var units = new ValueList<BattleUnit>(current.Units.Select((candidate, at) => at == walkerIndex ? moved : candidate));
                 encountered = Encounters(current, mover.Body, position, outcome, visibleBefore);
-                IEnumerable<UnitId> candidates = visibleBefore.Concat(encountered.Select(revealed => revealed.Unit.Id));
                 next = current.WithKnowledge(
                     units,
                     current.Obstructions.Where(obstruction => obstruction.Revealer != unit),
-                    Maintained(units, candidates, width));
+                    current.Perception.Update(current.Map, units, unit));
             }
             else
             {
-                // Le marcheur ne bouge pas et ne paie rien ; révélation par blocage selon M6-C12 (a) et (b) ; maintien
-                // parmi les unités visibles avant le pas.
+                // Le marcheur ne bouge pas et ne paie rien : l'état physique, donc la perception, est inchangé (M7-C09) ;
+                // révélation par blocage selon M6-C12 (a) et (b).
                 obstructed = Obstructed(current, mover.Body, position, outcome, passage, others);
                 next = current.WithKnowledge(
                     current.Units,
                     current.Obstructions.Concat(obstructed.Select(revealed => new Obstruction(unit, revealed.Unit.Id))),
-                    Maintained(current.Units, visibleBefore, width));
+                    current.Perception);
             }
 
             StepOutcome told = Communicated(next, walker, position, direction, passage, outcome, knownModels);
             HashSet<UnitId> visibleAfter = VisibleNonPlayer(next);
+            SideView view = next.ViewOf(Side.Player);
             var disappeared = new ValueList<UnitId>(visibleBefore
                 .Concat(encountered.Select(revealed => revealed.Unit.Id))
                 .Where(id => !visibleAfter.Contains(id))
                 .Distinct()
                 .Order());
+            var sighted = new ValueList<KnownUnit>(view.Units
+                .Where(known => known.Side != Side.Player && !visibleBefore.Contains(known.Id) && known.Bases.Contains(KnowledgeBasis.Sight)));
             reports.Add(new WalkStepReport(
                 index,
                 told,
@@ -156,8 +160,8 @@ internal static class BattleWalk
                 new ValueList<RevealedUnit>(encountered),
                 new ValueList<RevealedUnit>(obstructed),
                 disappeared,
-                next.ViewOf(Side.Player),
-                new ValueList<KnownUnit>([])));
+                view,
+                sighted));
             realSteps.Add(outcome);
             toldSteps.Add(told);
             current = next;
@@ -167,11 +171,21 @@ internal static class BattleWalk
             }
 
             position = outcome.State;
+
+            // M7-C08 : un ennemi (camp Hostile) conscient, inconnu avant ce pas et vu après lui, interrompt l'ordre s'il
+            // reste des pas ; le pas reste acquis et payé. Ni corps, ni Neutre, ni rencontre, ni obstruction n'interrompent.
+            UnitId[] enemies = sighted
+                .Where(known => known.Side == Side.Hostile && known.Condition.IsConscious())
+                .Select(known => known.Id)
+                .ToArray();
+            if (enemies.Length > 0 && index < plan.Path.Steps.Count - 1)
+            {
+                interruption = new WalkInterruption(index, new ValueList<UnitId>(enemies));
+                break;
+            }
         }
 
-        bool unchanged = !realSteps.Any(step => step.Accepted)
-            && current.Obstructions.SequenceEqual(state.Obstructions)
-            && current.Maintained.SequenceEqual(state.Maintained);
+        bool unchanged = !realSteps.Any(step => step.Accepted) && current.Obstructions.SequenceEqual(state.Obstructions);
         var order = new OrderOutcome(destination, plan.Path, new PathOutcome(position, toldSteps), position);
         return new WalkResult(
             unchanged ? state : current,
@@ -180,7 +194,8 @@ internal static class BattleWalk
             BattleCommandRefusal.None,
             order,
             reports,
-            new PathOutcome(position, realSteps));
+            new PathOutcome(position, realSteps),
+            interruption);
     }
 
     /// <summary>
@@ -258,21 +273,6 @@ internal static class BattleWalk
         return blocked.Blockers
             .Where(blocker => !current.IsVisibleToPlayer(blocker))
             .Select(blocker => new RevealedUnit(BattleState.Describe(blocker, null, [KnowledgeBasis.Obstruction]), blocked.Portion))
-            .ToList();
-    }
-
-    /// <summary>
-    /// Maintien (M6-C14, 1P-Q11) : parmi les candidats non-Joueur, ceux qu'au moins une unité du Joueur, quel que soit
-    /// son état (lecture littérale de « au moins une unité du joueur »), touche ou recouvre aux positions données.
-    /// </summary>
-    private static List<UnitId> Maintained(IReadOnlyList<BattleUnit> units, IEnumerable<UnitId> candidates, int width)
-    {
-        var playerShapes = units.Where(unit => unit.Side == Side.Player).Select(unit => Shape(unit, width)).ToList();
-        var wanted = candidates.ToHashSet();
-        return units
-            .Where(unit => unit.Side != Side.Player && wanted.Contains(unit.Id))
-            .Where(unit => PhysicalDetection.IsTouchedByPlayer(Shape(unit, width), playerShapes))
-            .Select(unit => unit.Id)
             .ToList();
     }
 

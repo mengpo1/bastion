@@ -4,9 +4,9 @@ using Bastion.Simulation.Movement.Geometry;
 namespace Bastion.Simulation.Battle;
 
 /// <summary>
-/// Détection physique de la tranche I3 (M6-C12 à M6-C14) : portions d'un pas, première portion physiquement bloquée et
-/// ses bloqueurs, rencontres pendant un pas accepté, contact maintenu. Ce n'est pas le système de perception de Bastion
-/// (mandat LOT-1S, §10) : seulement les déclencheurs et le maintien adoptés pour le premier incrément. Tous les
+/// Détection physique de la tranche I3 (M6-C12, M6-C13) : portions d'un pas, première portion physiquement bloquée et
+/// ses bloqueurs, rencontres pendant un pas accepté. Le contact au repos, qui remplace le contact maintenu d'I3, et la
+/// vue relèvent de <see cref="Perception"/> (MEC-0007, M7-C06, M7-C07). Tous les
 /// prédicats sont exacts, sans tolérance ni virgule flottante (M6-I04) ; ceux du noyau passent par
 /// <see cref="UnitFootprints"/>, ceux de la carte par la géométrie de pas de MEC-0003 (<see cref="StepGeometry"/>).
 /// </summary>
@@ -124,13 +124,6 @@ internal static class PhysicalDetection
 
         return null;
     }
-
-    /// <summary>
-    /// Contact maintenu (M6-C14, 1P-Q11, lecture littérale) : au moins une unité du Joueur, quel que soit son état,
-    /// touche l'unité ou, pour un corps, le touche ou le recouvre (intersection fermée non vide).
-    /// </summary>
-    internal static bool IsTouchedByPlayer(ConvexPolygon shape, IReadOnlyList<ConvexPolygon> playerShapes) =>
-        playerShapes.Any(player => UnitFootprints.Meet(player, shape));
 
     /// <summary>Portions de translation d'un pas, dans l'ordre physique.</summary>
     /// <exception cref="InvalidOperationException">Pas diagonal sans passage retenu.</exception>

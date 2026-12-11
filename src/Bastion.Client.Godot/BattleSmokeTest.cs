@@ -27,7 +27,8 @@ namespace Bastion.Client;
 /// propriétaire (option B), priorité des silhouettes au clic et au survol, à trois niveaux. Depuis le lot 1S (tranche
 /// I3), une dernière partie, après toutes les autres, inchangées et dans le même ordre, joue par l'interface les huit
 /// essais de la bataille à unités cachées (touche 9) : relecture pas à pas, interruption, rencontres, révélations,
-/// maintien, disparitions, persistance, et non-fuite des unités cachées.
+/// maintien, disparitions, persistance, et non-fuite des unités cachées. Depuis le lot 1T (MEC-0007), une dernière
+/// partie contrôle l'observation tactique (touche 0) : commandes du soldat, découvertes, interruption, vue d'un autre camp.
 /// </remarks>
 internal static class BattleSmokeTest
 {
@@ -258,6 +259,9 @@ internal static class BattleSmokeTest
 
         // Lot 1S, accessibilité des cases masquées : modes de ciblage normal et terrain, après tous les contrôles antérieurs.
         await TerrainAsync(tree, Check, Settle);
+
+        // Lot 1T (MEC-0007) : observation tactique, touche 0, après tous les contrôles antérieurs, inchangés.
+        await ObservationAsync(tree, Check, Settle);
         return failures;
 
         void CheckSuspended(int key, BattleProgress expected, string when)
@@ -2804,6 +2808,422 @@ internal static class BattleSmokeTest
         check(tree.CurrentScene is PrototypeScene { Scenario: 1 }, $"touche Échap après les contrôles du ciblage du terrain : retour au prototype ({tree.CurrentScene?.Name ?? "aucune scène"})");
         GD.Print($"SMOKE INFO : contrôles du ciblage du terrain, durée totale {terrainWatch.Elapsed.TotalSeconds:0.0} s, dont mesure de la situation du propriétaire {measureWatch.Elapsed.TotalSeconds:0.0} s et pointeur hésitant {probeWatch.Elapsed.TotalSeconds:0.0} s");
     }
+
+    /// <summary>
+    /// Contrôles de l'observation tactique (lot 1T, MEC-0007 ; touche 0), après tous les contrôles antérieurs, inchangés :
+    /// scénario provisoire créé par le moteur ; obstacles dessinés à leur hauteur ; rangée d'actions ; posture et pivot du
+    /// soldat par les boutons et par les touches, comparés au résultat du moteur sur l'état d'avant ; champ de vision ;
+    /// découverte par la vue et interruption d'une marche, avec sa relecture ; source « vue » au survol ; vue d'un autre
+    /// camp au débogage ; modes de ciblage ; touches 5 à 9 inchangées. Les données du scénario étant provisoires, les
+    /// situations de découverte et d'interruption sont cherchées en interrogeant le moteur, et non écrites ici. Les
+    /// contrôles qui dépendent du moteur MEC-0007 échouent tant que la copie n'en a que le squelette : ils l'annoncent
+    /// sans exécuter l'action.
+    /// </summary>
+    private static async Task ObservationAsync(SceneTree tree, Action<bool, string> check, Func<string, Task> settle)
+    {
+        Viewport root = tree.Root;
+        var watch = Stopwatch.StartNew();
+        BattleScenario data = BattleScenarios.For(BattleScenarios.Observation);
+        BattleCreation creation = BattleRules.Create(data);
+        check(creation.Succeeded && creation.Errors.Count == 0,
+            $"observation tactique (touche 0, données provisoires) : scénario créé sans erreur par le moteur ({data.Units.Count} unités{string.Concat(creation.Errors.Select(error => " ; " + error.Message))})");
+
+        PressKey(root, Key.Key5, Key.Key5);
+        await settle("observation-touche-5");
+        if (tree.CurrentScene is not BattleScene scene)
+        {
+            check(false, $"touche 5 : scène de bataille attendue ({tree.CurrentScene?.Name ?? "aucune scène"})");
+            return;
+        }
+
+        BattleInterface ui = scene.Interface;
+        Vector2 away = scene.BoardArea.Position + new Vector2(4f, 4f);
+
+        // Touche 0 telle qu'un clavier AZERTY la donne : libellé « à », position de la touche 0.
+        PressKey(root, (Key)'à', Key.Key0);
+        await settle("observation-touche-0");
+        TacticalMap map = scene.View.Map;
+        check(scene.Scenario == BattleScenarios.Observation && map.Columns == 16 && map.Rows == 12 && map.CellWidthMm == 1500
+            && scene.LastResult.StartsWith("Observation tactique chargée (touche 0).", StringComparison.Ordinal)
+            && scene.HudText.Contains("Scénario : observation tactique (touche 0)\n", StringComparison.Ordinal)
+            && scene.HudText.Contains("9 : bataille à unités cachées\n0 : observation tactique\n", StringComparison.Ordinal)
+            && scene.HudText.Contains("\nD / G / C : ", StringComparison.Ordinal) && scene.HudText.Contains("\nZ / X : ", StringComparison.Ordinal),
+            $"touche 0 (AZERTY « à ») : observation tactique chargée, carte {map.Columns} × {map.Rows} cases de {map.CellWidthMm} mm, message « {scene.LastResult} » ; touche 0 et commandes D / G / C, Z / X dans la légende du panneau");
+        check(scene.View.Units.Count(unit => unit.Side == Side.Player) == 4 && scene.View.Units.All(unit => unit.Side != Side.Hostile)
+            && scene.DrawnUnits.Select(unit => unit.Id).Order().SequenceEqual(scene.View.Units.Select(unit => unit.Id).Order()),
+            $"observation tactique au départ : unités dessinées = vue du Joueur rendue par le moteur ({Ids(scene.DrawnUnits)}) ; quatre soldats, aucun Hostile connu (aucune déclaration)");
+
+        // Obstacles à leur hauteur réelle : cases bloquées à BlockHeightMm, murs à la hauteur pleine ; obstacles bas en
+        // brique claire, couleur écrite ici en clair.
+        var lowColor = new Color(0.74f, 0.47f, 0.38f);
+        List<(GridPosition Cell, Direction? Edge, float HeightMm, Color Color)> blocks = scene.DrawnObstacles.Where(volume => volume.Edge is null).ToList();
+        List<(GridPosition Cell, Direction? Edge, float HeightMm, Color Color)> walls = scene.DrawnObstacles.Where(volume => volume.Edge is not null).ToList();
+        int blocked = AllCells(scene).Count(map.IsBlocked);
+        bool blocksTrue = blocks.Count == blocked && blocks.All(volume => volume.HeightMm == map.BlockHeightMm(volume.Cell)
+            && (volume.Color == lowColor) == (map.BlockHeightMm(volume.Cell) < TacticalMap.FullHeightMm));
+        bool wallsFull = walls.Count > 0 && walls.All(volume => volume.HeightMm == TacticalMap.FullHeightMm && volume.Color != lowColor);
+        string heights = string.Join(", ", blocks.GroupBy(volume => volume.HeightMm).OrderBy(group => group.Key)
+            .Select(group => $"{group.Count()} à {group.Key:0} mm{(group.First().Color == lowColor ? " (bas)" : string.Empty)}"));
+        check(blocksTrue && wallsFull && blocks.Any(volume => volume.HeightMm < TacticalMap.FullHeightMm)
+            && blocks.Any(volume => volume.HeightMm == TacticalMap.FullHeightMm),
+            $"obstacles dessinés à leur hauteur (touche 0) : {blocks.Count} cases bloquées sur {blocked} ({heights}), obstacles bas reconnaissables à leur couleur ; {walls.Count} murs à {TacticalMap.FullHeightMm} mm");
+
+        // Rangée d'actions : trois boutons de posture et deux de pivot, distincts de la rotation de la vue ; masquée sans sélection.
+        var tips = new Dictionary<Posture, string>
+        {
+            [Posture.Standing] = "Se mettre debout (D)",
+            [Posture.Kneeling] = "Se mettre à genou (G)",
+            [Posture.Prone] = "Se coucher (C)",
+        };
+        bool buttons = ui.PostureButtons.Count == 3
+            && tips.All(pair => ui.PostureButtons.TryGetValue(pair.Key, out Button? button) && button.TooltipText == pair.Value)
+            && ui.PivotLeftButton.TooltipText == "Pivoter le soldat d'un huitième de tour à gauche (Z)"
+            && ui.PivotRightButton.TooltipText == "Pivoter le soldat d'un huitième de tour à droite (X)"
+            && ui.RotateLeftButton.TooltipText == "Tourner la vue à gauche (Q)" && ui.RotateRightButton.TooltipText == "Tourner la vue à droite (E)";
+        check(buttons && !ui.ActionBar.Visible && ui.ActionsText.Length == 0,
+            "rangée d'actions : boutons debout (D), à genou (G), couché (C), pivoter le soldat à gauche (Z) et à droite (X), infobulles distinctes de « Tourner la vue » (Q, E) ; masquée sans unité sélectionnée");
+
+        // Sans sélection, une commande du soldat n'atteint pas le moteur.
+        BattleState idle = scene.State;
+        PressKey(root, Key.D, Key.D);
+        await settle("observation-d-sans-selection");
+        check(ReferenceEquals(scene.State, idle) && scene.LastAction is null
+            && scene.LastResult.StartsWith("Aucune unité sélectionnée", StringComparison.Ordinal),
+            $"touche D sans sélection : état inchangé, rien d'envoyé au moteur, message « {scene.LastResult} »");
+
+        // Modes de ciblage sur le scénario 0 : un point de la silhouette d'un soldat, au-dessus d'une autre case du sol de la
+        // carte (premier soldat, dans l'ordre des identifiants, qui en offre un).
+        Vector2? SoldierPoint(KnownUnit unit) => PointOnVolume(scene, unit, unit.HeightMm,
+            point => scene.Projection.CellAt(point) != unit.Position && map.Contains(scene.Projection.CellAt(point))
+                && scene.PickedUnitAt(point, TargetingMode.Normal)?.Id == unit.Id);
+        List<KnownUnit> soldiers = scene.View.Units.Where(unit => unit.Side == Side.Player).OrderBy(unit => unit.Id).ToList();
+        KnownUnit first = soldiers.FirstOrDefault(unit => SoldierPoint(unit) is not null) ?? soldiers[0];
+        if (SoldierPoint(first) is Vector2 point)
+        {
+            GridPosition ground = scene.Projection.CellAt(point);
+            Move(root, away);
+            Move(root, point);
+            await settle("observation-ciblage-normal");
+            GridPosition? normal = scene.Hovered;
+            Click(root, ui.TerrainButton.GetGlobalRect().GetCenter());
+            Move(root, away);
+            Move(root, point);
+            await settle("observation-ciblage-terrain");
+            GridPosition? terrain = scene.Hovered;
+            Click(root, ui.TerrainButton.GetGlobalRect().GetCenter());
+            Move(root, away);
+            PushAlt(root, pressed: true);
+            MoveAlt(root, point, alt: true);
+            await settle("observation-ciblage-alt");
+            GridPosition? alt = scene.Hovered;
+            PushAlt(root, pressed: false);
+            MoveAlt(root, away, alt: false);
+            MoveAlt(root, point, alt: false);
+            await settle("observation-ciblage-retour");
+            check(normal == first.Position && terrain == ground && alt == ground && scene.Hovered == first.Position
+                && scene.Targeting == TargetingMode.Normal && !ui.TerrainPressed,
+                $"modes de ciblage (touche 0) : sur la silhouette de {first.Id} au-dessus de {ground}, mode normal {normal?.ToString() ?? "aucune"} ({first.Position} attendue), bouton Terrain {terrain?.ToString() ?? "aucune"}, Alt {alt?.ToString() ?? "aucune"} ({ground} attendue), retour au mode normal {scene.Hovered?.ToString() ?? "aucune"}");
+        }
+        else
+        {
+            check(false, $"modes de ciblage (touche 0) : aucun point de la silhouette de {first.Id} au-dessus d'une autre case du sol");
+        }
+
+        // Vue d'un autre camp, au seul panneau de débogage ; le plateau garde la vue du Joueur.
+        Move(root, away);
+        Click(root, ui.DebugButton.GetGlobalRect().GetCenter());
+        await settle("observation-debogage");
+        foreach (Side side in new[] { Side.Hostile, Side.Neutral })
+        {
+            Click(root, ui.SideButtons[side].GetGlobalRect().GetCenter());
+            await settle($"observation-vue-{side}");
+            SideView other = scene.State.ViewOf(side);
+            string text = scene.ConsultedViewText;
+            check(scene.ConsultedSide == side && ui.SideButtons[side].ButtonPressed && ui.SideButtons.Count(pair => pair.Value.ButtonPressed) == 1
+                && text.StartsWith($"Vue du camp {BattleRules.Label(side)} (débogage)", StringComparison.Ordinal)
+                && other.Units.All(unit => Names(text, unit.Id.Value)) && text.Split('\n').Length == other.Units.Count + 1
+                && scene.DrawnUnits.Select(unit => unit.Id).Order().SequenceEqual(scene.View.Units.Select(unit => unit.Id).Order()),
+                $"débogage, vue consultée {BattleRules.Label(side)} (bouton enfoncé : {scene.ConsultedSide}) : {other.Units.Count} unités de State.ViewOf({side}) listées ({Ids(other.Units)}) en {text.Split('\n').Length - 1} lignes, plateau inchangé (vue du Joueur) ; texte « {text.Replace("\n", " / ", StringComparison.Ordinal)} »");
+        }
+
+        Click(root, ui.SideButtons[Side.Player].GetGlobalRect().GetCenter());
+        await settle("observation-vue-joueur");
+        string[] others = data.Units.Where(unit => unit.Side != Side.Player).Select(unit => unit.Id.Value).ToArray();
+        check(scene.ConsultedSide == Side.Player && scene.ConsultedViewText == "Vue du Joueur : celle du plateau."
+            && others.All(id => !Names(scene.ConsultedViewText, id)),
+            $"débogage, retour à la vue du Joueur : « {scene.ConsultedViewText} », aucune unité d'un autre camp nommée");
+        Click(root, ui.DebugButton.GetGlobalRect().GetCenter());
+        await settle("observation-debogage-ferme");
+
+        // Sélection d'un soldat : rangée d'actions et champ de vision, d'après le profil que la vue du Joueur donne.
+        Click(root, Aim(scene, first.Position));
+        await settle("observation-selection");
+        KnownUnit chosen = scene.View.Units.Single(unit => unit.Id == first.Id);
+        if (chosen.Profile is { } profile)
+        {
+            string expectedCosts = string.Join(" ; ", Enum.GetValues<Posture>()
+                .Select(posture => posture == chosen.Posture ? "actuelle" : CostText(profile.PostureCosts.Of(chosen.Posture, posture)))
+                .Concat(Enumerable.Repeat(CostText(new StepCost(profile.RotationTuPerEighth, 0)), 2)));
+            check(scene.Selected == chosen.Id && ui.ActionBar.Visible && ui.ShownPosture == chosen.Posture && ui.ActionsText == expectedCosts
+                && !ui.ActionBar.GetGlobalRect().Intersects(ui.Banner.GetGlobalRect())
+                && !ui.ActionBar.GetGlobalRect().Intersects(ui.EventPanel.GetGlobalRect()),
+                $"rangée d'actions de {chosen.Id} ({BattleRules.Label(chosen.Posture)}) : coûts « {ui.ActionsText} », lus dans le profil « {profile.TypeName} » (« {expectedCosts} » attendus), posture courante allumée, au-dessus du bandeau");
+            check(scene.FieldOfViewDrawn is { } fov && fov.Unit == chosen.Id && fov.Facing == chosen.Orientation
+                && fov.Degrees == profile.FieldOfViewDegrees && fov.RangeMm == profile.ViewRangeMm && fov.Pieces > 0,
+                $"champ de vision de {chosen.Id} dessiné au sol : {scene.FieldOfViewDrawn?.ToString() ?? "aucun"} ; attendu face {chosen.Orientation}, {profile.FieldOfViewDegrees}°, portée {profile.ViewRangeMm} mm (profil de la vue)");
+        }
+        else
+        {
+            check(false, $"rangée d'actions de {chosen.Id} : la vue du Joueur ne donne pas son profil (KnownUnit.Profile vide, moteur MEC-0007 attendu)");
+            check(false, $"champ de vision de {chosen.Id} : profil absent de la vue du Joueur (moteur MEC-0007 attendu)");
+        }
+
+        bool engineReady;
+        try
+        {
+            _ = BattleRules.Rotate(scene.State, chosen.Id, chosen.Orientation).Message;
+            engineReady = true;
+        }
+        catch (NotImplementedException)
+        {
+            engineReady = false;
+        }
+
+        if (engineReady)
+        {
+            await ActionsAsync(tree, scene, chosen.Id, check, settle);
+        }
+        else
+        {
+            foreach (string pending in new[]
+            {
+                "posture par le bouton à genou", "posture par les touches C puis D", "posture inchangée refusée (touche D)",
+                "pivot par le bouton droit puis la touche Z", "découverte par la vue après une action (bandeau, repère, journal, source « vue »)",
+                "marche interrompue par un ennemi repéré (relecture arrêtée au bon pas, bandeau, journal)",
+                "touche G sur une unité sans profil (touche 8) : refus du moteur",
+            })
+            {
+                check(false, $"{pending} : en attente du moteur MEC-0007 (squelette de cette copie, NotImplementedException) ; contrôle non exécuté");
+            }
+        }
+
+        // Touches 5 à 9 inchangées : obstacles à la hauteur de présentation validée, aucune rangée d'actions.
+        PressKey(root, Key.Key8, Key.Key8);
+        await settle("observation-touche-8");
+        KnownUnit walker = scene.View.Units.First(unit => unit.Side == Side.Player && unit.Condition == UnitCondition.ConsciousFit);
+        Click(root, Aim(scene, walker.Position));
+        await settle("observation-touche-8-selection");
+        float presented = 0.95f * scene.Projection.CellWidthMm;
+        check(scene.Selected == walker.Id && !ui.ActionBar.Visible && scene.FieldOfViewDrawn is null && scene.DrawnObstacles.Count > 0
+            && scene.DrawnObstacles.All(volume => Mathf.Abs(volume.HeightMm - presented) < 0.01f && volume.Color != lowColor),
+            $"touche 8 inchangée : {walker.Id} sélectionnée sans rangée d'actions ni champ de vision ; {scene.DrawnObstacles.Count} obstacles à {presented:0} mm (0,95 case), aucun obstacle bas");
+        if (engineReady)
+        {
+            BattleState before = scene.State;
+            UnitActionResult expected = BattleRules.ChangePosture(before, walker.Id, Posture.Kneeling);
+            int lines = scene.Journal.Count;
+            PressKey(root, Key.G, Key.G);
+            await settle("observation-touche-8-g");
+            check(expected.Refusal == BattleCommandRefusal.NoProfile && scene.LastAction?.Refusal == BattleCommandRefusal.NoProfile
+                && ReferenceEquals(scene.State, before) && scene.LastResult == expected.Message && scene.Journal.Count == lines,
+                $"touche G sur {walker.Id}, sans profil (touche 8) : refus du moteur « {scene.LastResult} », état et journal inchangés");
+        }
+
+        PressKey(root, (Key)'à', Key.Key0);
+        await settle("observation-retour-touche-0");
+        Click(root, ui.DebugButton.GetGlobalRect().GetCenter());
+        await settle("observation-retour-debogage");
+        Click(root, ui.SideButtons[Side.Hostile].GetGlobalRect().GetCenter());
+        PressKey(root, Key.R, Key.R);
+        await settle("observation-touche-r");
+        bool reset = scene.Scenario == BattleScenarios.Observation && scene.ConsultedSide == Side.Player && ui.SideButtons[Side.Player].ButtonPressed
+            && scene.LastResult.StartsWith("Observation tactique réinitialisée (touche R).", StringComparison.Ordinal) && scene.Selected is null;
+        Click(root, ui.DebugButton.GetGlobalRect().GetCenter());
+        PressKey(root, Key.Escape, Key.Escape);
+        await settle("observation-touche-echap");
+        check(reset && tree.CurrentScene is PrototypeScene { Scenario: 1 },
+            $"touche R (touche 0) : observation tactique réinitialisée, vue consultée revenue au Joueur ; touche Échap : retour au prototype ({tree.CurrentScene?.Name ?? "aucune scène"})");
+        GD.Print($"SMOKE INFO : contrôles de l'observation tactique, durée totale {watch.Elapsed.TotalSeconds:0.0} s");
+    }
+
+    /// <summary>
+    /// Actions du soldat sélectionné et découvertes, contre le moteur MEC-0007 (lot 1T) : chaque action passe par
+    /// l'interface (bouton ou touche) et son effet est comparé au résultat que le moteur rend pour l'état d'avant.
+    /// </summary>
+    private static async Task ActionsAsync(SceneTree tree, BattleScene scene, UnitId soldier, Action<bool, string> check, Func<string, Task> settle)
+    {
+        Viewport root = tree.Root;
+        BattleInterface ui = scene.Interface;
+
+        // Action par l'interface ; attendu : résultat du moteur sur l'état d'avant. Rend ce résultat et un constat.
+        async Task<(UnitActionResult Expected, bool Same)> Act(Func<BattleState, UnitActionResult> engine, Action input, string capture)
+        {
+            BattleState before = scene.State;
+            UnitActionResult expected = engine(before);
+            int lines = scene.Journal.Count;
+            input();
+            await settle(capture);
+            KnownUnit? drawn = scene.DrawnUnits.FirstOrDefault(unit => unit.Id == expected.Unit);
+            KnownUnit? known = scene.View.Units.FirstOrDefault(unit => unit.Id == expected.Unit);
+            bool same = scene.LastAction is { } done && done.Unit == expected.Unit && done.Kind == expected.Kind
+                && done.Refusal == expected.Refusal && done.ActionRefusal == expected.ActionRefusal && done.Cost == expected.Cost
+                && scene.View.Units.SequenceEqual(expected.View.Units, KnownUnitComparer.Instance)
+                && scene.LastResult == expected.Message && scene.MessageText == expected.Message
+                && (expected.Refusal == BattleCommandRefusal.None
+                    ? scene.Journal.Count == lines + 1 && scene.Journal[^1] == expected.Message
+                    : scene.Journal.Count == lines)
+                && (expected.Accepted || expected.RevealedByObstruction.Count > 0 || ReferenceEquals(scene.State, before))
+                && scene.Spotted.SequenceEqual(expected.Sighted.Select(unit => unit.Id))
+                && drawn is not null && known is not null && drawn.WidthMm == known.WidthMm && drawn.DepthMm == known.DepthMm
+                && drawn.HeightMm == known.HeightMm && drawn.Orientation == known.Orientation && ui.ShownPosture == known.Posture;
+            return (expected, same);
+        }
+
+        string Shape(UnitId id) => scene.View.Units.SingleOrDefault(unit => unit.Id == id) is { } unit
+            ? $"{BattleRules.Label(unit.Posture)}, {unit.WidthMm} × {unit.DepthMm} × {unit.HeightMm} mm, face {unit.Orientation}, {unit.Resources?.Tu} TU"
+            : "absente de la vue";
+
+        (UnitActionResult kneel, bool kneelSame) = await Act(state => BattleRules.ChangePosture(state, soldier, Posture.Kneeling),
+            () => Click(root, ui.PostureButtons[Posture.Kneeling].GetGlobalRect().GetCenter()), "observation-bouton-a-genou");
+        check(kneelSame && kneel.Accepted,
+            $"bouton « à genou » : {soldier} {Shape(soldier)} ; même résultat que le moteur (acceptée {kneel.Accepted}, coût {kneel.Cost}), message « {scene.LastResult} » au journal, dessin aux dimensions de la vue");
+
+        (UnitActionResult prone, bool proneSame) = await Act(state => BattleRules.ChangePosture(state, soldier, Posture.Prone),
+            () => PressKey(root, Key.C, Key.C), "observation-touche-c");
+        string proneShape = Shape(soldier);
+        (UnitActionResult stand, bool standSame) = await Act(state => BattleRules.ChangePosture(state, soldier, Posture.Standing),
+            () => PressKey(root, Key.D, Key.D), "observation-touche-d");
+        check(proneSame && standSame,
+            $"touches C puis D : {soldier} couché ({proneShape}, acceptée {prone.Accepted}), puis debout ({Shape(soldier)}, acceptée {stand.Accepted}) ; mêmes résultats que le moteur");
+
+        (UnitActionResult again, bool againSame) = await Act(state => BattleRules.ChangePosture(state, soldier, Posture.Standing),
+            () => PressKey(root, Key.D, Key.D), "observation-touche-d-inchangee");
+        check(againSame && again.ActionRefusal == ActionRefusal.Unchanged,
+            $"touche D, déjà debout : refus du moteur ({again.ActionRefusal}), état inchangé, message « {scene.LastResult} »");
+
+        Direction facing = scene.View.Units.Single(unit => unit.Id == soldier).Orientation;
+        (UnitActionResult right, bool rightSame) = await Act(state => BattleRules.Rotate(state, soldier, (Direction)(((int)facing + 1) % 8)),
+            () => Click(root, ui.PivotRightButton.GetGlobalRect().GetCenter()), "observation-bouton-pivot-droite");
+        Direction turned = scene.View.Units.Single(unit => unit.Id == soldier).Orientation;
+        bool fovFollows = scene.FieldOfViewDrawn?.Facing == turned;
+        (UnitActionResult left, bool leftSame) = await Act(state => BattleRules.Rotate(state, soldier, (Direction)(((int)facing + 7 + (right.Accepted ? 1 : 0)) % 8)),
+            () => PressKey(root, Key.Z, Key.Z), "observation-touche-z");
+        check(rightSame && leftSame && right.Accepted && fovFollows,
+            $"bouton « pivoter à droite » puis touche Z : {soldier} de {facing} à {turned} (acceptée {right.Accepted}, coût {right.Cost}), champ de vision tourné avec lui ({(fovFollows ? "oui" : "NON")}), puis {scene.View.Units.Single(unit => unit.Id == soldier).Orientation} (acceptée {left.Accepted}) ; mêmes résultats que le moteur");
+
+        // Découverte par la vue après une action : première action (posture ou huitième de tour) d'un soldat qui fait repérer
+        // une unité, cherchée sur l'état de départ du scénario.
+        PressKey(root, Key.R, Key.R);
+        await settle("observation-decouverte-r");
+        var actions = new List<(UnitId Unit, string Label, Key Key, Func<BattleState, UnitActionResult> Engine)>();
+        foreach (KnownUnit unit in scene.View.Units.Where(unit => unit.Side == Side.Player && unit.Condition == UnitCondition.ConsciousFit).OrderBy(unit => unit.Id))
+        {
+            foreach ((Posture posture, Key key) in new[] { (Posture.Standing, Key.D), (Posture.Kneeling, Key.G), (Posture.Prone, Key.C) })
+            {
+                actions.Add((unit.Id, $"{BattleRules.Label(posture)} (touche {key})", key, state => BattleRules.ChangePosture(state, unit.Id, posture)));
+            }
+
+            actions.Add((unit.Id, "pivot à gauche (touche Z)", Key.Z, state => BattleRules.Rotate(state, unit.Id, (Direction)(((int)unit.Orientation + 7) % 8))));
+            actions.Add((unit.Id, "pivot à droite (touche X)", Key.X, state => BattleRules.Rotate(state, unit.Id, (Direction)(((int)unit.Orientation + 1) % 8))));
+        }
+
+        var found = actions.Select(action => (Action: action, Result: action.Engine(scene.State))).FirstOrDefault(pair => pair.Result.Sighted.Count > 0);
+        if (found.Result is null)
+        {
+            check(false, $"découverte par la vue après une action : aucune des {actions.Count} actions d'un soldat au départ ne fait repérer une unité (données provisoires à revoir)");
+        }
+        else
+        {
+            Click(root, Aim(scene, scene.View.Units.Single(unit => unit.Id == found.Action.Unit).Position));
+            await settle("observation-decouverte-selection");
+            (UnitActionResult seen, bool seenSame) = await Act(found.Action.Engine, () => PressKey(root, found.Action.Key, found.Action.Key), "observation-decouverte");
+            string ids = string.Join(", ", seen.Sighted.Select(unit => unit.Id));
+            bool marked = seen.Sighted.All(unit => scene.SpottedDrawn.Contains(unit.Id));
+            bool headline = ui.EventPanel.Visible && ui.EventHeadline.Text.StartsWith(ids, StringComparison.Ordinal)
+                && ui.EventHeadline.Text.Contains($"par la vue de {seen.Unit}", StringComparison.Ordinal);
+            KnownUnit target = scene.View.Units.Single(unit => unit.Id == seen.Sighted[0].Id);
+            float top = target.Condition == UnitCondition.Dead ? scene.CorpseHeightMm : target.HeightMm;
+            Vector2? over = PointOnVolume(scene, target, top, point => scene.PickedUnitAt(point)?.Id == target.Id);
+            Move(root, scene.BoardArea.Position + new Vector2(4f, 4f));
+            if (over is Vector2 hover)
+            {
+                Move(root, hover);
+            }
+
+            await settle("observation-decouverte-survol");
+            string source = scene.HoverDetailText.Split('\n').FirstOrDefault(line => line.StartsWith("Source : ", StringComparison.Ordinal)) ?? string.Empty;
+            check(seenSame && marked && headline && source.Contains("vue", StringComparison.Ordinal),
+                $"découverte par la vue : {found.Action.Unit}, {found.Action.Label} : {ids} {(seen.Sighted.Count > 1 ? "repérées" : "repérée")} ; même résultat que le moteur ; bandeau « {ui.EventHeadline.Text} », repère « ! » dessiné ({(marked ? "oui" : "NON")}), message au journal ; survol de {target.Id} : « {source} »");
+        }
+
+        // Marche interrompue : premier ordre d'un soldat, vers une case de sa zone, que le moteur interrompt par un ennemi repéré.
+        PressKey(root, Key.R, Key.R);
+        await settle("observation-interruption-r");
+        var search = Stopwatch.StartNew();
+        (UnitId Unit, GridPosition Cell, WalkResult Result)? interrupted = null;
+        foreach (KnownUnit unit in scene.View.Units.Where(unit => unit.Side == Side.Player && unit.Condition == UnitCondition.ConsciousFit).OrderBy(unit => unit.Id))
+        {
+            ReachableZone zone = BattleRules.ComputeReachableZone(scene.State, unit.Id);
+            foreach (GridPosition cell in zone.Cells.Where(cell => cell != unit.Position).OrderByDescending(cell => Math.Max(Math.Abs(cell.Column - unit.Position.Column), Math.Abs(cell.Row - unit.Position.Row))))
+            {
+                WalkResult walk = BattleRules.OrderWalk(scene.State, unit.Id, cell);
+                if (walk.Interruption is not null && TryAim(scene, cell) is not null)
+                {
+                    interrupted = (unit.Id, cell, walk);
+                    break;
+                }
+
+                if (search.Elapsed.TotalSeconds > 60)
+                {
+                    break;
+                }
+            }
+
+            if (interrupted is not null || search.Elapsed.TotalSeconds > 60)
+            {
+                break;
+            }
+        }
+
+        if (interrupted is not { } order)
+        {
+            check(false, $"marche interrompue : aucun ordre d'un soldat au départ, vers une case de sa zone, n'est interrompu par le moteur (recherche {search.Elapsed.TotalSeconds:0.0} s ; données provisoires à revoir)");
+            return;
+        }
+
+        WalkInterruption stop = order.Result.Interruption!;
+        Click(root, Aim(scene, scene.View.Units.Single(unit => unit.Id == order.Unit).Position));
+        await settle("observation-interruption-selection");
+        scene.ReplayClockRunning = false;
+        Click(root, Aim(scene, order.Cell));
+        await settle("observation-interruption-pas-1");
+        var shown = new List<int>();
+        bool stopShown = false;
+        bool positions = true;
+        while (scene.Replaying && shown.Count <= order.Result.Steps.Count)
+        {
+            int index = scene.ReplayStep!.Value;
+            shown.Add(index);
+            stopShown |= index == stop.StepIndex && scene.EventsText.Contains($"Marche interrompue : {stop.Message}", StringComparison.Ordinal);
+            positions &= scene.DisplayedUnits.SingleOrDefault(unit => unit.Id == order.Unit)?.Position == order.Result.Steps[index].Outcome.State.Position;
+            scene.AdvanceReplay();
+            await settle($"observation-interruption-pas-{index + 2}");
+        }
+
+        scene.ReplayClockRunning = true;
+        int planned = order.Result.Order?.Path?.Steps.Count ?? order.Result.Steps.Count;
+        string expectedHeadline = $"Marche de {order.Unit} interrompue au pas {stop.StepIndex + 1} sur {planned} : ennemi repéré.";
+        check(shown.SequenceEqual(Enumerable.Range(0, stop.StepIndex + 1)) && order.Result.Steps.Count == stop.StepIndex + 1 && stopShown && positions
+            && scene.LastWalk?.Interruption is { } got && got.StepIndex == stop.StepIndex && got.Enemies.SequenceEqual(stop.Enemies) && scene.LastResult == order.Result.Message
+            && scene.Journal[^1] == order.Result.Message && ui.EventHeadline.Text == expectedHeadline
+            && ui.EventDetails.Text.StartsWith(stop.Message, StringComparison.Ordinal)
+            && stop.Enemies.All(enemy => scene.SpottedDrawn.Contains(enemy))
+            && scene.View.Units.SequenceEqual(order.Result.State.ViewOf(Side.Player).Units, KnownUnitComparer.Instance),
+            $"marche interrompue : {order.Unit} vers {order.Cell}, {planned} pas prévus ; relecture des pas {string.Join(", ", shown.Select(index => index + 1))}, arrêtée au pas {stop.StepIndex + 1} ({string.Join(", ", stop.Enemies)} repéré), cause « {stop.Message} » montrée à ce pas ; bandeau « {ui.EventHeadline.Text} », message et journal du moteur, repère « ! » sur l'ennemi");
+    }
+
+    /// <summary>Coût d'une action tel que la rangée d'actions l'écrit, attendu en clair : « 4 TU », l'énergie si elle n'est pas nulle.</summary>
+    private static string CostText(StepCost cost) => cost.Energy == 0 ? $"{cost.Tu} TU" : $"{cost.Tu} TU, {cost.Energy} én.";
 
     // Opacités de peinture d'une unité, attendues telles que le plateau les fixe (POLITIQUE_TRANSPARENT de Kowlting :
     // ALPHA_MUR_ATTENUE et ALPHA_TRAIT_MUR_ATTENUE, pour les faces et les traits), écrites ici en clair, sans relire le

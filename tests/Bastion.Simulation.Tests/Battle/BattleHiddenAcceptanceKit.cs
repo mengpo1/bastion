@@ -152,8 +152,9 @@ internal static class HiddenKit
     /// être refusé ; une rencontre n'existe que pour un pas accepté et une obstruction que pour un pas refusé ; aucune
     /// vue ne porte la source transitoire de rencontre ; chaque vue de la restitution ne contient que des unités que le
     /// Joueur connaissait avant l'ordre ou qu'une règle lui a révélées pendant l'ordre ; une unité disparue n'est plus
-    /// dans la vue de son pas ; la dernière vue est la vue de l'état rendu ; les vues Hostile et Neutre ne gagnent
-    /// rien (bloc 9 de MEC-0006).
+    /// dans la vue de son pas ; la dernière vue est la vue de l'état rendu ; les vues Hostile et Neutre n'apprennent
+    /// rien de la marche (bloc 9 de MEC-0006 ; adapté au LOT-1T, M7-C07 et M7-C09 : elles suivent le contact au repos et
+    /// la vue de leurs unités, voir <see cref="OtherSidesLearnNothingFromTheWalk"/>).
     /// </summary>
     public static void CheckRestitution(BattleState before, WalkResult walk)
     {
@@ -228,15 +229,31 @@ internal static class HiddenKit
         }
 
         Assert.Equal(Observe(walk.State.ViewOf(Side.Player)), Observe(walk.Steps[^1].View));
+        OtherSidesLearnNothingFromTheWalk(before, walk.State);
+    }
+
+    /// <summary>
+    /// Adapté au LOT-1T (M7-C07, M7-C09) : les camps Hostile et Neutre perçoivent désormais, selon les mêmes règles que le
+    /// Joueur, par le contact au repos et la vue de leurs unités conscientes ; ils n'apprennent toujours rien par
+    /// obstruction ni par rencontre, sources du seul camp qui agit, et leurs unités et déclarations restent les mêmes.
+    /// </summary>
+    public static void OtherSidesLearnNothingFromTheWalk(BattleState before, BattleState after)
+    {
+        KnowledgeBasis[] allowed = [KnowledgeBasis.Own, KnowledgeBasis.Declared, KnowledgeBasis.Contact, KnowledgeBasis.Sight];
         foreach (Side other in new[] { Side.Hostile, Side.Neutral })
         {
-            SideView after = walk.State.ViewOf(other);
-            Assert.All(after.Units, unit => Assert.Contains(unit.Bases.Single(), new[] { KnowledgeBasis.Own, KnowledgeBasis.Declared }));
-            Assert.Equal(
-                before.ViewOf(other).Units.Select(unit => unit.Id),
-                after.Units.Select(unit => unit.Id));
+            SideView view = after.ViewOf(other);
+            Assert.All(view.Units, unit => Assert.All(unit.Bases, basis => Assert.Contains(basis, allowed)));
+            Assert.Equal(OwnOrDeclared(before.ViewOf(other)), OwnOrDeclared(view));
         }
     }
+
+    /// <summary>Unités d'une vue connues comme propres ou déclarées, avec ces seules sources.</summary>
+    private static string[] OwnOrDeclared(SideView view) =>
+        view.Units
+            .Where(unit => unit.Bases.Contains(KnowledgeBasis.Own) || unit.Bases.Contains(KnowledgeBasis.Declared))
+            .Select(unit => $"{unit.Id}[{string.Join(",", unit.Bases.Where(basis => basis is KnowledgeBasis.Own or KnowledgeBasis.Declared))}]")
+            .ToArray();
 
     public static HashSet<UnitId> Others(SideView view) =>
         view.Units.Where(unit => unit.Side != Side.Player).Select(unit => unit.Id).ToHashSet();

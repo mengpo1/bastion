@@ -453,8 +453,11 @@ public class BattleWalkTests
     /// nouveau calcul : P1 reste en (2,1), orientée E, avec 52 TU et 96 d'énergie.
     /// (b) Carte de 4 × 3, P1 en (1,1) orientée N, H en (1,0) : le pas NE planifié par le passage N est refusé, sans
     /// essai du passage E, pourtant libre : avec H déclarée, la planification le prend. L'état est inchangé.
-    /// (c) Ordre des contrôles : P1 en (1,1) orientée N, H de 2 400 × 600 mm en (2,1), au contact. Le pas E exige une
+    /// (c) Ordre des contrôles : P1 en (1,1) orientée N, H de 2 300 × 600 mm en (2,1), à 50 mm. Le pas E exige une
     /// rotation que H bloque ; sa translation serait aussi refusée, comme le montre le même pas depuis l'orientation E.
+    /// Adapté au LOT-1T (M7-C07) : H mesurait 2 400 × 600 mm, au contact de P1 ; ce contact au repos la ferait connaître
+    /// dès la création, alors que (c) exige une unité cachée ; à 50 mm, le balayage de rotation (rayon de 424 mm) et la
+    /// translation la rencontrent toujours.
     /// Le motif est celui de la rotation, contrôlée la première ; l'orientation N est conservée.
     /// Adapté en I3 : en (b) et (c), les unités réelles restent identiques et la vue du Joueur ne gagne que H, de source
     /// Obstruction, la révélation par obstruction de M6-C12 étant un effet distinct de la modification physique et des
@@ -496,8 +499,8 @@ public class BattleWalkTests
         WalkResult declared = BattleRules.OrderWalk(Begun(Walking(OpenMap(4, 3), p1, h)).State, Id("P1"), At(2, 0));
         Assert.Equal(Direction.E, Assert.Single(declared.Order!.Execution!.Steps).Passage);
 
-        // (c)
-        var wide = new UnitBody(2400m, 600m, 1800m);
+        // (c) Adapté au LOT-1T (M7-C07) : 2 300 mm au lieu de 2 400 mm, pour que H, à 50 mm de P1, reste cachée.
+        var wide = new UnitBody(2300m, 600m, 1800m);
         foreach ((Direction facing, StepRefusal expected) in new[] { (Direction.N, StepRefusal.RotationBlocked), (Direction.E, StepRefusal.VolumeCollision) })
         {
             BattleState c = RulesDespiteHiddenUnits(

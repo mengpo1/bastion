@@ -16,10 +16,15 @@ namespace Bastion.Client;
 /// <item>Touche 9 (tranche I3 ; mandat LOT-1S, §11 et §17) : bataille à unités cachées, copie des données de
 /// <c>BattleHiddenDevelopmentTests.HiddenBattle()</c> (tests de la simulation), identiques à l'exception des libellés de
 /// relations (« non décidée », comme les touches 5 à 8) ; une seule unité non-Joueur déclarée.</item>
+/// <item>Touche 0 (MEC-0007 ; mandat LOT-1T, §10) : observation tactique, scénario jouable à perception visuelle ;
+/// copie identique des données des tests d'acceptation de la simulation (<c>ObservationScenario</c>).</item>
 /// </list>
 /// </summary>
 internal static class BattleScenarios
 {
+    /// <summary>Touche de l'observation tactique (MEC-0007), scénario jouable à perception visuelle.</summary>
+    internal const int Observation = 0;
+
     /// <summary>Touche de la bataille principale.</summary>
     internal const int Main = 5;
 
@@ -39,7 +44,7 @@ internal static class BattleScenarios
     internal const int Hidden = 9;
 
     /// <summary>Touches des scénarios de la scène, dans l'ordre.</summary>
-    internal static readonly int[] Keys = [Main, PlayerUnitsUnfit, AllUnitsUnfit, Walk, Hidden];
+    internal static readonly int[] Keys = [Main, PlayerUnitsUnfit, AllUnitsUnfit, Walk, Hidden, Observation];
 
     /// <summary>Unité Hostile cachée au Joueur : présente dans les données, absente de la vue du Joueur.</summary>
     internal static readonly UnitId HiddenUnit = new("H2");
@@ -139,7 +144,8 @@ internal static class BattleScenarios
         AllUnitsUnfit => "variante 7",
         Walk => "bataille de marche",
         Hidden => "bataille à unités cachées",
-        _ => throw new ArgumentOutOfRangeException(nameof(key), key, "Scénario de bataille inconnu : 5 à 9 attendu."),
+        Observation => "observation tactique",
+        _ => throw new ArgumentOutOfRangeException(nameof(key), key, "Scénario de bataille inconnu : 0 ou 5 à 9 attendu."),
     };
 
     /// <summary>
@@ -150,7 +156,7 @@ internal static class BattleScenarios
     /// </summary>
     internal static string Note(int key) => key == Hidden ? "Scénario technique de validation : perception physique seule, sans vision" : string.Empty;
 
-    /// <summary>Scénario chargé par la touche 5, 6, 7, 8 ou 9.</summary>
+    /// <summary>Scénario chargé par la touche 0, 5, 6, 7, 8 ou 9.</summary>
     internal static BattleScenario For(int key) => key switch
     {
         Main => Build([]),
@@ -158,15 +164,25 @@ internal static class BattleScenarios
         AllUnitsUnfit => Build(UnfitInVariant7),
         Walk => BuildWalk(),
         Hidden => BuildHidden(),
-        _ => throw new ArgumentOutOfRangeException(nameof(key), key, "Scénario de bataille inconnu : 5 à 9 attendu."),
+        Observation => BuildObservation(),
+        _ => throw new ArgumentOutOfRangeException(nameof(key), key, "Scénario de bataille inconnu : 0 ou 5 à 9 attendu."),
     };
 
     /// <summary>
-    /// Vrai si un ordre de marche de ce scénario est rejoué pas à pas (restitution R2, mandat LOT-1S §6) : seule la
-    /// bataille à unités cachées l'est ; les touches 5 à 8 gardent la marche instantanée validée de la tranche I2
-    /// (mandat LOT-1S, §11 : interactions validées préservées).
+    /// Vrai si un ordre de marche de ce scénario est rejoué pas à pas (restitution R2, mandat LOT-1S §6) : la bataille à
+    /// unités cachées et l'observation tactique, où la relecture montre le pas d'une découverte et l'arrêt d'une marche
+    /// interrompue (MEC-0007) ; les touches 5 à 8 gardent la marche instantanée validée de la tranche I2 (mandat LOT-1S,
+    /// §11 : interactions validées préservées).
     /// </summary>
-    internal static bool Replayed(int key) => key == Hidden;
+    internal static bool Replayed(int key) => key is Hidden or Observation;
+
+    /// <summary>
+    /// Vrai si le plateau dessine chaque obstacle fixe à sa hauteur réelle (MEC-0007) : <c>BlockHeightMm</c> pour une
+    /// case infranchissable, <c>FullHeightMm</c> pour un mur. Seule l'observation tactique, où la hauteur décide de la
+    /// vue, le fait ; les touches 5 à 9, sans perception visuelle, gardent la présentation validée de l'addendum
+    /// correctif nº 2 du lot 1R (obstacles et murs à 0,95 case, HAUTEUR_MUR de Kowlting).
+    /// </summary>
+    internal static bool TrueHeights(int key) => key == Observation;
 
     /// <summary>
     /// Bataille de marche : carte de 8 × 6 cases de 1 500 mm, cases infranchissables (3,3) et (3,4), mur standard sur
@@ -206,6 +222,12 @@ internal static class BattleScenarios
         var relations = new SideRelations("non décidée", "non décidée", "non décidée");
         return new BattleScenario(builder.Build(), HiddenUnits, relations, declared, [], MovementRules.Initial);
     }
+
+    /// <summary>
+    /// Observation tactique (touche 0) : copie identique, dans l'espace de noms du client, des données des tests
+    /// d'acceptation de la simulation (<c>ObservationScenario.cs</c> de part et d'autre ; même méthode que la touche 9).
+    /// </summary>
+    private static BattleScenario BuildObservation() => ObservationScenario.Build();
 
     private static BattleScenario Build(string[] madeUnfit)
     {

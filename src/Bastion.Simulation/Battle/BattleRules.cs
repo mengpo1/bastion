@@ -89,10 +89,11 @@ public static class BattleRules
     /// (<see cref="BattleCommandRefusal.DestinationOutsideZone"/>, Z1). Sinon, le chemin planifié est exécuté pas à
     /// pas sur l'état réel, dans l'ordre des contrôles de MEC-0003, chaque pas diagonal par le passage retenu à la
     /// planification (A-6) ; le premier pas refusé arrête l'ordre, sans nouveau calcul de chemin. Un refus d'ordre ne
-    /// modifie rien. Après chaque pas exécuté, accepté ou refusé, la connaissance du Joueur est réévaluée (R4) :
-    /// révélation par blocage (M6-C12), rencontres (M6-C13), maintien et disparition (M6-C14) ; le résultat ne
-    /// communique que ce que le Joueur a le droit de connaître (M6-C16) et restitue chaque pas
-    /// (<see cref="WalkResult.Steps"/>).
+    /// modifie rien. Après chaque pas exécuté, accepté ou refusé, la connaissance du Joueur est réévaluée (R4, M7-C09) :
+    /// révélation par blocage (M6-C12), rencontres (M6-C13), vue et contact au repos de tous les camps (M7-C06, M7-C07),
+    /// disparitions ; le résultat ne communique que ce que le Joueur a le droit de connaître (M6-C16, M7-C10) et
+    /// restitue chaque pas (<see cref="WalkResult.Steps"/>). Un pas accepté qui fait voir au Joueur un ennemi conscient
+    /// qu'il ne connaissait pas interrompt l'ordre s'il reste des pas (<see cref="WalkResult.Interruption"/>, M7-C08).
     /// </summary>
     public static WalkResult OrderWalk(BattleState state, UnitId unit, GridPosition destination)
     {
@@ -109,10 +110,11 @@ public static class BattleRules
     /// obstruction des unités cachées en cause. Acceptée : volume, hauteur des yeux et perception de tous les camps sont
     /// actualisés.
     /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Posture hors de l'énumération.</exception>
     public static UnitActionResult ChangePosture(BattleState state, UnitId unit, Posture posture)
     {
         ArgumentNullException.ThrowIfNull(state);
-        throw new NotImplementedException("MEC-0007 : à réaliser par le moteur.");
+        return BattleActions.ChangePosture(state, unit, posture);
     }
 
     /// <summary>
@@ -120,12 +122,15 @@ public static class BattleRules
     /// par huitième de tour selon son profil. Refus de commande comme <see cref="ChangePosture"/>. Refus de l'action,
     /// dans cet ordre, sans coût ni modification de l'unité : orientation inchangée ; TU insuffisantes, sans
     /// révélation ; volume balayé bloqué dans le sens retenu, avec révélation par obstruction des unités cachées en
-    /// cause. Acceptée : orientation et perception de tous les camps sont actualisées.
+    /// cause. Le sens est le plus court ; pour un demi-tour, horaire s'il est libre sur la vue du Joueur, sinon
+    /// antihoraire, puis contrôlé sur l'état réel sans repli sur l'autre sens. Acceptée : orientation et perception de
+    /// tous les camps sont actualisées, et les unités cachées touchées pendant la rotation sont restituées (rencontres).
     /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Orientation hors des huit directions.</exception>
     public static UnitActionResult Rotate(BattleState state, UnitId unit, Direction orientation)
     {
         ArgumentNullException.ThrowIfNull(state);
-        throw new NotImplementedException("MEC-0007 : à réaliser par le moteur.");
+        return BattleActions.Rotate(state, unit, orientation);
     }
 
     /// <summary>Message d'une commande refusée, en français.</summary>

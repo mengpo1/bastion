@@ -67,12 +67,10 @@ public class BattleHiddenDevelopmentTests(ITestOutputHelper output)
     /// <summary>
     /// Ordre accepté ; contrôle que la restitution suit l'exécution communiquée et porte le passage planifié de chaque pas
     /// diagonal, qu'un pas accepté communiqué est le pas réel et qu'un pas refusé communiqué porte le motif réel (aucun
-    /// cas (a) dans le scénario), et que les autres camps n'apprennent rien.
+    /// cas (a) dans le scénario), et que les autres camps n'apprennent rien de la marche (ni obstruction ni rencontre).
     /// </summary>
     private static WalkResult Walk(BattleState state, string id, GridPosition destination)
     {
-        string hostile = Observe(state.ViewOf(Side.Hostile));
-        string neutral = Observe(state.ViewOf(Side.Neutral));
         WalkResult walk = BattleRules.OrderWalk(state, Id(id), destination);
         Assert.True(walk.Accepted, walk.Message);
         IReadOnlyList<StepOutcome> told = walk.Order!.Execution!.Steps;
@@ -95,8 +93,10 @@ public class BattleHiddenDevelopmentTests(ITestOutputHelper output)
         }
 
         Assert.Equal(Observe(walk.Steps[^1].View), Observe(walk.State.ViewOf(Side.Player)));
-        Assert.Equal(hostile, Observe(walk.State.ViewOf(Side.Hostile)));
-        Assert.Equal(neutral, Observe(walk.State.ViewOf(Side.Neutral)));
+
+        // Adapté au LOT-1T (M7-C07, M7-C09) : les autres camps perçoivent désormais par contact au repos et par la vue ;
+        // ils n'apprennent toujours rien par obstruction ni par rencontre.
+        HiddenKit.OtherSidesLearnNothingFromTheWalk(state, walk.State);
         return walk;
     }
 
@@ -117,12 +117,15 @@ public class BattleHiddenDevelopmentTests(ITestOutputHelper output)
     /// P1 en (3,1) avec 52 TU et 96 d'énergie. H1 devient un obstacle connu de la zone. Elle reste visible à travers la
     /// sélection, la fin de phase et le changement de tour, puis disparaît au premier pas accepté de P1 (P1 → (2,1),
     /// demi-tour puis pas W). Une commande visant H1 reçoit la réponse d'une unité inexistante tant que H1 est cachée.
+    /// Depuis le LOT-1T (M7-C07), H2, au contact au repos de P3 dès la création, est connue par contact tout du long.
     /// </summary>
     [Fact]
     public void Trials1And2_GuardInCorridor_RevealedByBlocking_PersistsAcrossPhases_DisappearsOnFirstAcceptedStep()
     {
         BattleState start = Begun(HiddenBattle()).State;
-        Assert.Equal("H4[Declared]", Known(start));
+
+        // Adapté au LOT-1T (M7-C07) : « H4[Declared] » → « H2[Contact] H4[Declared] » ici et dans la suite de l'essai.
+        Assert.Equal("H2[Contact] H4[Declared]", Known(start));
         Assert.Equal(BattleCommandRefusal.UnknownUnit, BattleRules.CheckSelection(start, Id("H1")).Refusal);
         Assert.Equal(
             BattleRules.OrderWalk(start, Id("X9"), At(1, 2)).Message.Replace("X9", "H1", StringComparison.Ordinal),
@@ -138,8 +141,8 @@ public class BattleHiddenDevelopmentTests(ITestOutputHelper output)
         Assert.Equal(StepRefusal.VolumeCollision, blocked.Steps[2].Outcome.Refusal);
         Assert.Equal("H1:FirstTranslation", Names(blocked.Steps[2].RevealedByObstruction));
         Assert.Equal([KnowledgeBasis.Obstruction], blocked.Steps[2].RevealedByObstruction[0].Unit.Bases);
-        Assert.All(blocked.Steps.Take(2), step => Assert.Equal("H4[Declared]", Known(step.View)));
-        Assert.Equal("H1[Obstruction] H4[Declared]", Known(blocked.Steps[2].View));
+        Assert.All(blocked.Steps.Take(2), step => Assert.Equal("H2[Contact] H4[Declared]", Known(step.View)));
+        Assert.Equal("H1[Obstruction] H2[Contact] H4[Declared]", Known(blocked.Steps[2].View));
         AssertAt(blocked.State, "P1", At(3, 1), Direction.E, 52, 96);
         Assert.EndsWith(
             "Pas exécutés : 2 ; coût : 8 TU, 4 d'énergie. Pas 3 : H1 révélée par blocage (translation).",
@@ -153,14 +156,14 @@ public class BattleHiddenDevelopmentTests(ITestOutputHelper output)
         BattleProgress turn2 = BattleRules.EndPlayerPhase(blocked.State);
         Assert.True(turn2.Accepted, turn2.Message);
         Assert.Equal(2, turn2.State.Turn);
-        Assert.Equal("H1[Obstruction] H4[Declared]", Known(turn2.State));
+        Assert.Equal("H1[Obstruction] H2[Contact] H4[Declared]", Known(turn2.State));
 
         WalkResult back = Walk(turn2.State, "P1", At(2, 1));
         StepOutcome west = Assert.Single(back.Steps).Outcome;
         Assert.True(west.Accepted);
         Assert.Equal(RotationSense.Clockwise, west.Rotation);
         Assert.Equal([Id("H1")], back.Steps[0].Disappeared);
-        Assert.Equal("H4[Declared]", Known(back.State));
+        Assert.Equal("H2[Contact] H4[Declared]", Known(back.State));
         Assert.EndsWith(" Pas 1 : H1 n'est plus visible.", back.Message, StringComparison.Ordinal);
         Assert.Equal(BattleCommandRefusal.UnknownUnit, BattleRules.CheckSelection(back.State, Id("H1")).Refusal);
     }
@@ -171,6 +174,7 @@ public class BattleHiddenDevelopmentTests(ITestOutputHelper output)
     /// disparaît et la déclarée H4, touchée par P2 en (3,4), reçoit aussi la source Contact ; au pas 4, H4 n'a plus que
     /// sa déclaration, sans disparaître. P2 finit en (4,4) avec 8 TU et 92 d'énergie. Variante en deux ordres, P2 → (2,4)
     /// puis P2 → (4,4) : N2 reste visible tant que P2 s'y tient, fin de phase comprise, et disparaît à son départ.
+    /// Depuis le LOT-1T (M7-C07), H2, au contact au repos de P3 dès la création, est connue par contact tout du long.
     /// </summary>
     [Fact]
     public void Trial3_CorpseCrossed_EncounteredThenMaintained_DeclaredUnitKeepsItsDeclaration()
@@ -186,7 +190,8 @@ public class BattleHiddenDevelopmentTests(ITestOutputHelper output)
         Assert.Null(corpse.Resources);
         Assert.Equal([KnowledgeBasis.Encounter], corpse.Bases);
 
-        string[] expected = ["H4[Declared]", "H4[Declared] N2[Contact]", "H4[Declared,Contact]", "H4[Declared]"];
+        // Adapté au LOT-1T (M7-C07) : chaque vue commence par « H2[Contact] », H2 étant au contact au repos de P3.
+        string[] expected = ["H2[Contact] H4[Declared]", "H2[Contact] H4[Declared] N2[Contact]", "H2[Contact] H4[Declared,Contact]", "H2[Contact] H4[Declared]"];
         Assert.Equal(expected, walk.Steps.Select(step => Known(step.View)));
         Assert.Equal([Id("N2")], walk.Steps[2].Disappeared);
         Assert.Empty(walk.Steps[3].Disappeared);
@@ -198,40 +203,44 @@ public class BattleHiddenDevelopmentTests(ITestOutputHelper output)
 
         // Variante en deux ordres : arrêt sur le corps, qui reste visible, puis départ, qui le fait disparaître.
         WalkResult stop = Walk(Begun(HiddenBattle()).State, "P2", At(2, 4));
-        Assert.Equal("H4[Declared] N2[Contact]", Known(stop.State));
+        Assert.Equal("H2[Contact] H4[Declared] N2[Contact]", Known(stop.State));
         Assert.Equal(BattleCommandRefusal.NotOwnUnit, BattleRules.CheckSelection(stop.State, Id("N2")).Refusal);
-        Assert.Equal("H4[Declared] N2[Contact]", Known(BattleRules.EndPlayerPhase(stop.State).State));
+        Assert.Equal("H2[Contact] H4[Declared] N2[Contact]", Known(BattleRules.EndPlayerPhase(stop.State).State));
         WalkResult leave = Walk(stop.State, "P2", At(4, 4));
-        Assert.Equal(["H4[Declared,Contact]", "H4[Declared]"], leave.Steps.Select(step => Known(step.View)));
+        Assert.Equal(["H2[Contact] H4[Declared,Contact]", "H2[Contact] H4[Declared]"], leave.Steps.Select(step => Known(step.View)));
         Assert.Equal("P2 : Destination (4,4) atteinte. Pas exécutés : 2 ; coût : 8 TU, 4 d'énergie. Pas 1 : N2 n'est plus visible.", leave.Message);
     }
 
     /// <summary>
-    /// Essais 4 et 8 : unité cachée longée puis maintenue par un second soldat ; soldat au contact dès le départ.
-    /// Essai 8 : P3 touche H2 dès la création, H2 reste cachée ; son pas S vers (7,6), au contact seulement à l'instant
-    /// initial, ne révèle rien. Essai 4 : P4 → (9,3) : [E, E, E, E] ; au pas 2, H2 est rencontrée pendant la
-    /// translation (contact dès t = 0,6), puis maintenue par P4 et P3, et encore par P3 seul aux pas 3 et 4 ; ensuite,
-    /// P3 → (7,6) : H2 disparaît.
+    /// Essais 4 et 8 : unité longée et maintenue par un second soldat ; soldat au contact dès le départ. Adapté au
+    /// LOT-1T (M7-C07, contact au repos dès la création) : P3 touchant H2 dès la création, H2 est connue par contact au
+    /// départ. Essai 8 : le pas S de P3 vers (7,6) ne révèle rien et fait disparaître H2, que plus aucune unité ne touche
+    /// (avant : H2 restait cachée et ce pas ne changeait rien). Essai 4 : P4 → (9,3) : [E, E, E, E] ; H2, déjà connue,
+    /// n'est pas rencontrée (avant : rencontrée au pas 2) ; P3 la maintient à tous les pas ; ensuite, P3 → (7,6) : H2
+    /// disparaît. Pour conserver la couverture de la rencontre longée, le même ordre de P4 est rejoué une fois P3 partie :
+    /// au pas 2, H2 est rencontrée pendant la translation (contact dès t = 0,6) et connue par contact en (7,3), puis
+    /// disparaît au pas 3, faute de second soldat.
     /// </summary>
     [Fact]
     public void Trials4And8_SkirtedUnitMaintainedBySecondSoldier_ContactAtStartRevealsNothing()
     {
         BattleState start = Begun(HiddenBattle()).State;
+        Assert.Equal("H2[Contact] H4[Declared]", Known(start));
 
-        // Essai 8.
+        // Essai 8, adapté (M7-C07) : avant, aucune disparition et « H4[Declared] » avant comme après le pas.
         WalkResult still = Walk(start, "P3", At(7, 6));
         Assert.True(Assert.Single(still.Steps).Outcome.Accepted);
         Assert.Empty(still.Steps[0].Encountered);
+        Assert.Equal([Id("H2")], still.Steps[0].Disappeared);
         Assert.Equal("H4[Declared]", Known(still.State));
-        Assert.Equal("P3 : Destination (7,6) atteinte. Pas exécutés : 1 ; coût : 4 TU, 2 d'énergie.", still.Message);
+        Assert.Equal("P3 : Destination (7,6) atteinte. Pas exécutés : 1 ; coût : 4 TU, 2 d'énergie. Pas 1 : H2 n'est plus visible.", still.Message);
 
-        // Essai 4.
+        // Essai 4, adapté (M7-C07) : H2, connue par contact de P3, n'est pas rencontrée (avant : « H2:FirstTranslation »
+        // au pas 2, et « H4[Declared] » au pas 1).
         WalkResult skirt = Walk(start, "P4", At(9, 3));
         Assert.Equal([Direction.E, Direction.E, Direction.E, Direction.E], skirt.Order!.Path!.Steps);
-        Assert.Equal("H2:FirstTranslation", Names(skirt.Steps[1].Encountered));
-        Assert.Equal(
-            ["H4[Declared]", "H2[Contact] H4[Declared]", "H2[Contact] H4[Declared]", "H2[Contact] H4[Declared]"],
-            skirt.Steps.Select(step => Known(step.View)));
+        Assert.All(skirt.Steps, step => Assert.Empty(step.Encountered));
+        Assert.All(skirt.Steps, step => Assert.Equal("H2[Contact] H4[Declared]", Known(step.View)));
         Assert.All(skirt.Steps, step => Assert.Empty(step.Disappeared));
         AssertAt(skirt.State, "P4", At(9, 3), Direction.E, 44, 92);
 
@@ -239,17 +248,30 @@ public class BattleHiddenDevelopmentTests(ITestOutputHelper output)
         Assert.Equal([Id("H2")], Assert.Single(leave.Steps).Disappeared);
         Assert.Equal("H4[Declared]", Known(leave.State));
         Assert.EndsWith(" Pas 1 : H2 n'est plus visible.", leave.Message, StringComparison.Ordinal);
+
+        // Rencontre longée, P3 partie : couverture de l'ancien essai 4 conservée.
+        WalkResult alone = Walk(still.State, "P4", At(9, 3));
+        Assert.Equal([Direction.E, Direction.E, Direction.E, Direction.E], alone.Order!.Path!.Steps);
+        Assert.Equal("H2:FirstTranslation", Names(alone.Steps[1].Encountered));
+        Assert.Equal(
+            ["H4[Declared]", "H2[Contact] H4[Declared]", "H4[Declared]", "H4[Declared]"],
+            alone.Steps.Select(step => Known(step.View)));
+        Assert.Equal([Id("H2")], alone.Steps[2].Disappeared);
+        AssertAt(alone.State, "P4", At(9, 3), Direction.E, 44, 92);
+        Assert.EndsWith(" Pas 2 : H2 rencontrée (translation). Pas 3 : H2 n'est plus visible.", alone.Message, StringComparison.Ordinal);
     }
 
     /// <summary>
     /// Essai 5 : contact frontal à l'arrivée. P4 → (7,2) : [NE par le passage E, E], sans rencontre ; puis P4 → (7,3) :
     /// rotation horaire de E à S, puis translation dont la face avant ne touche H2 qu'à l'instant t = 1 ; H2 est
-    /// rencontrée (translation) et maintenue.
+    /// rencontrée (translation) et maintenue. Adapté au LOT-1T (M7-C07) : P3 s'écarte d'abord vers (7,6), sans quoi H2,
+    /// au contact au repos de P3, serait connue dès la création et ne pourrait plus être rencontrée.
     /// </summary>
     [Fact]
     public void Trial5_FrontalContactOnlyOnArrival_IsAnEncounter()
     {
-        BattleState start = Begun(HiddenBattle()).State;
+        BattleState start = Walk(Begun(HiddenBattle()).State, "P3", At(7, 6)).State;
+        Assert.Equal("H4[Declared]", Known(start));
         Assert.Equal([Direction.E, null], BattleWalk.Plan(start, Id("P4"), At(7, 2))!.Passages);
         WalkResult approach = Walk(start, "P4", At(7, 2));
         Assert.Equal([Direction.NE, Direction.E], approach.Order!.Path!.Steps);
@@ -281,7 +303,8 @@ public class BattleHiddenDevelopmentTests(ITestOutputHelper output)
         Assert.Equal(Direction.N, first.Steps[0].Passage);
         Assert.Null(refused.Passage);
         Assert.Equal("H3:FirstTranslation", Names(first.Steps[0].RevealedByObstruction));
-        Assert.Equal("H3[Obstruction] H4[Declared]", Known(first.State));
+        // Adapté au LOT-1T (M7-C07) : H2, au contact au repos de P3, est connue par contact dès la création.
+        Assert.Equal("H2[Contact] H3[Obstruction] H4[Declared]", Known(first.State));
         AssertAt(first.State, "P2", At(0, 4), Direction.E, 24, 100);
         Assert.EndsWith(" Pas 1 : H3 révélée par blocage (première branche).", first.Message, StringComparison.Ordinal);
 
@@ -290,7 +313,7 @@ public class BattleHiddenDevelopmentTests(ITestOutputHelper output)
         WalkResult second = Walk(first.State, "P2", At(1, 3));
         Assert.Equal("N1:SecondTranslation", Names(Assert.Single(second.Steps).RevealedByObstruction));
         Assert.Equal(Direction.E, second.Steps[0].Passage);
-        Assert.Equal("H3[Obstruction] H4[Declared] N1[Obstruction]", Known(second.State));
+        Assert.Equal("H2[Contact] H3[Obstruction] H4[Declared] N1[Obstruction]", Known(second.State));
         Assert.EndsWith(" Pas 1 : N1 révélée par blocage (seconde branche).", second.Message, StringComparison.Ordinal);
     }
 
@@ -314,7 +337,9 @@ public class BattleHiddenDevelopmentTests(ITestOutputHelper output)
             Assert.Same(start, walk.State);
             Assert.Null(walk.Order);
             Assert.Empty(walk.Steps);
-            Assert.Equal("H4[Declared]", Known(walk.State));
+
+            // Adapté au LOT-1T (M7-C07) : H2, au contact au repos de P3, est connue par contact dès la création.
+            Assert.Equal("H2[Contact] H4[Declared]", Known(walk.State));
         }
     }
 
@@ -508,8 +533,9 @@ public class BattleHiddenDevelopmentTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// Temps utiles au joueur dans le scénario de la touche 9 : une zone (P1, au départ) et un ordre avec rencontre et
-    /// maintien (P4 → (9,3)), moyennés sur 5 répétitions après une exécution de chauffe. Mesure rapportée, sans seuil.
+    /// Temps utiles au joueur dans le scénario de la touche 9 : une zone (P1, au départ) et un ordre longeant H2 (P4 →
+    /// (9,3) ; depuis le LOT-1T, M7-C07, H2 est connue par contact dès la création et n'est plus rencontrée), moyennés sur
+    /// 5 répétitions après une exécution de chauffe. Mesure rapportée, sans seuil.
     /// </summary>
     [Fact]
     public void Timing_ZoneAndOrder_InTheHiddenBattle()

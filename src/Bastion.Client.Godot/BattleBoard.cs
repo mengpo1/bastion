@@ -13,6 +13,9 @@ namespace Bastion.Client;
 /// le mode de ciblage effectif, qui a désigné <paramref name="Hovered"/> ; <paramref name="TargetingNote"/>, sa mention sur
 /// le plateau (« Ciblage : terrain »), ou une chaîne vide en mode normal. <paramref name="Note"/> est la
 /// mention discrète du scénario, en haut à droite du plateau (scénario technique de la touche 9), ou une chaîne vide.
+/// <paramref name="TrueHeights"/> : les obstacles fixes sont dessinés à leur hauteur réelle (MEC-0007, touche 0) ; sinon
+/// à la hauteur de présentation validée des touches 5 à 9. <paramref name="Spotted"/> : unités que la dernière action a
+/// fait repérer par la vue (MEC-0007), marquées d'un repère tant qu'elles sont dessinées ; vide par défaut.
 /// </summary>
 internal sealed record BoardFrame(
     SideView View,
@@ -27,7 +30,9 @@ internal sealed record BoardFrame(
     IReadOnlyList<PortionMark> Portions,
     string Note,
     TargetingMode Targeting,
-    string TargetingNote);
+    string TargetingNote,
+    bool TrueHeights = false,
+    IReadOnlyCollection<UnitId>? Spotted = null);
 
 /// <summary>
 /// Mode de ciblage du pointeur (lot 1S, accessibilité des cases masquées) : comment un point de l'écran désigne une case,
@@ -102,6 +107,21 @@ internal sealed class BattleBoard
 
     /// <summary>Marque au sol d'une portion de pas pendant la relecture : blanc cerné d'encre, distinct de la trace rose.</summary>
     internal static readonly Color PortionColor = new(1f, 1f, 1f);
+
+    /// <summary>
+    /// Obstacle bas (MEC-0007 : case infranchissable moins haute que <see cref="TacticalMap.FullHeightMm"/>, caisse ou
+    /// muret) : la brique de COULEUR_MUR éclaircie, même famille que les obstacles pleins, plus claire parce que plus
+    /// basse ; son contour reste celui des murs. Valeur de présentation, à juger à l'écran.
+    /// </summary>
+    internal static readonly Color LowObstacleColor = new(0.74f, 0.47f, 0.38f);
+
+    /// <summary>
+    /// Champ de vision de l'unité sélectionnée, au sol : l'ambre de COULEUR_VISEE de Kowlting, teinte de son contour de
+    /// zone de portée (COULEUR_CONTOUR_ZONE_DE_PORTEE, opacité 0,70, trait de 2 px) ; voile très léger dedans.
+    /// </summary>
+    internal static readonly Color FieldOfViewLineColor = new(0.70f, 0.45f, 0.15f, 0.70f);
+
+    internal static readonly Color FieldOfViewFillColor = new(0.70f, 0.45f, 0.15f, 0.10f);
 
     private static readonly Color PlayerOutline = new(0.22f, 0.19f, 0.05f); // COULEUR_PION_CONTOUR
     private static readonly Color HostileOutline = new(0.30f, 0.04f, 0.14f); // COULEUR_ADVERSAIRE_CONTOUR
@@ -229,6 +249,26 @@ internal sealed class BattleBoard
     /// <summary>Couleur de la boîte de sélection peinte par le dernier <see cref="Draw"/>, ou <c>null</c> sans sélection.</summary>
     internal Color? LastSelectionBoxColor { get; private set; }
 
+    /// <summary>
+    /// Obstacles fixes peints par le dernier <see cref="Draw"/> : case, arête (E ou S pour un mur, <c>null</c> pour une
+    /// case infranchissable), hauteur dessinée en millimètres et couleur des faces. Relevés par la routine même qui les
+    /// peint.
+    /// </summary>
+    internal IReadOnlyList<(GridPosition Cell, Direction? Edge, float HeightMm, Color Color)> LastObstacles => _obstacles;
+
+    /// <summary>
+    /// Champ de vision peint au sol par le dernier <see cref="Draw"/> : unité, orientation, angle et portée lus dans son
+    /// profil, et nombre de morceaux du secteur découpé aux bords de la carte ; <c>null</c> s'il n'est pas peint.
+    /// </summary>
+    internal (UnitId Unit, Direction Facing, int Degrees, int RangeMm, int Pieces)? LastFieldOfView { get; private set; }
+
+    /// <summary>Unités marquées du repère de découverte par le dernier <see cref="Draw"/>.</summary>
+    internal IReadOnlyCollection<UnitId> LastSpotted => _spotted;
+
+    private readonly List<(GridPosition Cell, Direction? Edge, float HeightMm, Color Color)> _obstacles = [];
+
+    private readonly List<UnitId> _spotted = [];
+
     private readonly List<(Vector2[] Polygon, Color Color, float Width)> _cursorMarks = [];
 
     private readonly Dictionary<UnitId, Color> _labelColors = [];
@@ -237,6 +277,25 @@ internal sealed class BattleBoard
 
     /// <summary>Hauteur des cases infranchissables et des murs, en millimètres (0,95 case, HAUTEUR_MUR).</summary>
     internal float WallHeightMm => WallHeightCells * Projection.CellWidthMm;
+
+    /// <summary>
+    /// Hauteur dessinée d'un obstacle fixe, en millimètres. Hauteurs réelles (<paramref name="trueHeights"/>,
+    /// MEC-0007) : celle que la carte donne à une case infranchissable (<see cref="TacticalMap.BlockHeightMm"/>), la
+    /// hauteur pleine (<see cref="TacticalMap.FullHeightMm"/>) pour un mur. Sinon, la hauteur de présentation validée
+    /// des touches 5 à 9 (<see cref="WallHeightMm"/>), pour les deux.
+    /// </summary>
+    internal float ObstacleHeightMm(TacticalMap map, GridPosition cell, Direction? edge, bool trueHeights) =>
+        !trueHeights ? WallHeightMm
+        : edge is null ? map.BlockHeightMm(cell)
+        : TacticalMap.FullHeightMm;
+
+    /// <summary>Hauteur du plus haut obstacle dessiné, en millimètres : la marge du haut du cadrage.</summary>
+    internal float TallestObstacleMm(TacticalMap map, bool trueHeights) =>
+        StaticVolumes(map).Select(volume => ObstacleHeightMm(map, volume.Cell, volume.Edge, trueHeights)).DefaultIfEmpty(WallHeightMm).Max();
+
+    /// <summary>Obstacle bas : case infranchissable moins haute que la hauteur pleine, dessinée à sa hauteur réelle.</summary>
+    private static bool IsLowObstacle(TacticalMap map, GridPosition cell, Direction? edge, bool trueHeights) =>
+        trueHeights && edge is null && map.BlockHeightMm(cell) < TacticalMap.FullHeightMm;
 
     /// <summary>Hauteur de la dalle d'un corps, en millimètres (0,08 case, HAUTEUR_CORPS).</summary>
     internal float CorpseHeightMm => CorpseHeightCells * Projection.CellWidthMm;
@@ -346,7 +405,8 @@ internal sealed class BattleBoard
         var masking = new HashSet<(GridPosition, Direction?)>();
         foreach ((GridPosition cell, Direction? edge, Vector2[] foot) in StaticVolumes(frame.View.Map))
         {
-            if (Masks(Projection.Depth(Centroid(foot)), Hull(foot, 0f, WallHeightMm), targets))
+            float height = ObstacleHeightMm(frame.View.Map, cell, edge, frame.TrueHeights);
+            if (Masks(Projection.Depth(Centroid(foot)), Hull(foot, 0f, height), targets))
             {
                 masking.Add((cell, edge));
             }
@@ -436,7 +496,16 @@ internal sealed class BattleBoard
             }
         }
 
-        // 1 bis. Case ciblée par le curseur : voile de son losange et contour cerné d'encre, au sol, donc sous les volumes
+        // 1 bis. Champ de vision de l'unité sélectionnée, au sol (MEC-0007) : secteur lu dans son profil, sans aucun
+        // calcul de visibilité ; sous le curseur, la trace et les volumes.
+        LastFieldOfView = null;
+        if (frame.Selected is UnitId viewer && frame.Units.FirstOrDefault(unit => unit.Id == viewer) is { Profile: { } profile } seeing
+            && !IsBody(seeing))
+        {
+            LastFieldOfView = PaintFieldOfView(canvas, map, seeing, profile);
+        }
+
+        // 1 ter. Case ciblée par le curseur : voile de son losange et contour cerné d'encre, au sol, donc sous les volumes
         // placés devant elle (correctif ergonomique du lot 1S).
         _cursorMarks.Clear();
         if (frame.Hovered is GridPosition target)
@@ -463,12 +532,27 @@ internal sealed class BattleBoard
         // 3. Volumes, triés par la profondeur de leur centre au sol, de l'arrière vers l'avant.
         HashSet<(GridPosition, Direction?)> masking = MaskingVolumes(frame);
         var items = new List<(float Depth, int Rank, int Sequence, Action Paint)>();
+        _obstacles.Clear();
         foreach ((GridPosition cell, Direction? edge, Vector2[] foot) in StaticVolumes(map))
         {
             bool masks = masking.Contains((cell, edge));
-            items.Add((Projection.Depth(Centroid(foot)), (int)(edge is null ? Rank.Obstacle : Rank.Wall), items.Count,
-                () => PaintBox(canvas, foot, 0f, WallHeightMm, ObstacleColor, ObstacleOutlineColor,
-                    masks ? MaskingFaceAlpha : 1f, masks ? MaskingLineAlpha : 1f)));
+            float height = ObstacleHeightMm(map, cell, edge, frame.TrueHeights);
+            bool low = IsLowObstacle(map, cell, edge, frame.TrueHeights);
+            Color color = low ? LowObstacleColor : ObstacleColor;
+            void Paint()
+            {
+                float faceAlpha = masks ? MaskingFaceAlpha : 1f;
+                float lineAlpha = masks ? MaskingLineAlpha : 1f;
+                PaintBox(canvas, foot, 0f, height, color, ObstacleOutlineColor, faceAlpha, lineAlpha);
+                if (low)
+                {
+                    PaintLid(canvas, foot, height, lineAlpha);
+                }
+
+                _obstacles.Add((cell, edge, height, color));
+            }
+
+            items.Add((Projection.Depth(Centroid(foot)), (int)(edge is null ? Rank.Obstacle : Rank.Wall), items.Count, Paint));
         }
 
         HashSet<UnitId> fading = MaskingUnits(frame);
@@ -533,6 +617,14 @@ internal sealed class BattleBoard
             Vector2 top = Projection.Project(CenterMm(unit), TopMm(unit));
             string text = frame.Debug ? $"{unit.Id} {ConditionMark(unit.Condition)} {PostureMark(unit.Posture)}" : unit.Id.ToString();
             _labelColors[unit.Id] = DrawOutlinedText(canvas, font, top + new Vector2(0f, -8f), text, LabelFontSize, unit.Id == frame.Selected ? SelectionColor : null);
+        }
+
+        // 4 bis. Repère de découverte (MEC-0007) sur chaque unité dessinée que la dernière action a fait repérer par la vue.
+        _spotted.Clear();
+        foreach (KnownUnit unit in frame.Units.Where(unit => frame.Spotted?.Contains(unit.Id) == true))
+        {
+            PaintSpotted(canvas, font, Projection.Project(CenterMm(unit), TopMm(unit)) + new Vector2(0f, -36f), unit.Side);
+            _spotted.Add(unit.Id);
         }
 
         LastCursorText = frame.Hovered is GridPosition tagged ? DrawCursorTag(canvas, font, frame, tagged) : string.Empty;
@@ -905,21 +997,89 @@ internal sealed class BattleBoard
     }
 
     /// <summary>
-    /// Source de la connaissance d'une unité d'un autre camp, telle que la vue du Joueur la donne (M6-C14) : « Source :
-    /// déclarée », « blocage », « contact », ou plusieurs, dans l'ordre de la vue ; « rencontre » pendant le pas rejoué
-    /// où l'unité est rencontrée. Chaîne vide pour une unité du Joueur.
+    /// Source de la connaissance d'une unité d'un autre camp, telle que la vue du Joueur la donne (M6-C14, M7-C09) :
+    /// « Source : déclarée », « blocage », « contact », « vue », ou plusieurs, dans l'ordre de la vue ; « rencontre »
+    /// pendant le pas rejoué où l'unité est rencontrée. Chaîne vide pour une unité du Joueur.
     /// </summary>
     internal static string SourceText(KnownUnit unit) =>
         unit.Bases.Contains(KnowledgeBasis.Own) ? string.Empty : $"Source : {string.Join(", ", unit.Bases.Select(BasisLabel))}";
 
-    private static string BasisLabel(KnowledgeBasis basis) => basis switch
+    internal static string BasisLabel(KnowledgeBasis basis) => basis switch
     {
         KnowledgeBasis.Declared => "déclarée",
         KnowledgeBasis.Obstruction => "blocage",
         KnowledgeBasis.Contact => "contact",
         KnowledgeBasis.Encounter => "rencontre",
+        KnowledgeBasis.Sight => "vue",
         _ => "propre",
     };
+
+    /// <summary>
+    /// Champ de vision d'une unité au sol (MEC-0007), présentation des seules données de son profil : secteur centré
+    /// sur l'axe de ses yeux (centre de sa case), d'angle <see cref="UnitProfile.FieldOfViewDegrees"/> autour de son
+    /// orientation et de rayon <see cref="UnitProfile.ViewRangeMm"/>, découpé aux bords de la carte ; voile ambre très
+    /// léger, et contour (bords et arc) dans l'ambre du contour de portée de Kowlting. Aucune ligne de vue n'est
+    /// calculée : obstacles et unités n'y changent rien, et une unité dans le secteur n'est pas forcément vue (portée
+    /// mesurée en 3D jusqu'aux points visés, ligne de vue) ; la règle est celle du moteur. Rend ce qui est peint.
+    /// </summary>
+    private (UnitId, Direction, int, int, int)? PaintFieldOfView(CanvasItem canvas, TacticalMap map, KnownUnit unit, UnitProfile profile)
+    {
+        if (profile.ViewRangeMm <= 0)
+        {
+            return null;
+        }
+
+        Vector2 eye = CenterMm(unit);
+        float facing = (int)unit.Orientation * Mathf.Pi / 4f;
+        float half = profile.FieldOfViewDegrees * Mathf.Pi / 360f;
+        bool full = profile.FieldOfViewDegrees >= 360;
+        int segments = Math.Max(12, profile.FieldOfViewDegrees / 3);
+        var arc = new List<Vector2>();
+        for (int index = 0; index <= segments; index++)
+        {
+            float angle = facing - half + (2f * half * index / segments);
+            arc.Add(eye + (new Vector2(Mathf.Sin(angle), -Mathf.Cos(angle)) * profile.ViewRangeMm));
+        }
+
+        Vector2[] sector = full ? [.. arc.SkipLast(1)] : [eye, .. arc];
+        Vector2[] board = Rectangle(0f, 0f, map.Columns * (float)map.CellWidthMm, map.Rows * (float)map.CellWidthMm);
+        Godot.Collections.Array<Vector2[]> pieces = Geometry2D.IntersectPolygons(sector, board);
+        foreach (Vector2[] piece in pieces)
+        {
+            Fill(canvas, [.. piece.Select(point => Projection.Project(point))], FieldOfViewFillColor);
+        }
+
+        Vector2[] contour = full ? [.. arc] : [eye, .. arc, eye];
+        foreach (Vector2[] line in Geometry2D.IntersectPolylineWithPolygon(contour, board))
+        {
+            canvas.DrawPolyline([.. line.Select(point => Projection.Project(point))], FieldOfViewLineColor, 2f, antialiased: true);
+        }
+
+        return (unit.Id, unit.Orientation, profile.FieldOfViewDegrees, profile.ViewRangeMm, pieces.Count);
+    }
+
+    /// <summary>
+    /// Couvercle d'un obstacle bas : un carré inscrit dans son dessus, en trait sombre, pour qu'une caisse ou un muret se
+    /// distingue d'un bloc plein même vu d'en haut.
+    /// </summary>
+    private void PaintLid(CanvasItem canvas, Vector2[] footMm, float heightMm, float lineAlpha)
+    {
+        Vector2 center = Centroid(footMm);
+        Vector2[] lid = [.. footMm.Select(point => Projection.Project(center.Lerp(point, 0.62f), heightMm))];
+        Outline(canvas, lid, ObstacleOutlineColor with { A = lineAlpha * 0.8f }, 1.5f);
+    }
+
+    /// <summary>
+    /// Repère de découverte (MEC-0007) : un « ! » blanc dans un disque de la couleur du camp, cerné d'encre, au-dessus de
+    /// l'identifiant d'une unité que la dernière action a fait repérer par la vue.
+    /// </summary>
+    private static void PaintSpotted(CanvasItem canvas, Font font, Vector2 center, Side side)
+    {
+        const float Radius = 10f;
+        canvas.DrawCircle(center, Radius + 2f, InkColor);
+        canvas.DrawCircle(center, Radius, SideColor(side));
+        DrawOutlinedText(canvas, font, center + new Vector2(0f, 6f), "!", LabelFontSize, TextColor);
+    }
 
     /// <summary>
     /// Marque au sol d'une portion de pas (R2) : un trait blanc épais, cerné d'encre, d'un centre de case à l'autre, avec
