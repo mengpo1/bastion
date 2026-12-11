@@ -943,12 +943,12 @@ public partial class BattleScene : Node2D
     /// « Marche de P1 interrompue au pas n sur m : ennemi repéré. » suivi de la cause écrite par le moteur ; en cas de
     /// pas refusé, « Déplacement interrompu au pas n : » suivi du message du moteur pour ce pas ; dans les deux cas,
     /// les ressources restantes de l'unité. Ensuite, les événements de connaissance de chaque pas, tels que le moteur
-    /// les écrit (révélations par blocage, rencontres, disparitions), et ses découvertes par la vue. Rien si l'ordre
-    /// s'achève sans événement.
+    /// les écrit (révélations par blocage, rencontres, découvertes par la vue, disparitions). Rien si l'ordre s'achève
+    /// sans événement.
     /// </summary>
     private static (string Headline, string Details) EventSummary(WalkResult result)
     {
-        List<string> events = result.Steps.Select(StepEvents).Where(text => text.Length > 0).ToList();
+        List<string> events = result.Steps.Select(KnowledgeEvents).Where(text => text.Length > 0).ToList();
         if (result.Interruption is { } interruption)
         {
             List<string> details = [interruption.Message, .. RemainingResources(result), .. events];
@@ -976,18 +976,10 @@ public partial class BattleScene : Node2D
 
     /// <summary>
     /// Événements de connaissance d'un pas, en phrases du moteur : son message, privé du message de MEC-0003 du pas
-    /// (<see cref="WalkStepReport.Message"/> est ce message suivi des événements) ; chaîne vide sans événement.
+    /// (<see cref="WalkStepReport.Message"/> est ce message suivi des événements, découvertes par la vue comprises,
+    /// « Pas 2 : H2 repérée (vue). ») ; chaîne vide sans événement.
     /// </summary>
     private static string KnowledgeEvents(WalkStepReport step) => step.Message[step.Outcome.Message.Length..].Trim();
-
-    /// <summary>Événements d'un pas pour le bandeau : ceux du moteur, puis ses découvertes par la vue.</summary>
-    private static string StepEvents(WalkStepReport step) =>
-        string.Join(" ", new[] { KnowledgeEvents(step), SightedSentence(step.Index, step.Sighted) }.Where(text => text.Length > 0));
-
-    /// <summary>« Pas n : H1, H2 repérées par la vue. », ou chaîne vide sans découverte (données du moteur, mises en phrase).</summary>
-    internal static string SightedSentence(int index, IReadOnlyList<KnownUnit> sighted) => sighted.Count == 0
-        ? string.Empty
-        : $"Pas {index + 1} : {string.Join(", ", sighted.Select(unit => unit.Id))} {(sighted.Count > 1 ? "repérées" : "repérée")} par la vue.";
 
     // ------------------------------------------------------------------------------------------------
     // Actions du soldat sélectionné (MEC-0007, lot 1T)
@@ -1433,22 +1425,18 @@ internal sealed class WalkReplay
     internal IReadOnlyList<UnitId> Spotted { get; private set; } = [];
 
     /// <summary>
-    /// Détail du bandeau d'événements pendant la relecture : message du pas, découvertes par la vue du pas, cause de
-    /// l'interruption au pas où la marche s'arrête, puis l'invite à terminer la relecture.
+    /// Détail du bandeau d'événements pendant la relecture : message du pas (découvertes par la vue comprises, écrites
+    /// par le moteur), cause de l'interruption écrite par le moteur au pas où la marche s'arrête, puis l'invite à terminer
+    /// la relecture.
     /// </summary>
     internal string Details
     {
         get
         {
             List<string> lines = [Step.Message];
-            if (BattleScene.SightedSentence(Index, Step.Sighted) is { Length: > 0 } sighted)
-            {
-                lines.Add(sighted);
-            }
-
             if (_result.Interruption is { } interruption && interruption.StepIndex == Index)
             {
-                lines.Add($"Marche interrompue : {interruption.Message}");
+                lines.Add(interruption.Message);
             }
 
             lines.Add("Clic ou touche : fin de la relecture.");

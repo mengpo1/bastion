@@ -88,9 +88,10 @@ internal static class BattleScenarios
 
     /// <summary>
     /// Unités de la bataille à unités cachées (touche 9), dans l'ordre de <c>HiddenBattle()</c>. Joueur : P1 à P4 debout,
-    /// P2 à 24 TU par tour, P5 agenouillé. H4 seule est déclarée au Joueur ; H1 (garde du couloir), H2 (2 400 mm de large,
-    /// au contact de P3), H3, N1 (consciente inapte) et N2 (corps couché) sont cachées : le client ne les connaît que par
-    /// la vue du Joueur, quand une règle de la simulation les révèle.
+    /// P2 à 24 TU par tour, P5 agenouillé. H4 seule est déclarée au Joueur ; H1 (garde du couloir), H2 (2 400 mm de large),
+    /// H3, N1 (consciente inapte) et N2 (corps couché) ne sont pas déclarées. H2, au contact de P3 dès la création, est
+    /// connue par contact au chargement (M7-C07). Le client ne connaît ces unités que par la vue du Joueur, quand une règle
+    /// de la simulation les révèle.
     /// </summary>
     private static readonly BattleUnitSetup[] HiddenUnits =
     [
@@ -151,8 +152,8 @@ internal static class BattleScenarios
     /// <summary>
     /// Mention d'un scénario, ajoutée à l'annonce de son chargement et peinte, discrète, en haut à droite du plateau
     /// (correctif ergonomique du lot 1S, §3) : la bataille à unités cachées est un scénario technique de validation de la
-    /// perception physique d'I3 (blocage, contact, rencontre) ; la perception visuelle n'existe pas encore, et un soldat
-    /// n'y voit donc pas un adversaire placé devant lui. Chaîne vide pour les touches 5 à 8.
+    /// perception physique d'I3 (blocage, contact, rencontre) ; ses unités n'ont pas de profil de vision (M7-C01), et un
+    /// soldat n'y voit donc pas un adversaire placé devant lui. Chaîne vide pour les touches 0 et 5 à 8.
     /// </summary>
     internal static string Note(int key) => key == Hidden ? "Scénario technique de validation : perception physique seule, sans vision" : string.Empty;
 

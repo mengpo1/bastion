@@ -1077,6 +1077,10 @@ internal static class BattleSmokeTest
     /// touches. Chaque attendu vient du moteur, appelé sur l'état d'avant l'action ; les messages sont aussi comparés aux
     /// textes du rapport. La relecture est menée pas à pas (horloge arrêtée), sauf une fois, à horloge réelle, pour en
     /// mesurer la durée. Après chaque essai, aucun texte de l'interface ne nomme une unité cachée pas encore révélée.
+    /// Depuis le lot 1T (M7-C07, contact au repos dès la création), H2, que P3 touche, est connue par contact dès le
+    /// départ : les essais sont adaptés comme les tests de la simulation (<c>BattleHiddenDevelopmentTests</c>), sans
+    /// rien perdre de ce qu'ils couvraient ; la rencontre longée de l'essai 4 et le contact frontal de l'essai 5 se
+    /// jouent une fois P3 écartée.
     /// </summary>
     private static async Task HiddenAsync(SceneTree tree, Action<bool, string> check, Func<string, Task> settle)
     {
@@ -1106,7 +1110,7 @@ internal static class BattleSmokeTest
             && blocked.ToHashSet().SetEquals(Enumerable.Range(2, 4).SelectMany(column => new[] { new GridPosition(column, 0), new GridPosition(column, 2) })) && blocked.Length == 8
             && scenario.DeclaredKnowledge.SequenceEqual([new DeclaredKnowledge(Side.Player, new UnitId("H4"))])
             && hiddenIds.SequenceEqual(["H1", "H2", "H3", "N1", "N2"]),
-            "bataille à unités cachées créée sans erreur par le moteur : 11 unités, carte de 10 × 8 cases de 1 500 mm, couloir sur la ligne 1 entre les cases infranchissables (2,0) à (5,0) et (2,2) à (5,2), barème initial de MEC-0003 ; H4 seule déclarée au Joueur ; H1, H2, H3, N1 et N2 cachées"
+            "bataille à unités cachées créée sans erreur par le moteur : 11 unités, carte de 10 × 8 cases de 1 500 mm, couloir sur la ligne 1 entre les cases infranchissables (2,0) à (5,0) et (2,2) à (5,2), barème initial de MEC-0003 ; H4 seule déclarée au Joueur ; H1, H2, H3, N1 et N2 non déclarées"
             + string.Concat(creation.Errors.Select(error => " ; " + error.Message)));
 
         // Touche 5 depuis le prototype, puis touche 9 telle qu'un clavier AZERTY la donne : libellé « ç », position de la touche 9.
@@ -1123,17 +1127,23 @@ internal static class BattleSmokeTest
         // La relecture est menée pas à pas, horloge arrêtée, sauf mention contraire.
         scene.ReplayClockRunning = false;
         BattleProgress expectedBegin = BattleRules.Begin(creation.State!);
+
+        // Unités non déclarées que le Joueur connaît dès le départ, d'après le moteur : H2, au contact au repos de P3
+        // (M7-C07).
+        string[] knownAtStart = expectedBegin.State.ViewOf(Side.Player).Units
+            .Select(unit => unit.Id.Value).Where(hiddenIds.Contains).Order().ToArray();
         check(scene.State.Turn == 1 && scene.State.Status == BattleStatus.AwaitingPlayer
             && scene.HudText.Contains("Scénario : bataille à unités cachées (touche 9)\nTour : 1\nPhase : Joueur\n", StringComparison.Ordinal)
             && scene.HudText.Contains("9 : bataille à unités cachées\n", StringComparison.Ordinal)
             && scene.LastResult.StartsWith("Bataille à unités cachées chargée (touche 9).", StringComparison.Ordinal)
             && scene.Journal.SequenceEqual(Messages(expectedBegin)) && !scene.Replaying && scene.EventsText.Length == 0
-            && Ids(scene.View.Units) == "H4 P1 P2 P3 P4 P5" && Ids(scene.DrawnUnits) == Ids(scene.View.Units) && Known(scene.View.Units) == "H4[Declared]",
-            $"touche 9 (AZERTY « ç ») : bataille à unités cachées, tour 1, phase Joueur ; vue du Joueur et dessin : {Ids(scene.View.Units)}, H4 de source déclarée ; aucune relecture, bandeau d'événements masqué");
+            && knownAtStart.SequenceEqual(["H2"]) && Ids(scene.View.Units) == "H2 H4 P1 P2 P3 P4 P5" && Ids(scene.DrawnUnits) == Ids(scene.View.Units)
+            && Known(scene.View.Units) == "H2[Contact] H4[Declared]" && Known(scene.View.Units) == Known(expectedBegin.State.ViewOf(Side.Player).Units),
+            $"touche 9 (AZERTY « ç ») : bataille à unités cachées, tour 1, phase Joueur ; vue du Joueur et dessin : {Ids(scene.View.Units)} ; H2 connue par contact dès la création (P3 la touche au repos, M7-C07), H4 de source déclarée ; aucune relecture, bandeau d'événements masqué");
 
         // Non-fuite : aucun texte de l'interface ne nomme une unité cachée avant sa révélation ; R efface le journal, et
-        // la liste des unités déjà révélées repart de zéro.
-        var revealed = new HashSet<string>();
+        // la liste des unités déjà révélées repart des unités connues au départ (H2, au contact au repos de P3).
+        var revealed = new HashSet<string>(knownAtStart);
         int viewTurns = 0;
         void CheckNoLeak(string when)
         {
@@ -1144,12 +1154,19 @@ internal static class BattleSmokeTest
                 + (leaked.Length > 0 ? $" (nommées : {string.Join(", ", leaked)})" : string.Empty));
         }
 
+        // Après R : seules les unités connues au départ comptent comme révélées.
+        void ResetRevealed()
+        {
+            revealed.Clear();
+            revealed.UnionWith(knownAtStart);
+        }
+
         CheckNoLeak("au chargement");
 
         // Panneau de débogage ouvert : il ne montre aucune unité cachée ; la vue normale reste la vue du Joueur.
         Click(root, scene.Interface.DebugButton.GetGlobalRect().GetCenter());
         await settle("i3-debug-ouvert");
-        check(scene.DebugVisible && Ids(scene.DrawnUnits) == "H4 P1 P2 P3 P4 P5"
+        check(scene.DebugVisible && Ids(scene.DrawnUnits) == "H2 H4 P1 P2 P3 P4 P5"
             && scene.JournalText.StartsWith("Journal du Joueur (événements visibles) :\n", StringComparison.Ordinal),
             "bouton DEBUG : panneau de débogage ouvert ; le plateau dessine toujours les seules unités de la vue du Joueur");
         CheckNoLeak("panneau de débogage ouvert");
@@ -1185,11 +1202,14 @@ internal static class BattleSmokeTest
         CheckNoLeak("après le survol et les clics sur l'emplacement de H1");
 
         // Essai 1 : garde dans le couloir. La zone de P1 ne dépend pas de H1 ; l'ordre vers (6,1) est interrompu au pas 3,
-        // H1 est révélée par blocage.
+        // H1 est révélée par blocage. Depuis le lot 1T, la case de H2, connue par contact, est un obstacle connu de la
+        // zone (65 cases au lieu de 66).
+        var h2Cell = new GridPosition(7, 4);
         await Select(scene, p1, "i3-essai1-p1");
         ReachableZone zone1 = BattleRules.ComputeReachableZone(scene.State, p1);
-        check(scene.Zone is { Accepted: true } shown1 && shown1.Cells.SequenceEqual(zone1.Cells) && zone1.Contains(h1Cell) && zone1.Cells.Count == 66,
-            $"essai 1 : P1 sélectionnée, zone du moteur dessinée ({zone1.Cells.Count} cases), la case {h1Cell} de H1, cachée, en fait partie");
+        check(scene.Zone is { Accepted: true } shown1 && shown1.Cells.SequenceEqual(zone1.Cells) && zone1.Contains(h1Cell) && !zone1.Contains(h2Cell)
+            && zone1.Cells.Count == 65,
+            $"essai 1 : P1 sélectionnée, zone du moteur dessinée ({zone1.Cells.Count} cases), la case {h1Cell} de H1, cachée, en fait partie, pas la case {h2Cell} de H2, connue par contact");
 
         // Panneau de débogage ouvert pendant la relecture (relecture indépendante, R-3) : il s'ouvre par le bouton DEBUG,
         // avant l'ordre, puisqu'un clic pendant la relecture la termine ; la vue est décalée vers la gauche (flèche droite)
@@ -1239,13 +1259,13 @@ internal static class BattleSmokeTest
             "essai 1, fin naturelle de la relecture, panneau de débogage : valeurs finales rétablies (dernier résultat et journal : compte rendu du moteur ; chemin exécuté « E → E » ; P1 en (3,1), 52 TU ; message de zone du moteur)");
         ReachableZone zone1After = BattleRules.ComputeReachableZone(scene.State, p1);
         check(!scene.Replaying && blockedWalk.Message == BlockedMessage && scene.LastResult == BlockedMessage && scene.MessageText == BlockedMessage
-            && scene.Journal[^1] == BlockedMessage && Known(scene.View.Units) == "H1[Obstruction] H4[Declared]" && Ids(scene.DrawnUnits) == Ids(scene.View.Units)
+            && scene.Journal[^1] == BlockedMessage && Known(scene.View.Units) == "H1[Obstruction] H2[Contact] H4[Declared]" && Ids(scene.DrawnUnits) == Ids(scene.View.Units)
             && IsAt(scene, p1, new GridPosition(3, 1), Direction.E, 52, 96)
             && scene.Interface.ResourcesText == "TU 52 / 60\nÉnergie 96 / 100"
             && scene.EventsText == "Déplacement interrompu au pas 3 : Pas E refusé : le volume de l'unité chevaucherait un obstacle pendant le pas.\n"
                 + "Ressources restantes de P1 : 52 / 60 TU, 96 / 100 d'énergie.\nPas 3 : H1 révélée par blocage (translation)."
             && scene.Trace.SequenceEqual([new GridPosition(1, 1), new GridPosition(2, 1), new GridPosition(3, 1)])
-            && scene.Zone is { Accepted: true } shown1After && shown1After.Cells.SequenceEqual(zone1After.Cells) && !zone1After.Contains(h1Cell) && zone1After.Cells.Count == 64,
+            && scene.Zone is { Accepted: true } shown1After && shown1After.Cells.SequenceEqual(zone1After.Cells) && !zone1After.Contains(h1Cell) && zone1After.Cells.Count == 63,
             $"essai 1, fin de la relecture : état final affiché ; P1 en (3,1), face E, 52 / 60 TU et 96 / 100 d'énergie (bandeau) ; H1 dessinée, de source blocage ; bandeau d'événements « Déplacement interrompu au pas 3 : … », ressources restantes et révélation ; message et journal du moteur ({BlockedMessage}) ; trace (1,1) (2,1) (3,1) ; zone de P1 recalculée, {zone1After.Cells.Count} cases, sans {h1Cell}");
         Move(root, Aim(scene, h1Cell));
         await settle("i3-essai1-survol-h1");
@@ -1272,7 +1292,7 @@ internal static class BattleSmokeTest
         await settle("i3-essai2-fin-de-tour");
         check(scene.State.Turn == 2 && scene.LastResult == expectedEnd.Message
             && scene.LastResult.Contains("Tour 2 — phase Joueur : en attente des ordres.", StringComparison.Ordinal)
-            && Known(scene.View.Units) == "H1[Obstruction] H4[Declared]" && scene.DrawnUnits.Any(unit => unit.Id == h1) && scene.Selected == p4,
+            && Known(scene.View.Units) == "H1[Obstruction] H2[Contact] H4[Declared]" && scene.DrawnUnits.Any(unit => unit.Id == h1) && scene.Selected == p4,
             $"essai 2 : sélection de P4, puis touche T : tour 2 ({scene.LastResult}) ; H1 reste dessinée, de source blocage");
         await Select(scene, p1, "i3-essai2-p1");
         WalkResult backWalk = await Order(scene, p1, new GridPosition(2, 1), "i3-essai2-pas-1");
@@ -1292,7 +1312,7 @@ internal static class BattleSmokeTest
         Move(root, Aim(scene, h1Cell));
         await settle("i3-essai2-disparition");
         check(backWalk.Message == BackMessage && scene.LastResult == BackMessage && backWalk.Steps[0].Outcome.Rotation == RotationSense.Clockwise
-            && Known(scene.View.Units) == "H4[Declared]" && scene.DrawnUnits.All(unit => unit.Id != h1)
+            && Known(scene.View.Units) == "H2[Contact] H4[Declared]" && scene.DrawnUnits.All(unit => unit.Id != h1)
             && IsAt(scene, p1, new GridPosition(2, 1), Direction.W, 56, 98)
             && scene.EventsText == "Événements de l'ordre de P1 :\nPas 1 : H1 n'est plus visible."
             && scene.Hovered == h1Cell && scene.HoverDetailText.Length == 0
@@ -1302,10 +1322,10 @@ internal static class BattleSmokeTest
         // Essai 3 : corps caché traversé, en un ordre, rejoué pas à pas : N2 montrée pendant le pas 2, puis retirée.
         PressKey(root, Key.R, Key.R);
         await settle("i3-essai3-touche-r");
-        revealed.Clear();
-        check(scene.Scenario == BattleScenarios.Hidden && scene.State.Turn == 1 && Known(scene.View.Units) == "H4[Declared]" && scene.Selected is null
+        ResetRevealed();
+        check(scene.Scenario == BattleScenarios.Hidden && scene.State.Turn == 1 && Known(scene.View.Units) == "H2[Contact] H4[Declared]" && scene.Selected is null
             && scene.EventsText.Length == 0 && scene.LastResult.StartsWith("Bataille à unités cachées réinitialisée (touche R).", StringComparison.Ordinal),
-            "touche R : bataille à unités cachées réinitialisée ; H4 seule connue, bandeau d'événements masqué");
+            "touche R : bataille à unités cachées réinitialisée ; H2 (contact au repos de P3) et H4 (déclarée) seules connues, bandeau d'événements masqué");
         CheckNoLeak("après la touche R");
         await Select(scene, p2, "i3-essai3-p2");
         WalkResult corpseWalk = await Order(scene, p2, new GridPosition(4, 4), "i3-essai3-pas-1");
@@ -1322,7 +1342,7 @@ internal static class BattleSmokeTest
         await settle("i3-essai3-pas-3");
         CheckFrame(scene, corpseWalk, 2, "essai 3", []);
         bool n2Gone = scene.DisplayedUnits.All(unit => unit.Id != n2) && scene.DrawnUnits.All(unit => unit.Id != n2)
-            && Known(scene.DisplayedUnits) == "H4[Declared,Contact]";
+            && Known(scene.DisplayedUnits) == "H2[Contact] H4[Declared,Contact]";
         scene.AdvanceReplay();
         await settle("i3-essai3-pas-4");
         CheckFrame(scene, corpseWalk, 3, "essai 3", []);
@@ -1334,7 +1354,7 @@ internal static class BattleSmokeTest
             && metDetail.Contains("N2 — Neutre\nmorte, couchée\nSource : contact, rencontre", StringComparison.Ordinal) && n2Gone,
             $"essai 3, relecture : N2, corps caché, absente au pas 1, montrée au pas 2 (rencontre en translation, contact ; étiquette « {metDetail.Replace('\n', ' ')} »), retirée au pas 3, où H4 reçoit la source contact");
         check(!scene.Replaying && corpseWalk.Message == CorpseMessage && scene.LastResult == CorpseMessage && scene.Journal[^1] == CorpseMessage
-            && Known(scene.View.Units) == "H4[Declared]" && scene.DrawnUnits.All(unit => unit.Id != n2)
+            && Known(scene.View.Units) == "H2[Contact] H4[Declared]" && scene.DrawnUnits.All(unit => unit.Id != n2)
             && IsAt(scene, p2, new GridPosition(4, 4), Direction.E, 8, 92) && scene.Interface.ResourcesText == "TU 8 / 24\nÉnergie 92 / 100"
             && scene.EventsText == "Événements de l'ordre de P2 :\nPas 2 : N2 rencontrée (translation).\nPas 3 : N2 n'est plus visible.",
             $"essai 3, état final : P2 en (4,4), 8 / 24 TU, 92 / 100 d'énergie ; N2 n'est plus dessinée ; bandeau d'événements et journal : messages du moteur ({CorpseMessage})");
@@ -1344,7 +1364,7 @@ internal static class BattleSmokeTest
         // Essai 3, variante en deux ordres : arrêt sur le corps, visible au contact, à travers la fin de tour ; départ.
         PressKey(root, Key.R, Key.R);
         await settle("i3-essai3-variante-touche-r");
-        revealed.Clear();
+        ResetRevealed();
         await Select(scene, p2, "i3-essai3-variante-p2");
         WalkResult stopWalk = await Order(scene, p2, new GridPosition(2, 4), "i3-essai3-variante-pas-1");
         scene.AdvanceReplay();
@@ -1359,7 +1379,7 @@ internal static class BattleSmokeTest
             "essai 3 (variante) : clic sur le bouton Fin de tour pendant la relecture : la relecture se termine ; aucune fin de phase n'est envoyée au moteur (tour 1, seul le compte rendu de l'ordre entre au journal)");
         Move(root, Aim(scene, new GridPosition(2, 4)));
         await settle("i3-essai3-variante-n2-contact");
-        check(Known(scene.View.Units) == "H4[Declared] N2[Contact]" && scene.DrawnUnits.Any(unit => unit.Id == n2)
+        check(Known(scene.View.Units) == "H2[Contact] H4[Declared] N2[Contact]" && scene.DrawnUnits.Any(unit => unit.Id == n2)
             && scene.LastResult == stopWalk.Message && stopWalk.Message.EndsWith(" Pas 2 : N2 rencontrée (translation).", StringComparison.Ordinal)
             && scene.HoverDetailText.Contains("N2 — Neutre\nmorte, couchée\nSource : contact", StringComparison.Ordinal)
             && !scene.HoverDetailText.Contains("rencontre", StringComparison.Ordinal),
@@ -1367,58 +1387,46 @@ internal static class BattleSmokeTest
         revealed.Add("N2");
         PressKey(root, Key.T, Key.T);
         await settle("i3-essai3-variante-fin-de-tour");
-        check(scene.State.Turn == 2 && Known(scene.View.Units) == "H4[Declared] N2[Contact]" && scene.DrawnUnits.Any(unit => unit.Id == n2) && scene.Selected == p2,
+        check(scene.State.Turn == 2 && Known(scene.View.Units) == "H2[Contact] H4[Declared] N2[Contact]" && scene.DrawnUnits.Any(unit => unit.Id == n2) && scene.Selected == p2,
             "essai 3 (variante) : touche T : tour 2 ; N2 reste dessinée, de source contact, P2 toujours sélectionnée");
         WalkResult leaveWalk = await Order(scene, p2, new GridPosition(4, 4), "i3-essai3-variante-depart-pas-1");
         CheckFrame(scene, leaveWalk, 0, "essai 3 (variante, départ)", []);
         scene.FinishReplay();
         await settle("i3-essai3-variante-depart");
         const string LeaveMessage = "P2 : Destination (4,4) atteinte. Pas exécutés : 2 ; coût : 8 TU, 4 d'énergie. Pas 1 : N2 n'est plus visible.";
-        check(!scene.Replaying && scene.LastResult == LeaveMessage && Known(scene.View.Units) == "H4[Declared]" && scene.DrawnUnits.All(unit => unit.Id != n2),
+        check(!scene.Replaying && scene.LastResult == LeaveMessage && Known(scene.View.Units) == "H2[Contact] H4[Declared]" && scene.DrawnUnits.All(unit => unit.Id != n2),
             $"essai 3 (variante) : P2 → (4,4) : N2 disparaît au pas 1, sans marque ; fin forcée de la relecture : état final ({LeaveMessage})");
         await Unturn(scene, "i3-essai3-variante-vue-retour");
         CheckNoLeak("après la variante de l'essai 3");
 
-        // Essai 4 : unité longée, à horloge réelle (mesure de la durée), puis maintenue par P3 ; départ de P3.
+        // Essai 4, adapté au lot 1T (M7-C07) : P4 longe H2, déjà connue par le contact au repos de P3, qui la maintient à
+        // chaque pas : ni rencontre ni disparition ; puis départ de P3, H2 disparaît. La rencontre longée de l'ancien
+        // essai 4 se joue après l'essai 8, P3 écartée, à horloge réelle.
         PressKey(root, Key.R, Key.R);
         await settle("i3-essai4-touche-r");
-        revealed.Clear();
+        ResetRevealed();
         await Select(scene, p4, "i3-essai4-p4");
-        BattleState skirtInput = scene.State;
-        var engineWatch = Stopwatch.StartNew();
-        WalkResult skirtWalk = BattleRules.OrderWalk(skirtInput, p4, new GridPosition(9, 3));
-        double engineMs = engineWatch.Elapsed.TotalMilliseconds;
-        Vector2 skirtPoint = Aim(scene, new GridPosition(9, 3));
-        scene.ReplayClockRunning = true;
-        var watch = Stopwatch.StartNew();
-        Click(root, skirtPoint);
-        double clickMs = watch.Elapsed.TotalMilliseconds;
-        var samples = new List<(int Step, bool H2Shown)>();
-        while (scene.Replaying && watch.Elapsed.TotalSeconds < 10)
+        WalkResult skirtWalk = await Order(scene, p4, new GridPosition(9, 3), "i3-essai4-pas-1");
+        for (int index = 0; index < skirtWalk.Steps.Count; index++)
         {
-            samples.Add((scene.ReplayStep!.Value, scene.DisplayedUnits.Any(unit => unit.Id == h2)));
-            await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            if (index > 0)
+            {
+                scene.AdvanceReplay();
+                await settle($"i3-essai4-pas-{index + 1}");
+            }
+
+            CheckFrame(scene, skirtWalk, index, "essai 4 (H2 maintenue par P3)", []);
         }
 
-        double totalMs = watch.Elapsed.TotalMilliseconds;
-        scene.ReplayClockRunning = false;
-        int skirtSteps = skirtWalk.Steps.Count;
-        double replayMs = totalMs - clickMs;
-        GD.Print($"SMOKE INFO : ordre de P4 vers (9,3) avec relecture ({skirtSteps} pas de {BattleScene.ReplayStepSeconds * 1000:0} ms) : ordre seul au moteur (hors interface, appel de contrôle) {engineMs:0} ms ; clic traité par l'interface (ordre du moteur, zone, affichage) en {clickMs:0} ms ; relecture achevée seule {replayMs:0} ms plus tard ; total {totalMs:0} ms ; {samples.Count} images échantillonnées");
-        check(!scene.Replaying && skirtSteps == 4 && samples.Count > 0
-            && samples.Select(sample => sample.Step).Distinct().Order().SequenceEqual(Enumerable.Range(0, skirtSteps))
-            && samples.Zip(samples.Skip(1)).All(pair => pair.Second.Step >= pair.First.Step)
-            && samples.All(sample => sample.H2Shown == (sample.Step >= 1))
-            && replayMs >= (skirtSteps * BattleScene.ReplayStepSeconds * 1000) - 50 && replayMs < (skirtSteps * BattleScene.ReplayStepSeconds * 1000) + 3000,
-            $"essai 4, relecture à horloge réelle : les {skirtSteps} pas de P4 vers (9,3) montrés dans l'ordre, chacun pendant au moins une image ; H2 montrée à partir du pas 2 ; relecture achevée d'elle-même, en au moins {skirtSteps} × {BattleScene.ReplayStepSeconds * 1000:0} ms et sans retard de plus de 3 s");
-        await settle("i3-essai4-h2-longee");
-        const string SkirtMessage = "P4 : Destination (9,3) atteinte. Pas exécutés : 4 ; coût : 16 TU, 8 d'énergie. Pas 2 : H2 rencontrée (translation).";
-        check(skirtWalk.Message == SkirtMessage && scene.LastResult == SkirtMessage && Known(scene.View.Units) == "H2[Contact] H4[Declared]"
-            && scene.DrawnUnits.Any(unit => unit.Id == h2) && IsAt(scene, p4, new GridPosition(9, 3), Direction.E, 44, 92)
-            && skirtWalk.Steps[1].Encountered is [{ Portion: StepPortion.FirstTranslation }]
-            && scene.EventsText == "Événements de l'ordre de P4 :\nPas 2 : H2 rencontrée (translation).",
-            $"essai 4 : P4 → (9,3), H2 rencontrée au pas 2 (translation), maintenue par P4 et P3, puis par P3 seul : dessinée après la relecture, de source contact ; P4 : 44 TU, 92 d'énergie ({SkirtMessage})");
-        revealed.Add("H2");
+        scene.AdvanceReplay();
+        await settle("i3-essai4-h2-maintenue");
+        const string SkirtMessage = "P4 : Destination (9,3) atteinte. Pas exécutés : 4 ; coût : 16 TU, 8 d'énergie.";
+        check(!scene.Replaying && skirtWalk.Message == SkirtMessage && scene.LastResult == SkirtMessage && scene.Journal[^1] == SkirtMessage
+            && skirtWalk.Order!.Path!.Steps.SequenceEqual([Direction.E, Direction.E, Direction.E, Direction.E])
+            && skirtWalk.Steps.All(step => step.Encountered.Count == 0 && step.Disappeared.Count == 0 && Known(step.View.Units) == "H2[Contact] H4[Declared]")
+            && Known(scene.View.Units) == "H2[Contact] H4[Declared]" && scene.DrawnUnits.Any(unit => unit.Id == h2)
+            && IsAt(scene, p4, new GridPosition(9, 3), Direction.E, 44, 92) && scene.EventsText.Length == 0,
+            $"essai 4 : P4 → (9,3) par E, E, E, E, le long de H2, connue par contact et maintenue par P3 à chaque pas : ni rencontre ni disparition, H2 dessinée à chaque pas et après la relecture, de source contact ; P4 : 44 TU, 92 d'énergie ; bandeau d'événements masqué ({SkirtMessage})");
         await Select(scene, p3, "i3-essai4-p3");
         WalkResult awayWalk = await Order(scene, p3, new GridPosition(7, 6), "i3-essai4-p3-pas-1");
         CheckFrame(scene, awayWalk, 0, "essai 4 (départ de P3)", []);
@@ -1437,10 +1445,16 @@ internal static class BattleSmokeTest
             $"essai 4 : P3 → (7,6) : H2, qu'aucune unité du Joueur ne touche plus, disparaît, sans marque ({AwayMessage})");
         CheckNoLeak("après l'essai 4");
 
-        // Essai 5 : approche sans rencontre, en diagonale, puis contact frontal à l'arrivée.
+        // Essai 5 : approche sans rencontre, en diagonale, puis contact frontal à l'arrivée. Adapté au lot 1T (M7-C07) :
+        // P3 s'écarte d'abord vers (7,6), sans quoi H2, au contact au repos de P3, serait connue et ne pourrait plus être
+        // rencontrée (fin forcée de la relecture ; l'ordre de P3 est vérifié contre le moteur, comme chaque ordre).
         PressKey(root, Key.R, Key.R);
         await settle("i3-essai5-touche-r");
-        revealed.Clear();
+        ResetRevealed();
+        await Select(scene, p3, "i3-essai5-p3");
+        await Order(scene, p3, new GridPosition(7, 6), "i3-essai5-p3-ecartee-pas-1");
+        scene.FinishReplay();
+        await settle("i3-essai5-p3-ecartee");
         await Select(scene, p4, "i3-essai5-p4");
         WalkResult approachWalk = await Order(scene, p4, new GridPosition(7, 2), "i3-essai5-approche-pas-1");
         CheckFrame(scene, approachWalk, 0, "essai 5 (approche)", []);
@@ -1454,7 +1468,7 @@ internal static class BattleSmokeTest
             && approachWalk.Message == "P4 : Destination (7,2) atteinte. Pas exécutés : 2 ; coût : 10 TU, 5 d'énergie."
             && scene.LastResult == approachWalk.Message && scene.EventsText.Length == 0 && Known(scene.View.Units) == "H4[Declared]"
             && IsAt(scene, p4, new GridPosition(7, 2), Direction.E, 50, 95),
-            $"essai 5 : P4 → (7,2) par NE (passage E : trace de la relecture au pas 1 par (6,3) jusqu'à (6,2)) puis E, sans rencontre ; trace finale (5,3) (6,3) (6,2) (7,2) ; bandeau d'événements masqué ({approachWalk.Message})");
+            $"essai 5 : P3 écartée vers (7,6) (H2 n'est plus connue) ; P4 → (7,2) par NE (passage E : trace de la relecture au pas 1 par (6,3) jusqu'à (6,2)) puis E, sans rencontre ; trace finale (5,3) (6,3) (6,2) (7,2) ; bandeau d'événements masqué ({approachWalk.Message})");
         WalkResult frontWalk = await Order(scene, p4, new GridPosition(7, 3), "i3-essai5-contact-frontal-pas-1");
         CheckFrame(scene, frontWalk, 0, "essai 5 (contact frontal)", [new PortionMark(StepPortion.FirstTranslation, new GridPosition(7, 2), new GridPosition(7, 3))]);
         scene.AdvanceReplay();
@@ -1464,13 +1478,12 @@ internal static class BattleSmokeTest
             && Known(scene.View.Units) == "H2[Contact] H4[Declared]" && scene.DrawnUnits.Any(unit => unit.Id == h2)
             && IsAt(scene, p4, new GridPosition(7, 3), Direction.S, 46, 93),
             $"essai 5 : P4 → (7,3), rotation horaire de E à S puis translation : H2 rencontrée à l'arrivée, maintenue au contact ({FrontMessage})");
-        revealed.Add("H2");
         CheckNoLeak("après l'essai 5");
 
         // Essai 6 : pas diagonal aux deux branches bloquées ; seule la première portion bloquée révèle.
         PressKey(root, Key.R, Key.R);
         await settle("i3-essai6-touche-r");
-        revealed.Clear();
+        ResetRevealed();
         await Select(scene, p2, "i3-essai6-p2");
         BattleState beforeDiagonal = scene.State;
         int journalDiagonal = scene.Journal.Count;
@@ -1481,7 +1494,7 @@ internal static class BattleSmokeTest
         check(!scene.Replaying && firstBranch.Steps[0].Passage == Direction.N && firstBranch.Steps[0].Outcome.Refusal == StepRefusal.NoPracticablePassage
             && firstBranch.Message.EndsWith(" Pas 1 : H3 révélée par blocage (première branche).", StringComparison.Ordinal)
             && scene.LastResult == firstBranch.Message && !ReferenceEquals(scene.State, beforeDiagonal) && scene.Journal.Count == journalDiagonal + 1
-            && Known(scene.View.Units) == "H3[Obstruction] H4[Declared]" && IsAt(scene, p2, new GridPosition(0, 4), Direction.E, 24, 100)
+            && Known(scene.View.Units) == "H2[Contact] H3[Obstruction] H4[Declared]" && IsAt(scene, p2, new GridPosition(0, 4), Direction.E, 24, 100)
             && scene.Trace.Count == 0
             && scene.EventsText == "Déplacement interrompu au pas 1 : Pas NE refusé : aucun des deux passages orthogonaux n'est praticable.\n"
                 + "Ressources restantes de P2 : 24 / 24 TU, 100 / 100 d'énergie.\nPas 1 : H3 révélée par blocage (première branche).",
@@ -1494,7 +1507,7 @@ internal static class BattleSmokeTest
         await settle("i3-essai6-seconde-branche");
         check(!scene.Replaying && secondBranch.Steps[0].Passage == Direction.E
             && scene.LastResult == secondBranch.Message && secondBranch.Message.EndsWith(" Pas 1 : N1 révélée par blocage (seconde branche).", StringComparison.Ordinal)
-            && Known(scene.View.Units) == "H3[Obstruction] H4[Declared] N1[Obstruction]",
+            && Known(scene.View.Units) == "H2[Contact] H3[Obstruction] H4[Declared] N1[Obstruction]",
             $"essai 6 : même ordre, replanifié avec H3 connue : passage E retenu ; N1, qui bloque la seconde branche, est révélée à son tour ({secondBranch.Message})");
         revealed.Add("N1");
         await Unturn(scene, "i3-essai6-vue-retour");
@@ -1503,37 +1516,98 @@ internal static class BattleSmokeTest
         // Essai 7 : ordres refusés sans pas ; rien n'est révélé, rien n'est rejoué.
         PressKey(root, Key.R, Key.R);
         await settle("i3-essai7-touche-r");
-        revealed.Clear();
+        ResetRevealed();
         await Select(scene, p2, "i3-essai7-p2");
         BattleState beforeRefusals = scene.State;
         WalkResult farWalk = await Order(scene, p2, new GridPosition(9, 4), "i3-essai7-refus-hors-zone");
         check(farWalk.Refusal == BattleCommandRefusal.DestinationOutsideZone
             && scene.LastResult == "Ordre de marche de P2 vers (9,4) refusé : destination hors de la zone atteignable."
-            && !scene.Replaying && ReferenceEquals(scene.State, beforeRefusals) && scene.EventsText.Length == 0 && Ids(scene.DrawnUnits) == "H4 P1 P2 P3 P4 P5",
+            && !scene.Replaying && ReferenceEquals(scene.State, beforeRefusals) && scene.EventsText.Length == 0 && Ids(scene.DrawnUnits) == "H2 H4 P1 P2 P3 P4 P5",
             $"essai 7 : P2 → (9,4), trop loin pour ses 24 TU : refusé, rien n'est rejoué ni révélé ({scene.LastResult})");
         await Select(scene, p5, "i3-essai7-p5");
         WalkResult kneelingWalk = await Order(scene, p5, new GridPosition(0, 1), "i3-essai7-refus-posture");
         check(kneelingWalk.Refusal == BattleCommandRefusal.NotStanding
             && scene.LastResult == "Ordre de marche de P5 vers (0,1) refusé : posture non debout."
-            && !scene.Replaying && ReferenceEquals(scene.State, beforeRefusals) && scene.EventsText.Length == 0 && Ids(scene.DrawnUnits) == "H4 P1 P2 P3 P4 P5",
+            && !scene.Replaying && ReferenceEquals(scene.State, beforeRefusals) && scene.EventsText.Length == 0 && Ids(scene.DrawnUnits) == "H2 H4 P1 P2 P3 P4 P5",
             $"essai 7 : P5, agenouillé, voisin de H3 cachée : ordre refusé, rien n'est rejoué ni révélé ({scene.LastResult})");
         CheckNoLeak("après l'essai 7");
 
-        // Essai 8 : contact dès le départ ; rien n'est révélé tant que P3 ne bouge pas, ni par son pas S.
+        // Essai 8, adapté au lot 1T (M7-C07) : P3 touche H2 au repos dès la création ; H2 est connue par contact dès le
+        // départ, dessinée, de source contact (avant : cachée). Le pas S de P3 vers (7,6) ne révèle rien, et fait
+        // disparaître H2, que plus aucune unité du Joueur ne touche (avant : ce pas ne changeait rien).
         PressKey(root, Key.R, Key.R);
         await settle("i3-essai8-touche-r");
-        revealed.Clear();
-        bool hiddenAtStart = scene.DrawnUnits.All(unit => unit.Id != h2);
+        ResetRevealed();
+        KnownUnit h2Known = scene.View.Units.Single(unit => unit.Id == h2);
+        Vector2? onH2 = PointOnVolume(scene, h2Known, h2Known.HeightMm, point => scene.PickedUnitAt(point)?.Id == h2);
+        Move(root, scene.BoardArea.Position + new Vector2(4f, 4f));
+        if (onH2 is Vector2 h2Point)
+        {
+            Move(root, h2Point);
+        }
+
+        await settle("i3-essai8-h2-connue-par-contact");
+        string h2AtStart = scene.HoverDetailText;
+        bool contactAtStart = onH2 is not null && scene.Hovered == h2Cell && scene.DrawnUnits.Any(unit => unit.Id == h2)
+            && h2Known.Bases.SequenceEqual([KnowledgeBasis.Contact]);
         await Select(scene, p3, "i3-essai8-p3");
         WalkResult stillWalk = await Order(scene, p3, new GridPosition(7, 6), "i3-essai8-pas-1");
         CheckFrame(scene, stillWalk, 0, "essai 8", []);
         scene.AdvanceReplay();
-        await settle("i3-essai8-contact-initial");
-        const string StillMessage = "P3 : Destination (7,6) atteinte. Pas exécutés : 1 ; coût : 4 TU, 2 d'énergie.";
-        check(hiddenAtStart && !scene.Replaying && scene.LastResult == StillMessage && stillWalk.Steps[0].Encountered.Count == 0
-            && Known(scene.View.Units) == "H4[Declared]" && scene.DrawnUnits.All(unit => unit.Id != h2) && scene.EventsText.Length == 0,
-            $"essai 8 : P3, au contact de H2 cachée dès le départ : H2 n'est pas dessinée ; pas S vers (7,6), au contact seulement à l'instant initial : rien n'est révélé ({StillMessage})");
+        await settle("i3-essai8-depart-de-p3");
+        const string StillMessage = "P3 : Destination (7,6) atteinte. Pas exécutés : 1 ; coût : 4 TU, 2 d'énergie. Pas 1 : H2 n'est plus visible.";
+        Move(root, Aim(scene, h2Cell));
+        await settle("i3-essai8-ancienne-case-h2");
+        check(contactAtStart && h2AtStart == "H2 — Hostile\nconsciente apte, debout\nSource : contact"
+            && !scene.Replaying && scene.LastResult == StillMessage && stillWalk.Steps[0].Encountered.Count == 0 && stillWalk.Steps[0].Disappeared.SequenceEqual([h2])
+            && Known(scene.View.Units) == "H4[Declared]" && scene.DrawnUnits.All(unit => unit.Id != h2)
+            && scene.EventsText == "Événements de l'ordre de P3 :\nPas 1 : H2 n'est plus visible."
+            && scene.Hovered == h2Cell && scene.HoverDetailText.Length == 0
+            && BattleRules.CheckSelection(scene.State, h2).Refusal == BattleCommandRefusal.UnknownUnit,
+            $"essai 8 : P3 touche H2 au repos dès la création : H2 dessinée au départ, de source contact (survol « {h2AtStart.Replace('\n', ' ')} ») ; pas S de P3 vers (7,6) : aucune rencontre ; H2, que plus aucune unité du Joueur ne touche, disparaît, sans marque ; survol de sa case {h2Cell} : sol, sans étiquette ; le moteur la traite de nouveau comme inconnue ({StillMessage})");
         CheckNoLeak("après l'essai 8");
+
+        // Essai 4, rencontre longée (couverture de l'ancien essai 4, conservée comme dans les tests de la simulation) :
+        // depuis l'état de l'essai 8, P3 écartée, P4 → (9,3) à horloge réelle (mesure de la durée). H2, de nouveau
+        // inconnue, est rencontrée au pas 2 pendant la translation, puis disparaît au pas 3, faute de second soldat.
+        await Select(scene, p4, "i3-essai4-rencontre-p4");
+        BattleState skirtInput = scene.State;
+        var engineWatch = Stopwatch.StartNew();
+        WalkResult aloneWalk = BattleRules.OrderWalk(skirtInput, p4, new GridPosition(9, 3));
+        double engineMs = engineWatch.Elapsed.TotalMilliseconds;
+        Vector2 skirtPoint = Aim(scene, new GridPosition(9, 3));
+        scene.ReplayClockRunning = true;
+        var watch = Stopwatch.StartNew();
+        Click(root, skirtPoint);
+        double clickMs = watch.Elapsed.TotalMilliseconds;
+        var samples = new List<(int Step, bool H2Shown)>();
+        while (scene.Replaying && watch.Elapsed.TotalSeconds < 10)
+        {
+            samples.Add((scene.ReplayStep!.Value, scene.DisplayedUnits.Any(unit => unit.Id == h2)));
+            await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+        }
+
+        double totalMs = watch.Elapsed.TotalMilliseconds;
+        scene.ReplayClockRunning = false;
+        int skirtSteps = aloneWalk.Steps.Count;
+        double replayMs = totalMs - clickMs;
+        GD.Print($"SMOKE INFO : ordre de P4 vers (9,3) avec rencontre, disparition et relecture ({skirtSteps} pas de {BattleScene.ReplayStepSeconds * 1000:0} ms) : ordre seul au moteur (hors interface, appel de contrôle) {engineMs:0} ms ; clic traité par l'interface (ordre du moteur, zone, affichage) en {clickMs:0} ms ; relecture achevée seule {replayMs:0} ms plus tard ; total {totalMs:0} ms ; {samples.Count} images échantillonnées");
+        check(!scene.Replaying && skirtSteps == 4 && samples.Count > 0
+            && samples.Select(sample => sample.Step).Distinct().Order().SequenceEqual(Enumerable.Range(0, skirtSteps))
+            && samples.Zip(samples.Skip(1)).All(pair => pair.Second.Step >= pair.First.Step)
+            && samples.All(sample => sample.H2Shown == (sample.Step == 1))
+            && replayMs >= (skirtSteps * BattleScene.ReplayStepSeconds * 1000) - 50 && replayMs < (skirtSteps * BattleScene.ReplayStepSeconds * 1000) + 3000,
+            $"essai 4 (rencontre longée, P3 écartée), relecture à horloge réelle : les {skirtSteps} pas de P4 vers (9,3) montrés dans l'ordre, chacun pendant au moins une image ; H2 montrée au seul pas 2 ; relecture achevée d'elle-même, en au moins {skirtSteps} × {BattleScene.ReplayStepSeconds * 1000:0} ms et sans retard de plus de 3 s");
+        await settle("i3-essai4-rencontre-longee");
+        const string AloneMessage = "P4 : Destination (9,3) atteinte. Pas exécutés : 4 ; coût : 16 TU, 8 d'énergie. Pas 2 : H2 rencontrée (translation). Pas 3 : H2 n'est plus visible.";
+        check(aloneWalk.Message == AloneMessage && scene.LastResult == AloneMessage && Known(scene.View.Units) == "H4[Declared]"
+            && scene.DrawnUnits.All(unit => unit.Id != h2) && IsAt(scene, p4, new GridPosition(9, 3), Direction.E, 44, 92)
+            && aloneWalk.Order!.Path!.Steps.SequenceEqual([Direction.E, Direction.E, Direction.E, Direction.E])
+            && aloneWalk.Steps[1].Encountered is [{ Portion: StepPortion.FirstTranslation }] && aloneWalk.Steps[2].Disappeared.SequenceEqual([h2])
+            && aloneWalk.Steps.Select(step => Known(step.View.Units)).SequenceEqual(["H4[Declared]", "H2[Contact] H4[Declared]", "H4[Declared]", "H4[Declared]"])
+            && scene.EventsText == "Événements de l'ordre de P4 :\nPas 2 : H2 rencontrée (translation).\nPas 3 : H2 n'est plus visible.",
+            $"essai 4 (rencontre longée, P3 écartée) : P4 → (9,3), H2 rencontrée au pas 2 (translation), connue par contact en (7,3), puis disparue au pas 3, faute de second soldat ; P4 : 44 TU, 92 d'énergie ; bandeau d'événements : rencontre et disparition ({AloneMessage})");
+        CheckNoLeak("après la rencontre longée de l'essai 4");
 
         await Unturn(scene, "i3-vue-retour-final");
 
@@ -2127,9 +2201,19 @@ internal static class BattleSmokeTest
         // (6,1), sans cube devant elle ; (5,1), sans cube en (6,2) ; (3,1), avec P4 et P3 sur sa diagonale. Sans
         // désignation, les cubes devant (4,1) restent opaques : une fuite de H1 dans le calcul des volumes gênants les
         // rendrait transparents. Une fois H1 révélée, sa case répond autrement : la comparaison distingue bien une unité
-        // dessinée.
+        // dessinée. Depuis le lot 1T (M7-C07), H2, que P3 touche au repos, est connue dès le départ, en (7,4), sur la
+        // diagonale de l'écran sous (4,1) : P3 s'écarte d'abord vers (8,6), sur sa propre diagonale, hors de celles de
+        // (4,1) et du témoin ; H2 redevient inconnue et (4,1) retrouve la disposition du témoin. Un clic droit retire
+        // ensuite la sélection de P3.
         PressKey(root, Key.Key9, Key.Key9);
         await settle("curseur-non-fuite-touche-9");
+        Click(root, Aim(scene, scene.View.Units.Single(unit => unit.Id.Value == "P3").Position));
+        Click(root, Aim(scene, new GridPosition(8, 6)));
+        scene.FinishReplay();
+        RightClick(root, Aim(scene, new GridPosition(9, 7)));
+        await settle("curseur-non-fuite-p3-ecartee");
+        bool h2Unknown = scene.View.Units.Any(unit => unit.Id.Value == "P3" && unit.Position == new GridPosition(8, 6))
+            && Known(scene.View.Units) == "H4[Declared]" && scene.Selected is null;
         var h1Cell = new GridPosition(4, 1);
         var witness = new GridPosition(2, 1);
         Vector2 h1Ground = scene.Projection.CellCenterMm(h1Cell);
@@ -2162,7 +2246,7 @@ internal static class BattleSmokeTest
         bool witnessFront = Front(witness).All(TransparentCells().Contains);
         float oneCell = scene.Projection.CellWidthMm;
         int orientation = scene.Projection.Rotation;
-        bool likeEmpty = neverCaptured && orientation == 0 && atHidden == (h1Cell, "(4,1)", oneCell, string.Empty, 0, true)
+        bool likeEmpty = h2Unknown && neverCaptured && orientation == 0 && atHidden == (h1Cell, "(4,1)", oneCell, string.Empty, 0, true)
             && atWitness == (witness, "(2,1)", oneCell, string.Empty, 0, true) && hiddenFront && witnessFront && opaqueWithoutCursor;
         Click(root, Aim(scene, new GridPosition(1, 1)));
         Click(root, Aim(scene, new GridPosition(6, 1)));
@@ -2172,7 +2256,7 @@ internal static class BattleSmokeTest
         var atRevealed = Cursor(h1Cell);
         check(likeEmpty && scene.View.Units.Any(unit => unit.Id == H1) && atRevealed.Hovered == h1Cell && atRevealed.Height > oneCell
             && atRevealed.Detail.StartsWith("H1 — Hostile", StringComparison.Ordinal),
-            $"non-fuite du curseur (orientation {orientation}) : à l'emplacement de H1 cachée, aucun des {wouldBe.Length} points de sa silhouette ne la retient (case du sol sous le point visée, ou rien hors de la carte) ; sa case (4,1) reçoit les marques du curseur, une boîte d'une case ({atHidden.Height:0} mm) et « (4,1) », sans étiquette ni atténuation d'unité, comme le témoin (2,1), géométriquement équivalent devant lui (couloir de la rangée 1, deux cubes devant, aucune unité connue sur sa diagonale de l'écran) ; cubes devant la case désignée, rendus transparents : (4,2) et (5,2) pour (4,1) ({(hiddenFront ? "oui" : "NON")}), (2,2) et (3,2) pour (2,1) ({(witnessFront ? "oui" : "NON")}) ; sans désignation, (4,2) et (5,2) restent opaques ({(opaqueWithoutCursor ? "oui" : "NON")}) ; H1 révélée, sa case reçoit une boîte haute de {atRevealed.Height:0} mm et l'étiquette de H1");
+            $"non-fuite du curseur (orientation {orientation}) : P3 d'abord écartée vers (8,6), H2, connue par contact au départ, redevient inconnue ({(h2Unknown ? "oui" : "NON")}) ; à l'emplacement de H1 cachée, aucun des {wouldBe.Length} points de sa silhouette ne la retient (case du sol sous le point visée, ou rien hors de la carte) ; sa case (4,1) reçoit les marques du curseur, une boîte d'une case ({atHidden.Height:0} mm) et « (4,1) », sans étiquette ni atténuation d'unité, comme le témoin (2,1), géométriquement équivalent devant lui (couloir de la rangée 1, deux cubes devant, aucune unité connue sur sa diagonale de l'écran) ; cubes devant la case désignée, rendus transparents : (4,2) et (5,2) pour (4,1) ({(hiddenFront ? "oui" : "NON")}), (2,2) et (3,2) pour (2,1) ({(witnessFront ? "oui" : "NON")}) ; sans désignation, (4,2) et (5,2) restent opaques ({(opaqueWithoutCursor ? "oui" : "NON")}) ; H1 révélée, sa case reçoit une boîte haute de {atRevealed.Height:0} mm et l'étiquette de H1");
 
         PressKey(root, Key.Escape, Key.Escape);
         await settle("curseur-touche-echap");
@@ -2714,9 +2798,19 @@ internal static class BattleSmokeTest
         // (4,1), et sur le témoin (2,1) (choisi pour le contrôle du curseur : même disposition devant lui) : même curseur,
         // cubes devant chacune atténués, aucune étiquette, même mention. Les unités atténuées sont celles qu'expliquent les
         // seules unités dessinées, recalculées ici (ExpectedFading) : en (4,1), P4 en couvre un sommet. Aucun point de la
-        // silhouette qu'aurait H1 ne vise autre chose que la case du sol. H1 révélée, sa case répond autrement.
+        // silhouette qu'aurait H1 ne vise autre chose que la case du sol. H1 révélée, sa case répond autrement. Depuis le
+        // lot 1T (M7-C07), H2, que P3 touche au repos, est connue dès le départ et couvre un sommet de (4,1) : comme pour
+        // le contrôle du curseur, P3 s'écarte d'abord vers (8,6), H2 redevient inconnue, puis un clic droit retire la
+        // sélection de P3.
         PressKey(root, Key.R, Key.R);
         await settle("terrain-non-fuite-touche-r");
+        Click(root, Aim(scene, scene.View.Units.Single(unit => unit.Id.Value == "P3").Position));
+        Click(root, Aim(scene, new GridPosition(8, 6)));
+        scene.FinishReplay();
+        RightClick(root, Aim(scene, new GridPosition(9, 7)));
+        await settle("terrain-non-fuite-p3-ecartee");
+        bool h2Unknown = scene.View.Units.Any(unit => unit.Id.Value == "P3" && unit.Position == new GridPosition(8, 6))
+            && Known(scene.View.Units) == "H4[Declared]" && scene.Selected is null;
         await PressTerrainButton("terrain-non-fuite-bouton");
         var hidden = new GridPosition(4, 1);
         var witness = new GridPosition(2, 1);
@@ -2787,7 +2881,7 @@ internal static class BattleSmokeTest
         transparent = [.. scene.MaskingVolumes.Select(volume => volume.Cell)];
         bool witnessFront = Front(witness).All(transparent.Contains);
         float oneCell = scene.Projection.CellWidthMm;
-        bool same = groundOnly && scene.Projection.Rotation == 0 && hiddenFront && witnessFront
+        bool same = h2Unknown && groundOnly && scene.Projection.Rotation == 0 && hiddenFront && witnessFront
             && atHidden.Hovered == hidden && atHidden.Tag == "(4,1)" && atWitness.Hovered == witness && atWitness.Tag == "(2,1)"
             && atHidden.Height == oneCell && atWitness.Height == oneCell && atHidden.Detail.Length == 0 && atWitness.Detail.Length == 0
             && hiddenExplained && witnessExplained && atHidden.Alphas == atWitness.Alphas && atHidden.Painted && atWitness.Painted
@@ -2801,7 +2895,7 @@ internal static class BattleSmokeTest
         var atRevealed = Cursor(hidden);
         check(same && scene.View.Units.Any(unit => unit.Id == H1) && atRevealed.Hovered == hidden && atRevealed.Height > oneCell
             && atRevealed.Detail.StartsWith("H1 — Hostile", StringComparison.Ordinal),
-            $"non-fuite en mode terrain (touche 9, orientation {scene.Projection.Rotation}) : aux points de la silhouette qu'aurait H1, cachée, survol de la case du sol ({(groundOnly ? "oui" : "NON")}) ; (4,1) et le témoin (2,1) : même curseur (marques peintes, boîte d'une case de {atHidden.Height:0} et {atWitness.Height:0} mm, « {atHidden.Tag} » et « {atWitness.Tag} »), aucune étiquette ; unités atténuées en (4,1) : {(atHidden.Fading.Length > 0 ? atHidden.Fading : "aucune")} ({atHidden.Alphas}), en (2,1) : {(atWitness.Fading.Length > 0 ? atWitness.Fading : "aucune")} ({atWitness.Alphas}), celles qu'expliquent les seules unités dessinées, recalculées par le contrôle ({(hiddenExplained && witnessExplained ? "oui" : "NON")}), mêmes opacités des deux côtés ({(atHidden.Alphas == atWitness.Alphas ? "oui" : "NON")}) ; cubes devant chacune rendus transparents ({(hiddenFront && witnessFront ? "oui" : "NON")}), même mention « {atHidden.Note} » ; H1 révélée, sa case reçoit une boîte de {atRevealed.Height:0} mm et l'étiquette de H1");
+            $"non-fuite en mode terrain (touche 9, orientation {scene.Projection.Rotation}) : P3 d'abord écartée vers (8,6), H2, connue par contact au départ, redevient inconnue ({(h2Unknown ? "oui" : "NON")}) ; aux points de la silhouette qu'aurait H1, cachée, survol de la case du sol ({(groundOnly ? "oui" : "NON")}) ; (4,1) et le témoin (2,1) : même curseur (marques peintes, boîte d'une case de {atHidden.Height:0} et {atWitness.Height:0} mm, « {atHidden.Tag} » et « {atWitness.Tag} »), aucune étiquette ; unités atténuées en (4,1) : {(atHidden.Fading.Length > 0 ? atHidden.Fading : "aucune")} ({atHidden.Alphas}), en (2,1) : {(atWitness.Fading.Length > 0 ? atWitness.Fading : "aucune")} ({atWitness.Alphas}), celles qu'expliquent les seules unités dessinées, recalculées par le contrôle ({(hiddenExplained && witnessExplained ? "oui" : "NON")}), mêmes opacités des deux côtés ({(atHidden.Alphas == atWitness.Alphas ? "oui" : "NON")}) ; cubes devant chacune rendus transparents ({(hiddenFront && witnessFront ? "oui" : "NON")}), même mention « {atHidden.Note} » ; H1 révélée, sa case reçoit une boîte de {atRevealed.Height:0} mm et l'étiquette de H1");
 
         PressKey(root, Key.Escape, Key.Escape);
         await settle("terrain-touche-echap");
@@ -2810,14 +2904,12 @@ internal static class BattleSmokeTest
     }
 
     /// <summary>
-    /// Contrôles de l'observation tactique (lot 1T, MEC-0007 ; touche 0), après tous les contrôles antérieurs, inchangés :
-    /// scénario provisoire créé par le moteur ; obstacles dessinés à leur hauteur ; rangée d'actions ; posture et pivot du
-    /// soldat par les boutons et par les touches, comparés au résultat du moteur sur l'état d'avant ; champ de vision ;
-    /// découverte par la vue et interruption d'une marche, avec sa relecture ; source « vue » au survol ; vue d'un autre
-    /// camp au débogage ; modes de ciblage ; touches 5 à 9 inchangées. Les données du scénario étant provisoires, les
-    /// situations de découverte et d'interruption sont cherchées en interrogeant le moteur, et non écrites ici. Les
-    /// contrôles qui dépendent du moteur MEC-0007 échouent tant que la copie n'en a que le squelette : ils l'annoncent
-    /// sans exécuter l'action.
+    /// Contrôles de l'observation tactique (lot 1T, MEC-0007 ; touche 0), après tous les contrôles antérieurs : scénario
+    /// exact (copie de <c>ObservationScenario</c> des tests de la simulation) créé par le moteur ; obstacles dessinés à
+    /// leur hauteur ; rangée d'actions ; posture et pivot du soldat par les boutons et par les touches, comparés au
+    /// résultat du moteur sur l'état d'avant ; champ de vision ; vue d'un autre camp au débogage ; modes de ciblage ;
+    /// puis la procédure de validation manuelle du README, objectifs 1 à 8 du scénario (découvertes par la vue, marche
+    /// interrompue et sa relecture, source « vue » au survol, partage de la vue) ; touches 5 à 9 inchangées.
     /// </summary>
     private static async Task ObservationAsync(SceneTree tree, Action<bool, string> check, Func<string, Task> settle)
     {
@@ -2826,7 +2918,7 @@ internal static class BattleSmokeTest
         BattleScenario data = BattleScenarios.For(BattleScenarios.Observation);
         BattleCreation creation = BattleRules.Create(data);
         check(creation.Succeeded && creation.Errors.Count == 0,
-            $"observation tactique (touche 0, données provisoires) : scénario créé sans erreur par le moteur ({data.Units.Count} unités{string.Concat(creation.Errors.Select(error => " ; " + error.Message))})");
+            $"observation tactique (touche 0, scénario des tests d'acceptation) : scénario créé sans erreur par le moteur ({data.Units.Count} unités{string.Concat(creation.Errors.Select(error => " ; " + error.Message))})");
 
         PressKey(root, Key.Key5, Key.Key5);
         await settle("observation-touche-5");
@@ -2978,34 +3070,7 @@ internal static class BattleSmokeTest
             check(false, $"champ de vision de {chosen.Id} : profil absent de la vue du Joueur (moteur MEC-0007 attendu)");
         }
 
-        bool engineReady;
-        try
-        {
-            _ = BattleRules.Rotate(scene.State, chosen.Id, chosen.Orientation).Message;
-            engineReady = true;
-        }
-        catch (NotImplementedException)
-        {
-            engineReady = false;
-        }
-
-        if (engineReady)
-        {
-            await ActionsAsync(tree, scene, chosen.Id, check, settle);
-        }
-        else
-        {
-            foreach (string pending in new[]
-            {
-                "posture par le bouton à genou", "posture par les touches C puis D", "posture inchangée refusée (touche D)",
-                "pivot par le bouton droit puis la touche Z", "découverte par la vue après une action (bandeau, repère, journal, source « vue »)",
-                "marche interrompue par un ennemi repéré (relecture arrêtée au bon pas, bandeau, journal)",
-                "touche G sur une unité sans profil (touche 8) : refus du moteur",
-            })
-            {
-                check(false, $"{pending} : en attente du moteur MEC-0007 (squelette de cette copie, NotImplementedException) ; contrôle non exécuté");
-            }
-        }
+        await ActionsAsync(tree, scene, chosen.Id, check, settle);
 
         // Touches 5 à 9 inchangées : obstacles à la hauteur de présentation validée, aucune rangée d'actions.
         PressKey(root, Key.Key8, Key.Key8);
@@ -3017,17 +3082,14 @@ internal static class BattleSmokeTest
         check(scene.Selected == walker.Id && !ui.ActionBar.Visible && scene.FieldOfViewDrawn is null && scene.DrawnObstacles.Count > 0
             && scene.DrawnObstacles.All(volume => Mathf.Abs(volume.HeightMm - presented) < 0.01f && volume.Color != lowColor),
             $"touche 8 inchangée : {walker.Id} sélectionnée sans rangée d'actions ni champ de vision ; {scene.DrawnObstacles.Count} obstacles à {presented:0} mm (0,95 case), aucun obstacle bas");
-        if (engineReady)
-        {
-            BattleState before = scene.State;
-            UnitActionResult expected = BattleRules.ChangePosture(before, walker.Id, Posture.Kneeling);
-            int lines = scene.Journal.Count;
-            PressKey(root, Key.G, Key.G);
-            await settle("observation-touche-8-g");
-            check(expected.Refusal == BattleCommandRefusal.NoProfile && scene.LastAction?.Refusal == BattleCommandRefusal.NoProfile
-                && ReferenceEquals(scene.State, before) && scene.LastResult == expected.Message && scene.Journal.Count == lines,
-                $"touche G sur {walker.Id}, sans profil (touche 8) : refus du moteur « {scene.LastResult} », état et journal inchangés");
-        }
+        BattleState before = scene.State;
+        UnitActionResult expected = BattleRules.ChangePosture(before, walker.Id, Posture.Kneeling);
+        int lines = scene.Journal.Count;
+        PressKey(root, Key.G, Key.G);
+        await settle("observation-touche-8-g");
+        check(expected.Refusal == BattleCommandRefusal.NoProfile && scene.LastAction?.Refusal == BattleCommandRefusal.NoProfile
+            && ReferenceEquals(scene.State, before) && scene.LastResult == expected.Message && scene.Journal.Count == lines,
+            $"touche G sur {walker.Id}, sans profil (touche 8) : refus du moteur « {scene.LastResult} », état et journal inchangés");
 
         PressKey(root, (Key)'à', Key.Key0);
         await settle("observation-retour-touche-0");
@@ -3048,7 +3110,10 @@ internal static class BattleSmokeTest
 
     /// <summary>
     /// Actions du soldat sélectionné et découvertes, contre le moteur MEC-0007 (lot 1T) : chaque action passe par
-    /// l'interface (bouton ou touche) et son effet est comparé au résultat que le moteur rend pour l'état d'avant.
+    /// l'interface (bouton ou touche) et son effet est comparé au résultat que le moteur rend pour l'état d'avant. Puis la
+    /// procédure de validation manuelle du README (« Observation tactique »), jouée telle qu'écrite : objectifs 1 à 8 du
+    /// scénario exact, chacun depuis l'état de départ (R) ; les faits écrits au README (pas, cases, TU, sources, textes)
+    /// sont aussi comparés en clair.
     /// </summary>
     private static async Task ActionsAsync(SceneTree tree, BattleScene scene, UnitId soldier, Action<bool, string> check, Func<string, Task> settle)
     {
@@ -3111,115 +3176,189 @@ internal static class BattleSmokeTest
         check(rightSame && leftSame && right.Accepted && fovFollows,
             $"bouton « pivoter à droite » puis touche Z : {soldier} de {facing} à {turned} (acceptée {right.Accepted}, coût {right.Cost}), champ de vision tourné avec lui ({(fovFollows ? "oui" : "NON")}), puis {scene.View.Units.Single(unit => unit.Id == soldier).Orientation} (acceptée {left.Accepted}) ; mêmes résultats que le moteur");
 
-        // Découverte par la vue après une action : première action (posture ou huitième de tour) d'un soldat qui fait repérer
-        // une unité, cherchée sur l'état de départ du scénario.
-        PressKey(root, Key.R, Key.R);
-        await settle("observation-decouverte-r");
-        var actions = new List<(UnitId Unit, string Label, Key Key, Func<BattleState, UnitActionResult> Engine)>();
-        foreach (KnownUnit unit in scene.View.Units.Where(unit => unit.Side == Side.Player && unit.Condition == UnitCondition.ConsciousFit).OrderBy(unit => unit.Id))
+        // Procédure de validation manuelle du README, sur le scénario exact.
+        var p1 = new UnitId("P1");
+        var p2 = new UnitId("P2");
+        var p3 = new UnitId("P3");
+        var p4 = new UnitId("P4");
+        var h1 = new UnitId("H1");
+        var h2 = new UnitId("H2");
+        var h3 = new UnitId("H3");
+        var h3Cell = new GridPosition(12, 7);
+        Vector2 away = scene.BoardArea.Position + new Vector2(4f, 4f);
+
+        // Touche R : état de départ.
+        async Task Restart(string capture)
         {
-            foreach ((Posture posture, Key key) in new[] { (Posture.Standing, Key.D), (Posture.Kneeling, Key.G), (Posture.Prone, Key.C) })
+            PressKey(root, Key.R, Key.R);
+            await settle(capture);
+        }
+
+        // Clic sur la case d'un soldat du Joueur : sélection.
+        async Task<bool> Pick(UnitId id, string capture)
+        {
+            Click(root, Aim(scene, scene.View.Units.Single(unit => unit.Id == id).Position));
+            await settle(capture);
+            return scene.Selected == id;
+        }
+
+        // Survol d'une unité dessinée, sur sa silhouette : étiquette de survol (vide si aucun point ne la vise).
+        async Task<string> HoverOn(UnitId id, string capture)
+        {
+            KnownUnit target = scene.View.Units.Single(unit => unit.Id == id);
+            Vector2? over = PointOnVolume(scene, target, target.HeightMm, point => scene.PickedUnitAt(point)?.Id == id);
+            Move(root, away);
+            if (over is Vector2 point)
             {
-                actions.Add((unit.Id, $"{BattleRules.Label(posture)} (touche {key})", key, state => BattleRules.ChangePosture(state, unit.Id, posture)));
+                Move(root, point);
             }
 
-            actions.Add((unit.Id, "pivot à gauche (touche Z)", Key.Z, state => BattleRules.Rotate(state, unit.Id, (Direction)(((int)unit.Orientation + 7) % 8))));
-            actions.Add((unit.Id, "pivot à droite (touche X)", Key.X, state => BattleRules.Rotate(state, unit.Id, (Direction)(((int)unit.Orientation + 1) % 8))));
+            await settle(capture);
+            return over is null ? string.Empty : scene.HoverDetailText;
         }
 
-        var found = actions.Select(action => (Action: action, Result: action.Engine(scene.State))).FirstOrDefault(pair => pair.Result.Sighted.Count > 0);
-        if (found.Result is null)
+        // Ordre de marche par un clic sur la case visée, rejoué pas à pas (horloge arrêtée) : rend le résultat attendu du
+        // moteur sur l'état d'avant le clic et, pour chaque pas montré, les unités non-Joueur montrées, celles marquées « ! »
+        // au dessin, et le bandeau d'événements.
+        async Task<(WalkResult Expected, List<(string Shown, string Marked, string Events)> Frames)> WalkTo(UnitId walker, GridPosition cell, string capture)
         {
-            check(false, $"découverte par la vue après une action : aucune des {actions.Count} actions d'un soldat au départ ne fait repérer une unité (données provisoires à revoir)");
-        }
-        else
-        {
-            Click(root, Aim(scene, scene.View.Units.Single(unit => unit.Id == found.Action.Unit).Position));
-            await settle("observation-decouverte-selection");
-            (UnitActionResult seen, bool seenSame) = await Act(found.Action.Engine, () => PressKey(root, found.Action.Key, found.Action.Key), "observation-decouverte");
-            string ids = string.Join(", ", seen.Sighted.Select(unit => unit.Id));
-            bool marked = seen.Sighted.All(unit => scene.SpottedDrawn.Contains(unit.Id));
-            bool headline = ui.EventPanel.Visible && ui.EventHeadline.Text.StartsWith(ids, StringComparison.Ordinal)
-                && ui.EventHeadline.Text.Contains($"par la vue de {seen.Unit}", StringComparison.Ordinal);
-            KnownUnit target = scene.View.Units.Single(unit => unit.Id == seen.Sighted[0].Id);
-            float top = target.Condition == UnitCondition.Dead ? scene.CorpseHeightMm : target.HeightMm;
-            Vector2? over = PointOnVolume(scene, target, top, point => scene.PickedUnitAt(point)?.Id == target.Id);
-            Move(root, scene.BoardArea.Position + new Vector2(4f, 4f));
-            if (over is Vector2 hover)
+            WalkResult expected = BattleRules.OrderWalk(scene.State, walker, cell);
+            scene.ReplayClockRunning = false;
+            Click(root, Aim(scene, cell));
+            await settle($"{capture}-pas-1");
+            var frames = new List<(string Shown, string Marked, string Events)>();
+            while (scene.Replaying && frames.Count <= expected.Steps.Count)
             {
-                Move(root, hover);
+                frames.Add((Ids(scene.DisplayedUnits.Where(unit => unit.Side != Side.Player)),
+                    string.Join(" ", scene.SpottedDrawn.Select(id => id.Value).Order()), scene.EventsText));
+                scene.AdvanceReplay();
+                await settle(scene.Replaying ? $"{capture}-pas-{frames.Count + 1}" : capture);
             }
 
-            await settle("observation-decouverte-survol");
-            string source = scene.HoverDetailText.Split('\n').FirstOrDefault(line => line.StartsWith("Source : ", StringComparison.Ordinal)) ?? string.Empty;
-            check(seenSame && marked && headline && source.Contains("vue", StringComparison.Ordinal),
-                $"découverte par la vue : {found.Action.Unit}, {found.Action.Label} : {ids} {(seen.Sighted.Count > 1 ? "repérées" : "repérée")} ; même résultat que le moteur ; bandeau « {ui.EventHeadline.Text} », repère « ! » dessiné ({(marked ? "oui" : "NON")}), message au journal ; survol de {target.Id} : « {source} »");
+            scene.ReplayClockRunning = true;
+            return (expected, frames);
         }
 
-        // Marche interrompue : premier ordre d'un soldat, vers une case de sa zone, que le moteur interrompt par un ennemi repéré.
-        PressKey(root, Key.R, Key.R);
-        await settle("observation-interruption-r");
-        var search = Stopwatch.StartNew();
-        (UnitId Unit, GridPosition Cell, WalkResult Result)? interrupted = null;
-        foreach (KnownUnit unit in scene.View.Units.Where(unit => unit.Side == Side.Player && unit.Condition == UnitCondition.ConsciousFit).OrderBy(unit => unit.Id))
-        {
-            ReachableZone zone = BattleRules.ComputeReachableZone(scene.State, unit.Id);
-            foreach (GridPosition cell in zone.Cells.Where(cell => cell != unit.Position).OrderByDescending(cell => Math.Max(Math.Abs(cell.Column - unit.Position.Column), Math.Abs(cell.Row - unit.Position.Row))))
-            {
-                WalkResult walk = BattleRules.OrderWalk(scene.State, unit.Id, cell);
-                if (walk.Interruption is not null && TryAim(scene, cell) is not null)
-                {
-                    interrupted = (unit.Id, cell, walk);
-                    break;
-                }
+        // Chaque pas montré : unités de la vue après le pas, repères des seules unités repérées pendant ce pas, titre et
+        // message du pas, cause de l'interruption au seul pas où la marche s'arrête ; état final et journal du moteur.
+        bool Replayed(WalkResult expected, List<(string Shown, string Marked, string Events)> frames) =>
+            expected.Accepted && frames.Count == expected.Steps.Count && frames.Count > 0
+            && frames.Zip(expected.Steps).All(pair =>
+                pair.First.Shown == Ids(pair.Second.View.Units.Where(unit => unit.Side != Side.Player))
+                && pair.First.Marked == string.Join(" ", pair.Second.Sighted.Select(unit => unit.Id.Value).Order())
+                && pair.First.Events.StartsWith($"Relecture de l'ordre de {expected.Unit} : pas {pair.Second.Index + 1} sur {expected.Order!.Path!.Steps.Count}\n{pair.Second.Message}\n", StringComparison.Ordinal)
+                && pair.First.Events.Contains("\nMarche interrompue", StringComparison.Ordinal) == (expected.Interruption?.StepIndex == pair.Second.Index))
+            && !scene.Replaying && scene.LastResult == expected.Message && scene.Journal[^1] == expected.Message
+            && scene.View.Units.SequenceEqual(expected.State.ViewOf(Side.Player).Units, KnownUnitComparer.Instance);
 
-                if (search.Elapsed.TotalSeconds > 60)
-                {
-                    break;
-                }
-            }
+        // Objectif 1 : P2 avance dans le chemin vers (3,10) ; H2 apparaît au dernier pas, sans interruption.
+        await Restart("observation-objectif-1-r");
+        bool p2Picked = await Pick(p2, "observation-objectif-1-p2");
+        (WalkResult lane, List<(string Shown, string Marked, string Events)> laneFrames) = await WalkTo(p2, new GridPosition(3, 10), "observation-objectif-1-h2");
+        string laneHeadline = ui.EventHeadline.Text;
+        string laneDetails = ui.EventDetails.Text;
+        bool h2Marked = scene.SpottedDrawn.Contains(h2);
+        string h2Hover = await HoverOn(h2, "observation-objectif-1-survol-h2");
+        check(p2Picked && Replayed(lane, laneFrames) && lane.Interruption is null && lane.Order!.Path!.Steps.SequenceEqual([Direction.E, Direction.E])
+            && laneFrames.Select(frame => frame.Marked).SequenceEqual(["", "H2"]) && laneFrames[1].Events.Contains(" Pas 2 : H2 repérée (vue).\n", StringComparison.Ordinal)
+            && Known(scene.View.Units) == "H2[Sight]" && IsAt(scene, p2, new GridPosition(3, 10), Direction.E, 52, 96)
+            && laneHeadline == "Événements de l'ordre de P2 :" && laneDetails == "Pas 2 : H2 repérée (vue)." && h2Marked
+            && h2Hover == "H2 — Hostile\nconsciente apte, debout\nSource : vue",
+            $"objectif 1 : P2, puis (3,10) : relecture du pas 1 sans découverte, puis du pas 2, où H2 apparaît en (15,10), marquée « ! » (« Pas 2 : H2 repérée (vue). ») ; destination atteinte, sans interruption ; P2 en (3,10), 52 TU, 96 d'énergie ; bandeau « {laneHeadline} {laneDetails} » ; survol de H2 : « {h2Hover.Replace('\n', ' ')} » ({lane.Message})");
 
-            if (interrupted is not null || search.Elapsed.TotalSeconds > 60)
-            {
-                break;
-            }
-        }
+        // Objectifs 2, 3 et 8 : P1 longe la ferme vers (11,1) ; N1 au pas 1, le corps C1 au pas 2, sans interrompre ; H1 au
+        // pas 7, en (8,1), qui interrompt la marche ; H4, couché derrière le muret, jamais montré.
+        await Restart("observation-objectif-2-r");
+        bool p1Picked = await Pick(p1, "observation-objectif-2-p1");
+        (WalkResult skirt, List<(string Shown, string Marked, string Events)> skirtFrames) = await WalkTo(p1, new GridPosition(11, 1), "observation-objectif-3-interruption");
+        string skirtHeadline = ui.EventHeadline.Text;
+        string skirtDetails = ui.EventDetails.Text;
+        bool h1Marked = string.Join(" ", scene.SpottedDrawn.Select(id => id.Value).Order()) == "C1 H1 N1";
+        string h1Hover = await HoverOn(h1, "observation-objectif-2-survol-h1");
+        WalkInterruption? stop = skirt.Interruption;
+        check(p1Picked && Replayed(skirt, skirtFrames) && skirt.Order!.Path!.Steps.Count == 10 && skirt.Steps.Count == 7 && skirt.Steps.All(step => step.Outcome.Accepted)
+            && skirtFrames.Select(frame => frame.Marked).SequenceEqual(["N1", "C1", "", "", "", "", "H1"])
+            && skirtFrames.Take(6).All(frame => !Names(frame.Shown, "H1")) && skirtFrames.All(frame => !Names(frame.Shown, "H4"))
+            && stop is { StepIndex: 6 } && stop.Enemies.SequenceEqual([h1]) && skirtFrames[6].Events.Contains($" Pas 7 : H1 repérée (vue).\n{stop.Message}\n", StringComparison.Ordinal)
+            && skirtHeadline == "Marche de P1 interrompue au pas 7 sur 10 : ennemi repéré." && skirtDetails == stop.Message + "\nRessources restantes de P1 : 32 / 60 TU, 86 / 100 d'énergie.\nPas 1 : N1 repérée (vue).\nPas 2 : C1 repérée (vue).\nPas 7 : H1 repérée (vue)."
+            && Known(scene.View.Units) == "C1[Sight] H1[Sight] N1[Sight]" && IsAt(scene, p1, new GridPosition(8, 1), Direction.E, 32, 86)
+            && h1Marked && h1Hover == "H1 — Hostile\nconsciente apte, debout\nSource : vue",
+            $"objectifs 2, 3 et 8 : P1, puis (11,1) (10 pas prévus) : N1 repérée au pas 1, le corps C1 au pas 2, sans interruption ; au pas 7, en (8,1), H1 repérée, cause « {stop?.Message} » montrée à ce pas, la relecture s'arrête ; H4 jamais montrée ; 7 pas payés : P1 en (8,1), 32 TU, 86 d'énergie ; bandeau « {skirtHeadline} » puis « {skirtDetails.Replace('\n', ' ')} » ; N1, C1 et H1 marquées « ! » après la relecture ; survol de H1 : « {h1Hover.Replace('\n', ' ')} » ({skirt.Message})");
 
-        if (interrupted is not { } order)
-        {
-            check(false, $"marche interrompue : aucun ordre d'un soldat au départ, vers une case de sa zone, n'est interrompu par le moteur (recherche {search.Elapsed.TotalSeconds:0.0} s ; données provisoires à revoir)");
-            return;
-        }
+        // Objectifs 5, 7 et 4 : zone de P3 avant ; P4, agenouillé, ne se relève pas tout seul ; debout, il voit H3 par-dessus
+        // la caisse, et H3 le voit (vue Hostile, au débogage) ; la case de H3 sort de la zone de P3, qui ne le voit pas ;
+        // P4 agenouillé de nouveau : H3 disparaît, ne voit plus P4, et sa case revient dans la zone de P3.
+        await Restart("observation-objectif-5-r");
+        bool p3First = await Pick(p3, "observation-objectif-7-p3-avant");
+        bool zoneBefore = scene.Zone is { Accepted: true } zoneAtStart && zoneAtStart.Contains(h3Cell);
+        bool p4Picked = await Pick(p4, "observation-objectif-5-p4");
+        WalkResult notStanding = BattleRules.OrderWalk(scene.State, p4, new GridPosition(1, 8));
+        BattleState kneeling = scene.State;
+        Click(root, Aim(scene, new GridPosition(1, 8)));
+        await settle("observation-objectif-5-marche-refusee");
+        bool noAutoStand = notStanding.Refusal == BattleCommandRefusal.NotStanding && scene.LastResult == notStanding.Message && ReferenceEquals(scene.State, kneeling);
+        string refusal = scene.LastResult;
+        (UnitActionResult standUp, bool standUpSame) = await Act(state => BattleRules.ChangePosture(state, p4, Posture.Standing),
+            () => PressKey(root, Key.D, Key.D), "observation-objectif-5-p4-debout");
+        string standHeadline = ui.EventHeadline.Text;
+        bool h3Marked = scene.SpottedDrawn.Contains(h3);
+        string h3Hover = await HoverOn(h3, "observation-objectif-5-survol-h3");
+        Move(root, away);
+        Click(root, ui.DebugButton.GetGlobalRect().GetCenter());
+        Click(root, ui.SideButtons[Side.Hostile].GetGlobalRect().GetCenter());
+        await settle("observation-objectif-5-vue-hostile");
+        string hostileStanding = scene.ConsultedViewText;
+        Click(root, ui.DebugButton.GetGlobalRect().GetCenter());
+        await settle("observation-objectif-5-debogage-ferme");
+        check(p4Picked && noAutoStand && standUpSame && standUp.Accepted && standUp.Cost == new StepCost(4, 0) && Ids(standUp.Sighted) == "H3"
+            && standHeadline == "H3 repérée par la vue de P4." && h3Marked && h3Hover == "H3 — Hostile\nconsciente apte, debout\nSource : vue"
+            && IsAt(scene, p4, new GridPosition(1, 7), Direction.E, 56, 100) && Known(scene.View.Units) == "H3[Sight]"
+            && scene.State.ViewOf(Side.Hostile).Units.Any(unit => unit.Id == p4) && Names(hostileStanding, "P4") && Names(hostileStanding, "P3"),
+            $"objectif 5 : P4, agenouillé, puis (1,8) : « {refusal} » (pas de redressement automatique) ; touche D : debout (4 TU, 56 TU restantes), H3 repérée en (12,7) par-dessus la caisse, marquée « ! », bandeau « {standHeadline} », survol « {h3Hover.Replace('\n', ' ')} » ; débogage, vue Hostile : P3 et P4 vus (« {hostileStanding.Replace("\n", " / ", StringComparison.Ordinal)} »)");
+        bool p3Picked = await Pick(p3, "observation-objectif-7-zone-p3");
+        ReachableZone shared = BattleRules.ComputeReachableZone(scene.State, p3);
+        check(p3First && zoneBefore && p3Picked && scene.Zone is { Accepted: true } zoneShared && zoneShared.Cells.SequenceEqual(shared.Cells) && !shared.Contains(h3Cell)
+            && scene.FieldOfViewDrawn is { Facing: Direction.N } && Known(scene.View.Units) == "H3[Sight]" && scene.DrawnUnits.Any(unit => unit.Id == h3),
+            $"objectif 7 : au départ, la case {h3Cell} de H3 est dans la zone de P3 ; P4 debout voit H3 : P3, sélectionnée, champ de vision au nord, ne le voit pas, mais H3 reste dessinée (vue du camp) et sa case sort de la zone de P3 ({shared.Cells.Count} cases)");
+        bool p4Again = await Pick(p4, "observation-objectif-4-p4");
+        (UnitActionResult kneelAgain, bool kneelAgainSame) = await Act(state => BattleRules.ChangePosture(state, p4, Posture.Kneeling),
+            () => PressKey(root, Key.G, Key.G), "observation-objectif-4-p4-a-genou");
+        string kneelHeadline = ui.EventHeadline.Text;
+        string kneelDetails = ui.EventDetails.Text;
+        Click(root, ui.DebugButton.GetGlobalRect().GetCenter());
+        await settle("observation-objectif-4-vue-hostile");
+        string hostileKneeling = scene.ConsultedViewText;
+        Click(root, ui.DebugButton.GetGlobalRect().GetCenter());
+        bool p3Back = await Pick(p3, "observation-objectif-4-zone-p3");
+        check(p4Again && kneelAgainSame && kneelAgain.Accepted && kneelAgain.Cost == new StepCost(4, 0) && kneelAgain.Sighted.Count == 0 && kneelAgain.Disappeared.SequenceEqual([h3])
+            && kneelHeadline == "Événements de l'action de P4 :" && kneelDetails == "H3 n'est plus visible."
+            && Known(scene.View.Units).Length == 0 && scene.DrawnUnits.All(unit => unit.Id != h3)
+            && IsAt(scene, p4, new GridPosition(1, 7), Direction.E, 52, 100) && scene.View.Units.Single(unit => unit.Id == p4).Posture == Posture.Kneeling
+            && scene.State.ViewOf(Side.Hostile).Units.All(unit => unit.Id != p4) && !Names(hostileKneeling, "P4") && Names(hostileKneeling, "P3")
+            && p3Back && scene.Zone is { Accepted: true } zoneAfter && zoneAfter.Contains(h3Cell),
+            $"objectif 4 : P4, touche G : à genou derrière la caisse (4 TU, 52 TU restantes) ; « {kneelHeadline} {kneelDetails} », H3 n'est plus dessinée ; débogage, vue Hostile : P3 seul, P4 n'est plus vu (« {hostileKneeling.Replace("\n", " / ", StringComparison.Ordinal)} ») ; P3 : la case {h3Cell} revient dans sa zone (aucune mémoire)");
 
-        WalkInterruption stop = order.Result.Interruption!;
-        Click(root, Aim(scene, scene.View.Units.Single(unit => unit.Id == order.Unit).Position));
-        await settle("observation-interruption-selection");
-        scene.ReplayClockRunning = false;
-        Click(root, Aim(scene, order.Cell));
-        await settle("observation-interruption-pas-1");
-        var shown = new List<int>();
-        bool stopShown = false;
-        bool positions = true;
-        while (scene.Replaying && shown.Count <= order.Result.Steps.Count)
-        {
-            int index = scene.ReplayStep!.Value;
-            shown.Add(index);
-            stopShown |= index == stop.StepIndex && scene.EventsText.Contains($"Marche interrompue : {stop.Message}", StringComparison.Ordinal);
-            positions &= scene.DisplayedUnits.SingleOrDefault(unit => unit.Id == order.Unit)?.Position == order.Result.Steps[index].Outcome.State.Position;
-            scene.AdvanceReplay();
-            await settle($"observation-interruption-pas-{index + 2}");
-        }
-
-        scene.ReplayClockRunning = true;
-        int planned = order.Result.Order?.Path?.Steps.Count ?? order.Result.Steps.Count;
-        string expectedHeadline = $"Marche de {order.Unit} interrompue au pas {stop.StepIndex + 1} sur {planned} : ennemi repéré.";
-        check(shown.SequenceEqual(Enumerable.Range(0, stop.StepIndex + 1)) && order.Result.Steps.Count == stop.StepIndex + 1 && stopShown && positions
-            && scene.LastWalk?.Interruption is { } got && got.StepIndex == stop.StepIndex && got.Enemies.SequenceEqual(stop.Enemies) && scene.LastResult == order.Result.Message
-            && scene.Journal[^1] == order.Result.Message && ui.EventHeadline.Text == expectedHeadline
-            && ui.EventDetails.Text.StartsWith(stop.Message, StringComparison.Ordinal)
-            && stop.Enemies.All(enemy => scene.SpottedDrawn.Contains(enemy))
-            && scene.View.Units.SequenceEqual(order.Result.State.ViewOf(Side.Player).Units, KnownUnitComparer.Instance),
-            $"marche interrompue : {order.Unit} vers {order.Cell}, {planned} pas prévus ; relecture des pas {string.Join(", ", shown.Select(index => index + 1))}, arrêtée au pas {stop.StepIndex + 1} ({string.Join(", ", stop.Enemies)} repéré), cause « {stop.Message} » montrée à ce pas ; bandeau « {ui.EventHeadline.Text} », message et journal du moteur, repère « ! » sur l'ennemi");
+        // Objectif 6 : P3, face au nord, ne voit rien ; X deux fois (nord-est, puis est) : H3 découvert ; Z : H3 perdu.
+        await Restart("observation-objectif-6-r");
+        bool p3North = await Pick(p3, "observation-objectif-6-p3-nord");
+        bool northEmpty = scene.FieldOfViewDrawn is { Facing: Direction.N } && Known(scene.View.Units).Length == 0;
+        (UnitActionResult northEast, bool northEastSame) = await Act(state => BattleRules.Rotate(state, p3, Direction.NE),
+            () => PressKey(root, Key.X, Key.X), "observation-objectif-6-p3-nord-est");
+        bool nothingNorthEast = northEast.Sighted.Count == 0 && Known(scene.View.Units).Length == 0;
+        (UnitActionResult east, bool eastSame) = await Act(state => BattleRules.Rotate(state, p3, Direction.E),
+            () => PressKey(root, Key.X, Key.X), "observation-objectif-6-p3-est");
+        string eastHeadline = ui.EventHeadline.Text;
+        bool eastFov = scene.FieldOfViewDrawn is { Facing: Direction.E };
+        string h3East = await HoverOn(h3, "observation-objectif-6-survol-h3");
+        check(p3North && northEmpty && northEastSame && eastSame && northEast.Accepted && east.Accepted && nothingNorthEast && Ids(east.Sighted) == "H3"
+            && northEast.Cost == new StepCost(1, 0) && east.Cost == new StepCost(1, 0) && IsAt(scene, p3, new GridPosition(2, 5), Direction.E, 58, 100)
+            && eastFov && eastHeadline == "H3 repérée par la vue de P3." && scene.SpottedDrawn.Contains(h3) && h3East == "H3 — Hostile\nconsciente apte, debout\nSource : vue",
+            $"objectif 6 : P3, face au nord, champ de vision au nord, rien de connu ; touche X : nord-est (1 TU), rien ; touche X : est (1 TU, 58 TU restantes), champ de vision à l'est, H3 repérée dans la cour, bandeau « {eastHeadline} », survol « {h3East.Replace('\n', ' ')} »");
+        (UnitActionResult back, bool backSame) = await Act(state => BattleRules.Rotate(state, p3, Direction.NE),
+            () => PressKey(root, Key.Z, Key.Z), "observation-objectif-6-p3-retour");
+        check(backSame && back.Accepted && back.Disappeared.SequenceEqual([h3]) && Known(scene.View.Units).Length == 0 && scene.DrawnUnits.All(unit => unit.Id != h3)
+            && ui.EventDetails.Text == "H3 n'est plus visible.",
+            $"objectif 6 : touche Z : P3 revient au nord-est (1 TU) ; H3, hors de son champ, n'est plus dessinée (« {ui.EventDetails.Text} »), sans trace");
     }
 
     /// <summary>Coût d'une action tel que la rangée d'actions l'écrit, attendu en clair : « 4 TU », l'énergie si elle n'est pas nulle.</summary>
