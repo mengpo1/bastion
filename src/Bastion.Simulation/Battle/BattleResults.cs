@@ -57,12 +57,6 @@ public enum BattleSetupErrorCode
 
     /// <summary>Un libellé de relation est vide (QO-14).</summary>
     InvalidRelations,
-
-    /// <summary>
-    /// Garde d'incrément de la tranche I2 : le scénario fournit un barème de marche, mais une unité non-Joueur n'est
-    /// pas déclarée connue du Joueur ; « unités cachées prises en charge à la tranche I3 » (LOT-1P, livrable 4, §3).
-    /// </summary>
-    HiddenUnitsDeferredToI3,
 }
 
 /// <summary>Erreur de création : code, message en français et identifiants des unités en cause, dans l'ordre canonique.</summary>
@@ -110,8 +104,8 @@ public enum BattleCommandRefusal
     DestinationOutsideZone,
 
     /// <summary>
-    /// Ordre de marche dans une bataille créée sans barème de marche (garde d'incrément de la tranche I2). Ce motif
-    /// technique ne dépend que de l'absence de barème : il est contrôlé avant tout autre.
+    /// Zone ou ordre de marche dans une bataille créée sans barème de marche, comme les scénarios de la tranche I1. Ce
+    /// motif technique ne dépend que de l'absence de barème : il est contrôlé avant tout autre.
     /// </summary>
     NoMovementRules,
 }
@@ -302,20 +296,41 @@ public sealed class ReachableZone
 }
 
 /// <summary>
-/// Résultat d'un ordre de marche (<see cref="BattleRules.OrderWalk"/> ; M6-C09, M6-C10). Refusé, il ne porte aucun
-/// ordre exécuté et <see cref="State"/> est l'état d'entrée lui-même. Accepté, <see cref="Order"/> décrit, au sens de
-/// MEC-0003, le chemin planifié et ses pas exécutés sur l'état réel : un pas refusé arrête l'ordre sans rien modifier,
-/// et les pas précédents gardent leurs effets et leurs coûts (A9). Si aucun pas n'est exécuté, l'état est inchangé.
+/// Résultat d'un ordre de marche (<see cref="BattleRules.OrderWalk"/> ; M6-C09, M6-C10, M6-C12 à M6-C16). Refusé, il ne
+/// porte aucun ordre exécuté et <see cref="State"/> est l'état d'entrée lui-même. Accepté, <see cref="Order"/> décrit,
+/// au sens de MEC-0003, le chemin planifié et ses pas exécutés sur l'état réel, tels qu'ils sont communiqués au Joueur :
+/// un pas refusé arrête l'ordre sans déplacer l'unité ni rien débiter, et les pas précédents gardent leurs effets et
+/// leurs coûts (A9). <see cref="Steps"/> restitue chaque pas exécuté, avec ses effets sur la connaissance du Joueur
+/// (R2). Si aucun pas n'est accepté et qu'aucune connaissance ne change, l'état rendu est l'état d'entrée lui-même.
 /// </summary>
+/// <remarks>
+/// Rien de ce résultat ne dépend d'une unité que le Joueur ne connaît pas, sauf au moment et dans la mesure où une
+/// règle la lui révèle (M6-C16) : les pas, les motifs, les messages et la restitution sont ceux que le Joueur a le
+/// droit de connaître. Le résultat réel du contrôle des pas reste interne (<see cref="RealExecution"/>).
+/// </remarks>
 public sealed class WalkResult
 {
     internal WalkResult(BattleState state, UnitId unit, GridPosition destination, BattleCommandRefusal refusal, OrderOutcome? order)
+        : this(state, unit, destination, refusal, order, [], null)
+    {
+    }
+
+    internal WalkResult(
+        BattleState state,
+        UnitId unit,
+        GridPosition destination,
+        BattleCommandRefusal refusal,
+        OrderOutcome? order,
+        IReadOnlyList<WalkStepReport> steps,
+        PathOutcome? realExecution)
     {
         State = state;
         Unit = unit;
         Destination = destination;
         Refusal = refusal;
         Order = order;
+        Steps = new ValueList<WalkStepReport>(steps);
+        RealExecution = realExecution;
     }
 
     public BattleState State { get; }
@@ -328,10 +343,30 @@ public sealed class WalkResult
 
     public bool Accepted => Refusal == BattleCommandRefusal.None;
 
-    /// <summary>Ordre exécuté, au sens de MEC-0003 (chemin planifié, pas exécutés, état final de l'unité), ou <c>null</c> si l'ordre est refusé.</summary>
+    /// <summary>
+    /// Ordre exécuté, au sens de MEC-0003 (chemin planifié, pas exécutés, état final de l'unité), tel qu'il est
+    /// communiqué au Joueur, ou <c>null</c> si l'ordre est refusé. Un pas accepté y est identique au pas réel ; un pas
+    /// refusé y porte le motif que le Joueur peut connaître (voir <see cref="WalkStepReport.Outcome"/>).
+    /// </summary>
     public OrderOutcome? Order { get; }
 
-    /// <summary>Compte rendu, en français ; les coûts sont ceux que le moteur a débités.</summary>
+    /// <summary>
+    /// Restitution pas à pas (R2) : un élément par pas exécuté, accepté ou refusé, dans l'ordre ; vide si l'ordre est
+    /// refusé. Elle suffit à rejouer l'ordre sans lire l'état réel.
+    /// </summary>
+    public IReadOnlyList<WalkStepReport> Steps { get; }
+
+    /// <summary>
+    /// Résultat réel du contrôle des pas sur l'état réel, ou <c>null</c> si l'ordre est refusé. Interne : son dernier
+    /// motif peut dépendre d'une unité restée cachée (M6-C12 (a)).
+    /// </summary>
+    internal PathOutcome? RealExecution { get; }
+
+    /// <summary>
+    /// Compte rendu, en français ; les coûts sont ceux que le moteur a débités. Les événements de connaissance
+    /// (révélations par blocage, rencontres, disparitions) s'ajoutent à la fin, pas par pas ; sans événement, le texte
+    /// est celui de la tranche I2.
+    /// </summary>
     public string Message
     {
         get
@@ -346,7 +381,122 @@ public sealed class WalkResult
             StepOutcome[] done = execution.Steps.Where(step => step.Accepted).ToArray();
             int tu = done.Sum(step => step.Cost!.Value.Tu);
             int energy = done.Sum(step => step.Cost!.Value.Energy);
-            return $"{Unit} : {Order.Message} Pas exécutés : {done.Length} ; coût : {tu} TU, {energy} d'énergie.";
+            return $"{Unit} : {Order.Message} Pas exécutés : {done.Length} ; coût : {tu} TU, {energy} d'énergie."
+                + string.Concat(Steps.Select(step => step.KnowledgeEvents));
         }
     }
+}
+
+/// <summary>
+/// Portion physique d'un pas, dans l'ordre physique (matrice du LOT-1P, §3.5 ; M6-C12 (b), M6-C13, R2).
+/// </summary>
+public enum StepPortion
+{
+    /// <summary>Rotation préparatoire, au centre de la case de départ.</summary>
+    Rotation,
+
+    /// <summary>
+    /// Translation d'un pas orthogonal, ou première branche d'un pas diagonal, jusqu'au centre de la case intermédiaire
+    /// du passage retenu à la planification.
+    /// </summary>
+    FirstTranslation,
+
+    /// <summary>Seconde branche d'un pas diagonal, de la case intermédiaire à la case d'arrivée.</summary>
+    SecondTranslation,
+}
+
+/// <summary>
+/// Unité révélée au Joueur pendant un pas (M6-C12, M6-C13) : instantané tel que le Joueur la connaît à ce moment, avec
+/// la source de la révélation (<see cref="KnowledgeBasis.Obstruction"/> ou <see cref="KnowledgeBasis.Encounter"/>) et
+/// sans ressources, et portion du pas où elle survient (R2) : la première portion bloquée pour une obstruction, la
+/// première portion où l'unité est touchée pour une rencontre.
+/// </summary>
+public sealed record RevealedUnit(KnownUnit Unit, StepPortion Portion);
+
+/// <summary>
+/// Restitution d'un pas exécuté d'un ordre de marche (R2, M6-C12 à M6-C14), dans ce que le Joueur a le droit de
+/// connaître (M6-C16).
+/// </summary>
+/// <param name="Index">Rang du pas dans l'ordre, à partir de 0 : celui de ce pas dans <c>Order.Execution.Steps</c>.</param>
+/// <param name="Outcome">
+/// Résultat communiqué du pas ; <c>Outcome.State</c> est l'état de l'unité après le pas. Un pas accepté est identique au
+/// pas réel. Pour un pas refusé, c'est l'évaluation de MEC-0003 du même pas (même passage imposé, mêmes ressources)
+/// contre la carte et les seules unités conscientes visibles du Joueur après ce pas : toujours un refus, de même motif
+/// que le refus réel, sauf quand celui-ci tient à une unité restée cachée faute de TU ou d'énergie (M6-C12 (a), 1Q-QF1),
+/// où le Joueur reçoit « TU insuffisantes » ou « énergie insuffisante ».
+/// </param>
+/// <param name="Passage">
+/// Passage diagonal retenu par la planification du Joueur pour ce pas et figé pour l'exécution (A-6), ou <c>null</c>
+/// pour un pas orthogonal ; donné aussi pour un pas refusé, dont <c>Outcome.Passage</c> est vide. Il situe les branches
+/// d'un pas diagonal (<see cref="StepPortion"/>) : première branche vers la case voisine dans cette direction, seconde
+/// branche de celle-ci à la case d'arrivée. Donnée du plan du Joueur, elle ne dépend d'aucune unité cachée (M6-C16).
+/// </param>
+/// <param name="Encountered">
+/// Unités cachées rencontrées pendant ce pas accepté (M6-C13), source <see cref="KnowledgeBasis.Encounter"/>, dans
+/// l'ordre canonique ; vide pour un pas refusé.
+/// </param>
+/// <param name="RevealedByObstruction">
+/// Unités cachées révélées par le refus de ce pas (M6-C12), source <see cref="KnowledgeBasis.Obstruction"/>, toutes de la
+/// même portion bloquée, dans l'ordre canonique ; vide pour un pas accepté.
+/// </param>
+/// <param name="Disappeared">
+/// Identifiants des unités non-Joueur visibles avant le pas ou rencontrées pendant celui-ci qui ne sont plus visibles
+/// après lui (S12 : sans dernière position), dans l'ordre canonique.
+/// </param>
+/// <param name="View">Vue du Joueur après le pas.</param>
+public sealed record WalkStepReport(
+    int Index,
+    StepOutcome Outcome,
+    Direction? Passage,
+    IReadOnlyList<RevealedUnit> Encountered,
+    IReadOnlyList<RevealedUnit> RevealedByObstruction,
+    IReadOnlyList<UnitId> Disappeared,
+    SideView View)
+{
+    /// <summary>Compte rendu du pas, en français : celui de MEC-0003, suivi des événements de connaissance.</summary>
+    public string Message => Outcome.Message + KnowledgeEvents;
+
+    /// <summary>
+    /// Événements de connaissance du pas, en phrases précédées chacune d'une espace, ou chaîne vide. Ils ne citent que
+    /// des unités que la règle révèle ou que le Joueur connaissait.
+    /// </summary>
+    internal string KnowledgeEvents
+    {
+        get
+        {
+            int number = Index + 1;
+            var text = new System.Text.StringBuilder();
+            if (RevealedByObstruction.Count > 0)
+            {
+                text.Append($" Pas {number} : {Names(RevealedByObstruction.Select(unit => unit.Unit.Id))} "
+                    + $"{Agreed("révélée", RevealedByObstruction.Count)} par blocage ({Label(RevealedByObstruction[0].Portion)}).");
+            }
+
+            foreach (IGrouping<StepPortion, RevealedUnit> portion in Encountered.GroupBy(unit => unit.Portion).OrderBy(group => group.Key))
+            {
+                text.Append($" Pas {number} : {Names(portion.Select(unit => unit.Unit.Id))} "
+                    + $"{Agreed("rencontrée", portion.Count())} ({Label(portion.Key)}).");
+            }
+
+            if (Disappeared.Count > 0)
+            {
+                text.Append($" Pas {number} : {Names(Disappeared)} "
+                    + $"{(Disappeared.Count > 1 ? "ne sont plus visibles" : "n'est plus visible")}.");
+            }
+
+            return text.ToString();
+        }
+    }
+
+    private string Label(StepPortion portion) => portion switch
+    {
+        StepPortion.Rotation => "rotation",
+        StepPortion.FirstTranslation => Outcome.Direction.IsDiagonal() ? "première branche" : "translation",
+        StepPortion.SecondTranslation => "seconde branche",
+        _ => throw new ArgumentOutOfRangeException(nameof(portion), portion, "Portion inconnue."),
+    };
+
+    private static string Names(IEnumerable<UnitId> units) => string.Join(", ", units);
+
+    private static string Agreed(string participle, int count) => count > 1 ? participle + "s" : participle;
 }

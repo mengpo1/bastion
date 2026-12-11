@@ -50,10 +50,10 @@ public sealed record UnknownFixedTerrain(Side Observer, GridPosition Cell, Direc
 /// <see cref="BattleRules.Create"/>.
 /// </summary>
 /// <param name="MovementRules">
-/// Barème de la marche (MEC-0003), donnée facultative du scénario (garde d'incrément de la tranche I2, LOT-1P,
-/// livrable 4, §3). Sans barème, tout ordre de marche est refusé (<see cref="BattleCommandRefusal.NoMovementRules"/>)
-/// et des unités cachées sont admises, comme en I1. Avec un barème, toutes les unités non-Joueur doivent être déclarées
-/// connues du Joueur, sinon la création est refusée (<see cref="BattleSetupErrorCode.HiddenUnitsDeferredToI3"/>).
+/// Barème de la marche (MEC-0003), donnée facultative du scénario. Sans barème, toute demande de zone et tout ordre de
+/// marche sont refusés (<see cref="BattleCommandRefusal.NoMovementRules"/>), comme pour les scénarios de la tranche I1.
+/// Avec ou sans barème, des unités non-Joueur peuvent rester cachées au Joueur (1P-Q6 b, B-7) : la garde d'incrément de
+/// la tranche I2, qui imposait de les déclarer toutes, est supprimée en I3 (LOT-1S, mandat §4).
 /// </param>
 public sealed record BattleScenario(
     TacticalMap Map,

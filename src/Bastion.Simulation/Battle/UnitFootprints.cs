@@ -7,8 +7,12 @@ namespace Bastion.Simulation.Battle;
 /// Passage d'une unité au noyau géométrique exact (1P-Q4) : relation statique de deux emprises (classe 1, tranche I1 :
 /// <see cref="Footprint"/>, <see cref="ConvexPolygon"/>, <see cref="ContactGeometry.Classify"/>), chevauchement en
 /// translation (classe 2, T_o : <see cref="ContactGeometry.Translate"/>) et en rotation (classe 3 :
-/// <see cref="ContactGeometry.RotationOverlaps"/>), tranche I2. Aucune autre fonction du noyau n'est appelée. Le noyau
-/// n'est appelé que d'ici et reste interne (M6-I04, INV-3).
+/// <see cref="ContactGeometry.RotationOverlaps"/>), tranche I2 ; puis, tranche I3 (mandat LOT-1S, §9) : contacts au
+/// repos (<see cref="ContactGeometry.Classify"/>, contact ou chevauchement), contacts et instants de contact en
+/// translation (T_∩, donc T_c, de <see cref="ContactGeometry.Translate"/>), et contacts d'une rotation sans
+/// chevauchement (classe 4 : <see cref="ContactGeometry.RotationContacts"/>, dans son domaine validé, amplitude d'au
+/// plus quatre huitièmes ; une rotation qui chevauche n'y donne aucun angle, la classe 5 restant exclue). Aucune autre
+/// fonction du noyau n'est appelée. Le noyau n'est appelé que d'ici et reste interne (M6-I04, INV-3).
 /// </summary>
 /// <remarks>
 /// Convention de <c>StepGeometry</c> : x vers l'est, y vers le sud ; le centre de la case (c, l) est en
@@ -32,6 +36,62 @@ internal static class UnitFootprints
     /// <summary>Centre exact de la case.</summary>
     internal static Vec Center(GridPosition cell, int cellWidthMm) =>
         new((Rational)((long)cell.Column * cellWidthMm), (Rational)((long)cell.Row * cellWidthMm));
+
+    /// <summary>
+    /// Les emprises fermées se rencontrent-elles, par contact ou par chevauchement (classe 1 : intersection fermée non
+    /// vide, <see cref="StaticRelation.Separated"/> exclu) ? Relation du contact maintenu (M6-C14).
+    /// </summary>
+    internal static bool Meet(ConvexPolygon first, ConvexPolygon second) =>
+        ContactGeometry.Classify(first, second) != StaticRelation.Separated;
+
+    /// <summary>
+    /// Classe 3 : la rotation de l'emprise centrée sur <paramref name="cell"/>, du cap <paramref name="from"/> au cap
+    /// <paramref name="to"/> dans le sens donné, chevauche-t-elle l'intérieur de <paramref name="shape"/> ?
+    /// </summary>
+    internal static bool RotationOverlaps(
+        GridPosition cell, Direction from, Direction to, RotationSense sense, UnitBody body, int cellWidthMm, ConvexPolygon shape) =>
+        ContactGeometry.RotationOverlaps(Pose(cell, from, body, cellWidthMm), to, sense, shape);
+
+    /// <summary>
+    /// Classes 3 et 4 : l'emprise fermée rencontre-t-elle <paramref name="shape"/> à un angle de la rotation autre que
+    /// la pose de départ, poses intermédiaires et finale comprises ? Un chevauchement vaut rencontre : l'ensemble de ses
+    /// angles est ouvert dans l'amplitude, il contient donc des angles non nuls. Sinon, ce sont les angles de contact
+    /// exacts de <see cref="ContactGeometry.RotationContacts"/> (P-CE1), <see cref="RotationContactKind.StartPose"/>
+    /// exclu.
+    /// </summary>
+    internal static bool RotationMeetsAfterStart(
+        GridPosition cell, Direction from, Direction to, RotationSense sense, UnitBody body, int cellWidthMm, ConvexPolygon shape)
+    {
+        RotationContactResult contacts = ContactGeometry.RotationContacts(Pose(cell, from, body, cellWidthMm), to, sense, shape);
+        return contacts.Overlaps || contacts.Angles.Any(angle => angle.Kind != RotationContactKind.StartPose);
+    }
+
+    /// <summary>
+    /// Classe 2 : T_o ∩ [0, 1] ≠ ∅ pour la translation de l'emprise orientée selon <paramref name="heading"/>, du centre
+    /// de <paramref name="from"/> à celui de la case voisine <paramref name="to"/>.
+    /// </summary>
+    internal static bool TranslationOverlaps(
+        GridPosition from, GridPosition to, Direction heading, UnitBody body, int cellWidthMm, ConvexPolygon shape) =>
+        Translation(from, to, heading, body, cellWidthMm, shape).Overlaps;
+
+    /// <summary>
+    /// Classes 2 et 4 : T_∩ ∩ [0, 1], intervalle fermé, contient-il un instant de la portion, en excluant l'instant 0
+    /// si <paramref name="excludeStart"/> ? Contact et chevauchement comptent tous deux ; avec l'instant 0 exclu, il faut
+    /// que la borne supérieure de T_∩ ∩ [0, 1] soit strictement positive.
+    /// </summary>
+    internal static bool TranslationMeets(
+        GridPosition from, GridPosition to, Direction heading, UnitBody body, int cellWidthMm, ConvexPolygon shape, bool excludeStart)
+    {
+        ExactInterval meeting = Translation(from, to, heading, body, cellWidthMm, shape).Intersection;
+        return !meeting.IsEmpty && (!excludeStart || meeting.Upper.Sign > 0);
+    }
+
+    private static TranslationContact Translation(
+        GridPosition from, GridPosition to, Direction heading, UnitBody body, int cellWidthMm, ConvexPolygon shape) =>
+        ContactGeometry.Translate(
+            Polygon(from, heading, body, cellWidthMm),
+            Center(to, cellWidthMm) - Center(from, cellWidthMm),
+            shape);
 }
 
 /// <summary>

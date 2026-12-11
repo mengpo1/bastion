@@ -116,25 +116,19 @@ public class BattleMovementDevelopmentTests
     }
 
     /// <summary>
-    /// Garde d'incrément : avec un barème, une erreur par unité non-Joueur non déclarée, au code
-    /// <c>HiddenUnitsDeferredToI3</c>, rangée après les codes de la tranche I1, dont le message cite « unités cachées
-    /// prises en charge à la tranche I3 » ; sans barème, la même définition est admise.
+    /// Nom historique conservé pour la traçabilité du diff : la garde d'incrément de la tranche I2 est supprimée en I3
+    /// (LOT-1S, arbitrage du propriétaire du 5 décembre 2026). Avec un barème, des unités non-Joueur non déclarées, corps
+    /// compris, n'empêchent plus la création ; sans barème, la même définition est admise.
     /// </summary>
     [Fact]
     public void IncrementGuard_OneErrorPerUndeclaredNonPlayerUnit_CorpsesIncluded()
     {
         BattleCreation refused = BattleRules.Create(WalkScenario(MovementRules.Initial, "H3", "H2"));
-        Assert.Null(refused.State);
-        Assert.Equal(
-            [(BattleSetupErrorCode.HiddenUnitsDeferredToI3, "H2"), (BattleSetupErrorCode.HiddenUnitsDeferredToI3, "H3")],
-            Signature(refused.Errors));
-        Assert.All(refused.Errors, error => Assert.Contains("unités cachées prises en charge à la tranche I3", error.Message, StringComparison.Ordinal));
-        Assert.Equal(BattleSetupErrorCode.InvalidRelations + 1, BattleSetupErrorCode.HiddenUnitsDeferredToI3);
+        Assert.NotNull(refused.State);
+        Assert.Empty(refused.Errors);
 
         Assert.True(BattleRules.Create(WalkScenario(MovementRules.Initial, "H3", "H2") with { MovementRules = null }).Succeeded);
-        Assert.Equal(
-            [(BattleSetupErrorCode.HiddenUnitsDeferredToI3, "H2")],
-            Signature(BattleRules.Create(MainBattle() with { MovementRules = MovementRules.Initial }).Errors));
+        Assert.Empty(BattleRules.Create(MainBattle() with { MovementRules = MovementRules.Initial }).Errors);
     }
 
     /// <summary>

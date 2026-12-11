@@ -11,12 +11,15 @@ internal sealed record BattleCommands(
     Action ZoomIn,
     Action ZoomOut,
     Action ToggleFullscreen,
-    Action PointerLeftBoard);
+    Action PointerLeftBoard,
+    Action TerrainToggled);
 
 /// <summary>
 /// Interface de la scène de bataille (addendum correctif nº 2 du lot 1R) : message de résultat en haut à gauche,
 /// indicateur de tour et bouton DEBUG en haut à droite, bandeau d'unité en bas, panneau de débogage masqué par défaut
-/// sur le bord droit. Classe simple, sans script Godot : elle construit des nœuds Control sous une CanvasLayer et
+/// sur le bord droit. Depuis le lot 1S (tranche I3), un bandeau d'événements, posé sur le bandeau d'unité et masqué
+/// quand il n'a rien à dire, restitue la relecture d'un ordre, son interruption et ses événements de connaissance ; un
+/// bouton bascule du bandeau active le ciblage du terrain (<see cref="TerrainButton"/>). Classe simple, sans script Godot : elle construit des nœuds Control sous une CanvasLayer et
 /// garde leurs références ; la scène y écrit des textes déjà composés et reçoit les commandes par
 /// <see cref="BattleCommands"/>.
 /// </summary>
@@ -30,6 +33,9 @@ internal sealed class BattleInterface
 {
     internal const float BannerHeight = 120f; // HAUTEUR_BARRE
     internal const float Margin = 8f; // MARGE_BANDEAU
+
+    /// <summary>Retrait gauche du bandeau d'événements : la rose des vents, centrée à 42 px du coin bas gauche du plateau, reste visible.</summary>
+    private const float CompassClearance = 96f;
     internal const float IconSize = 48f; // TAILLE_ICONE
     internal const float IconGap = 16f; // ECART_ICONES
     internal const int FontSize = 18; // TAILLE_FONTE
@@ -58,6 +64,10 @@ internal sealed class BattleInterface
     private static readonly Color EnergyGaugeColor = new(0.95f, 0.75f, 0.30f);
 
     private const string ViewCaptionText = "Vue";
+
+    // Cadres du bouton du ciblage du terrain relâché : mode normal, ou mode terrain par Alt (ShowTargeting).
+    private StyleBoxFlat _terrainIdle = null!;
+    private StyleBoxFlat _terrainLit = null!;
 
     internal BattleInterface(Node owner, BattleCommands commands)
     {
@@ -107,6 +117,31 @@ internal sealed class BattleInterface
         TurnPanel.AddChild(Turn);
         Root.AddChild(TurnPanel);
 
+        // Bandeau d'événements (lot 1S), posé sur le bandeau d'unité, sur toute sa largeur sauf le coin de la rose des
+        // vents, qui reste visible ; comme le message du haut, il ne retient aucun clic. Ajouté avant le panneau de
+        // débogage, qui le recouvre quand il est ouvert.
+        EventPanel = new PanelContainer { Name = "Evenements", MouseFilter = Control.MouseFilterEnum.Ignore };
+        EventPanel.AddThemeStyleboxOverride("panel",
+            Box(MessageColor, border: ButtonColor with { A = 0.6f }, borderWidth: 0, borderTop: 2, contentX: 12f, contentY: 6f));
+        EventPanel.AnchorTop = 1f;
+        EventPanel.AnchorRight = 1f;
+        EventPanel.AnchorBottom = 1f;
+        EventPanel.OffsetLeft = CompassClearance;
+        EventPanel.OffsetRight = -Margin;
+        EventPanel.OffsetBottom = -BannerHeight - 4f;
+        EventPanel.OffsetTop = EventPanel.OffsetBottom;
+        EventPanel.GrowVertical = Control.GrowDirection.Begin;
+        var eventColumn = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        eventColumn.AddThemeConstantOverride("separation", 2);
+        EventHeadline = TextLabel(SmallFontSize + 1, autowrap: true);
+        EventHeadline.AddThemeColorOverride("font_color", BattleBoard.HoverColor);
+        EventDetails = TextLabel(SmallFontSize, autowrap: true);
+        eventColumn.AddChild(EventHeadline);
+        eventColumn.AddChild(EventDetails);
+        EventPanel.AddChild(eventColumn);
+        EventPanel.Visible = false;
+        Root.AddChild(EventPanel);
+
         DebugPanel = BuildDebugPanel(commands);
         Root.AddChild(DebugPanel);
 
@@ -129,6 +164,15 @@ internal sealed class BattleInterface
     internal Button DebugButton { get; }
 
     internal PanelContainer DebugPanel { get; }
+
+    /// <summary>Bandeau d'événements (lot 1S), au-dessus du bandeau d'unité ; masqué quand il est vide.</summary>
+    internal PanelContainer EventPanel { get; }
+
+    /// <summary>Titre du bandeau d'événements : relecture en cours, interruption, ou événements d'un ordre.</summary>
+    internal Label EventHeadline { get; }
+
+    /// <summary>Détail du bandeau d'événements : messages du moteur, ressources restantes.</summary>
+    internal Label EventDetails { get; }
 
     internal Label Hud { get; private set; } = null!;
 
@@ -181,10 +225,52 @@ internal sealed class BattleInterface
     /// <summary>Bloc des ressources, à droite du bandeau : la légende des commandes de vue doit rester avant lui.</summary>
     internal Control ResourcesBlock { get; private set; } = null!;
 
+    /// <summary>
+    /// Bouton bascule du ciblage du terrain (lot 1S, accessibilité des cases masquées), à droite des commandes de vue :
+    /// enfoncé, le mode terrain est actif ; relâché par défaut. Il montre aussi le mode effectif
+    /// (<see cref="ShowTargeting"/>) : bord jaune clair et pictogramme allumé dès que le mode est terrain, Alt comprise ;
+    /// fond bleu seulement quand il est enfoncé. Le bandeau reste visible quand le panneau de débogage couvre la mention
+    /// du plateau.
+    /// </summary>
+    internal Button TerrainButton { get; private set; } = null!;
+
+    /// <summary>Légende « Terrain », sous le bouton bascule du ciblage du terrain.</summary>
+    internal Label TerrainCaption { get; private set; } = null!;
+
+    /// <summary>Vrai quand le bouton bascule du ciblage du terrain est enfoncé.</summary>
+    internal bool TerrainPressed => TerrainButton.ButtonPressed;
+
+    /// <summary>Vrai quand le bouton du ciblage du terrain montre le mode terrain comme effectif (<see cref="ShowTargeting"/>).</summary>
+    internal bool TerrainShown { get; private set; }
+
+    /// <summary>Relâche ou enfonce le bouton du ciblage du terrain sans émettre sa commande (chargement d'une bataille).</summary>
+    internal void SetTerrainPressed(bool pressed)
+    {
+        TerrainButton.SetPressedNoSignal(pressed);
+        TerrainButton.QueueRedraw();
+    }
+
+    /// <summary>
+    /// Montre sur le bouton du ciblage du terrain le mode effectif, bouton ou Alt : en mode terrain, bord jaune clair (la
+    /// teinte du curseur) et pictogramme allumé, même bouton relâché ; sinon, bord blanc fin et pictogramme éteint. Le
+    /// fond enfoncé reste réservé au bouton enfoncé.
+    /// </summary>
+    internal void ShowTargeting(bool terrain)
+    {
+        TerrainShown = terrain;
+        StyleBoxFlat released = terrain ? _terrainLit : _terrainIdle;
+        TerrainButton.AddThemeStyleboxOverride("normal", released);
+        TerrainButton.AddThemeStyleboxOverride("hover", released);
+        TerrainButton.QueueRedraw();
+    }
+
     internal bool DebugVisible => DebugPanel.Visible;
 
     /// <summary>Texte du bloc d'identité du bandeau, ses lignes jointes.</summary>
     internal string IdentityText => $"{Identity.Text}\n{Details.Text}";
+
+    /// <summary>Texte du bandeau d'événements, titre puis détail, vide s'il est masqué.</summary>
+    internal string EventsText => EventPanel.Visible ? $"{EventHeadline.Text}\n{EventDetails.Text}" : string.Empty;
 
     /// <summary>Texte du bloc des ressources du bandeau, vide s'il est masqué.</summary>
     internal string ResourcesText =>
@@ -228,6 +314,15 @@ internal sealed class BattleInterface
         EnergyGauge.MaxValue = Math.Max(1f, energyMax);
         EnergyGauge.Value = energyValue;
         SetResourcesShown(true);
+    }
+
+    /// <summary>Bandeau d'événements : montré avec ce titre et ce détail, ou masqué si le titre est vide.</summary>
+    internal void ShowEvents(string headline, string details)
+    {
+        EventHeadline.Text = headline;
+        EventDetails.Text = details;
+        EventDetails.Visible = details.Length > 0;
+        EventPanel.Visible = headline.Length > 0;
     }
 
     /// <summary>Bandeau sans sélection : un texte d'invite remplace l'identité, et les ressources ne montrent rien.</summary>
@@ -445,6 +540,41 @@ internal sealed class BattleInterface
         ZoomInButton = buttons[2];
         ZoomOutButton = buttons[3];
         FullscreenButton = buttons[4];
+
+        // Bouton bascule du ciblage du terrain (lot 1S), à droite des commandes de vue, après le même écart que celui qui
+        // les sépare de la fin de tour ; aucune commande existante ne se déplace. Bascule à la Kowlting, comme le bouton
+        // DEBUG : relâché, voile sombre cerné de blanc et pictogramme éteint ; enfoncé, aplat bleu cerné de la teinte du
+        // curseur et pictogramme blanc. Alt tenue, bouton relâché : voile sombre cerné de la teinte du curseur et
+        // pictogramme blanc (ShowTargeting).
+        float terrainLeft = left + groupWidth + GroupGap;
+        TerrainButton = IconButton("BoutonCiblageTerrain",
+            "Ciblage du terrain : la case du sol sous le pointeur, devant les silhouettes (bascule) ; ou maintenir Alt (Option sur Mac)",
+            ViewButtonSize, button => DrawTerrain(button, TerrainShown));
+        TerrainButton.ToggleMode = true;
+        _terrainIdle = Box(VeilColor, border: TextColor, borderWidth: 1);
+        _terrainLit = Box(VeilColor, border: BattleBoard.HoverColor, borderWidth: 2);
+        ShowTargeting(false);
+        foreach (string state in new[] { "pressed", "hover_pressed" })
+        {
+            TerrainButton.AddThemeStyleboxOverride(state, Box(ButtonColor, border: BattleBoard.HoverColor, borderWidth: 2));
+        }
+
+        TerrainButton.Toggled += _ =>
+        {
+            TerrainButton.QueueRedraw();
+            commands.TerrainToggled();
+        };
+
+        // Comme pour le bouton DEBUG : un pointeur venu du plateau directement sur le bouton, sans passer par le fond du
+        // bandeau, n'y laisse aucune case survolée (le bandeau ne signale pas cette entrée), et la bascule ne relit pas
+        // la case sous une position périmée du pointeur.
+        TerrainButton.MouseEntered += commands.PointerLeftBoard;
+        PlaceCentered(TerrainButton, terrainLeft, viewTop, ViewButtonSize, ViewButtonSize);
+        banner.AddChild(TerrainButton);
+        TerrainCaption = TextLabel(SmallFontSize, text: "Terrain");
+        TerrainCaption.HorizontalAlignment = HorizontalAlignment.Center;
+        PlaceCentered(TerrainCaption, terrainLeft + (ViewButtonSize / 2f) - 40f, IconTop + IconSize + 4f, 80f, 24f);
+        banner.AddChild(TerrainCaption);
         return banner;
     }
 
@@ -609,6 +739,25 @@ internal sealed class BattleInterface
         {
             button.DrawLine(center - new Vector2(0f, arm), center + new Vector2(0f, arm), TextColor, width, antialiased: true);
         }
+    }
+
+    /// <summary>
+    /// Ciblage du terrain : le losange d'une case du sol, visée par une flèche qui descend jusqu'à son centre ; blanc quand
+    /// le mode terrain est effectif (<paramref name="lit"/>, bouton ou Alt), éteint sinon.
+    /// </summary>
+    private static void DrawTerrain(Button button, bool lit)
+    {
+        float side = button.Size.X;
+        Color color = lit ? TextColor : DimTextColor;
+        float width = side * 0.07f;
+        var center = new Vector2(side * 0.5f, side * 0.68f);
+        float half = side * 0.30f;
+        Vector2[] diamond = [center + new Vector2(-half, 0f), center + new Vector2(0f, -half / 2f), center + new Vector2(half, 0f), center + new Vector2(0f, half / 2f)];
+        button.DrawPolyline([.. diamond, diamond[0]], color, width, antialiased: true);
+        var top = new Vector2(center.X, side * 0.14f);
+        float head = side * 0.12f;
+        button.DrawLine(top, center - new Vector2(0f, head), color, width, antialiased: true);
+        button.DrawColoredPolygon([center, center + new Vector2(-head * 0.8f, -head), center + new Vector2(head * 0.8f, -head)], color);
     }
 
     /// <summary>Plein écran : quatre coins en équerre.</summary>

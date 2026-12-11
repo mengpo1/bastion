@@ -456,6 +456,9 @@ public class BattleWalkTests
     /// (c) Ordre des contrôles : P1 en (1,1) orientée N, H de 2 400 × 600 mm en (2,1), au contact. Le pas E exige une
     /// rotation que H bloque ; sa translation serait aussi refusée, comme le montre le même pas depuis l'orientation E.
     /// Le motif est celui de la rotation, contrôlée la première ; l'orientation N est conservée.
+    /// Adapté en I3 : en (b) et (c), les unités réelles restent identiques et la vue du Joueur ne gagne que H, de source
+    /// Obstruction, la révélation par obstruction de M6-C12 étant un effet distinct de la modification physique et des
+    /// ressources (mandat LOT-1S §5 ; arbitrage du propriétaire du 5 décembre 2026).
     /// </summary>
     [Fact]
     public void Behaviour8_M6C10_T1K66_T1K93_ARefusedStepChangesNothing_EarlierStepsKeepTheirEffects_NoFallback()
@@ -488,7 +491,7 @@ public class BattleWalkTests
         Assert.Equal([Direction.NE], blocked.Order!.Path!.Steps);
         StepOutcome refused = Assert.Single(blocked.Order.Execution!.Steps);
         Assert.Equal(StepRefusal.NoPracticablePassage, refused.Refusal);
-        AssertUnchanged(b, blocked.State);
+        AssertUnchangedButRevealed(b, blocked.State);
         AssertUnit(blocked.State, "P1", At(1, 1), Direction.N, 60, 100);
         WalkResult declared = BattleRules.OrderWalk(Begun(Walking(OpenMap(4, 3), p1, h)).State, Id("P1"), At(2, 0));
         Assert.Equal(Direction.E, Assert.Single(declared.Order!.Execution!.Steps).Passage);
@@ -504,8 +507,31 @@ public class BattleWalkTests
             WalkResult east = BattleRules.OrderWalk(c, Id("P1"), At(2, 1));
             Assert.Equal([Direction.E], east.Order!.Path!.Steps);
             Assert.Equal(expected, Assert.Single(east.Order.Execution!.Steps).Refusal);
-            AssertUnchanged(c, east.State);
+            AssertUnchangedButRevealed(c, east.State);
             AssertUnit(east.State, "P1", At(1, 1), facing, 60, 100);
+        }
+
+        // Unités réelles identiques ; vue du Joueur : celle d'avant, plus H de source Obstruction seule.
+        static void AssertUnchangedButRevealed(BattleState before, BattleState after)
+        {
+            Assert.Equal(before.Units, after.Units);
+            Assert.Equal(
+                (before.Turn, before.ActiveSide, before.Status, Observe(before.Map), Observe(before.Relations)),
+                (after.Turn, after.ActiveSide, after.Status, Observe(after.Map), Observe(after.Relations)));
+            SideView previous = before.ViewOf(Side.Player);
+            SideView seen = after.ViewOf(Side.Player);
+            Assert.Equal((previous.Observer, Observe(previous.Map)), (seen.Observer, Observe(seen.Map)));
+            Assert.Equal(Observe(previous.Units), Observe(seen.Units.Where(unit => unit.Id != Id("H"))));
+            KnownUnit revealed = Assert.Single(seen.Units, unit => unit.Id == Id("H"));
+            Assert.Equal([KnowledgeBasis.Obstruction], revealed.Bases);
+
+            // Description publique de H comparée champ par champ à l'unité réelle, plutôt qu'à une vue où H serait
+            // déclarée : cette référence ne passe pas par le code de projection de la vue qu'on contrôle.
+            BattleUnit real = after.Units.Single(unit => unit.Id == Id("H"));
+            Assert.Equal(
+                (real.Id, real.Side, real.Condition, real.Posture, real.Position, real.Orientation, real.Body.WidthMm, real.Body.DepthMm, real.Body.HeightMm),
+                (revealed.Id, revealed.Side, revealed.Condition, revealed.Posture, revealed.Position, revealed.Orientation, revealed.WidthMm, revealed.DepthMm, revealed.HeightMm));
+            Assert.Null(revealed.Resources);
         }
     }
 
@@ -514,10 +540,10 @@ public class BattleWalkTests
     // ------------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// Garde d'incrément (mandat §5.4 ; LOT-1P livrable 4 §3) : un scénario doté d'un barème doit déclarer connues du
-    /// Joueur toutes les unités non-Joueur, corps compris ; sinon la création est refusée, sans état, avec le code
-    /// explicite <c>HiddenUnitsDeferredToI3</c> pour chaque unité en cause, et aucune autre erreur. Une déclaration faite
-    /// à un autre camp ne suffit pas. Sans barème, la même définition est admise (scénarios d'I1).
+    /// Nom historique conservé pour la traçabilité du diff : la garde d'incrément de la tranche I2 est supprimée en I3
+    /// (LOT-1S, arbitrage du propriétaire du 5 décembre 2026). Un scénario doté d'un barème qui ne déclare pas connues du
+    /// Joueur toutes ses unités non-Joueur, corps compris, ou qui ne les déclare qu'à un autre camp, est désormais créé,
+    /// sans erreur. Sans barème, la même définition est admise (scénarios d'I1).
     /// </summary>
     [Fact]
     public void Guard_WithRules_EveryNonPlayerUnitMustBeDeclaredToThePlayer()
@@ -532,12 +558,8 @@ public class BattleWalkTests
         foreach (DeclaredKnowledge[] declarations in new DeclaredKnowledge[][] { [], toOthers, [Declare(Side.Player, "N1")] })
         {
             BattleCreation refused = BattleRules.Create(Scenario(OpenMap(5, 5), units, declarations) with { MovementRules = MovementRules.Initial });
-            Assert.Null(refused.State);
-            (BattleSetupErrorCode, string)[] expected = declarations.Any(d => d.Observer == Side.Player)
-                ? [(BattleSetupErrorCode.HiddenUnitsDeferredToI3, "H1")]
-                : [(BattleSetupErrorCode.HiddenUnitsDeferredToI3, "H1"), (BattleSetupErrorCode.HiddenUnitsDeferredToI3, "N1")];
-            Assert.Equal(expected, Signature(refused.Errors));
-            Assert.All(refused.Errors, error => Assert.False(string.IsNullOrWhiteSpace(error.Message)));
+            Assert.NotNull(refused.State);
+            Assert.Empty(refused.Errors);
             Assert.True(BattleRules.Create(Scenario(OpenMap(5, 5), units, declarations)).Succeeded);
         }
 
