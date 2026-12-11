@@ -222,7 +222,7 @@ public class BattleHiddenDevelopmentTests(ITestOutputHelper output)
     /// disparaît au pas 3, faute de second soldat.
     /// </summary>
     [Fact]
-    public void Trials4And8_SkirtedUnitMaintainedBySecondSoldier_ContactAtStartRevealsNothing()
+    public void Trials4And8_SkirtedUnitMaintainedBySecondSoldier_ContactAtStartKnownAtRest()
     {
         BattleState start = Begun(HiddenBattle()).State;
         Assert.Equal("H2[Contact] H4[Declared]", Known(start));

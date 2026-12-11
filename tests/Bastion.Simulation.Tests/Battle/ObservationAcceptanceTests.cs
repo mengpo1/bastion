@@ -17,11 +17,12 @@ namespace Bastion.Simulation.Tests.Battle;
 /// moteur/oracle est dans <see cref="ObservationParityTests"/>, les performances dans <see cref="ObservationPerformanceTests"/>.
 /// </para>
 /// <para>
-/// <b>Lectures retenues</b> (les plus littérales) : un ordre interrompu n'est pas qualifié de « mené à terme » ; on vérifie
-/// le nombre de pas exécutés, la position et les coûts, jamais <c>PathOutcome.Completed</c>. Le message d'une marche
-/// interrompue cite l'ennemi repéré (« le message le dit clairement », M7-C08). <see cref="UnitActionResult.Disappeared"/>
-/// ne liste que des unités connues avant l'action (sa documentation) : une unité seulement rencontrée pendant une rotation
-/// n'y est pas recherchée. Le coût rendu d'un refus <see cref="ActionRefusal.Blocked"/> n'est pas contrôlé (non précisé).
+/// <b>Lectures retenues</b> (les plus littérales) : un ordre interrompu n'est pas mené à terme : on vérifie le nombre de pas
+/// exécutés, la position et les coûts, et <c>PathOutcome.Completed</c> faux, <c>PathOutcome.Interrupted</c> vrai (décision
+/// d'intégration). Le message d'une marche interrompue cite l'ennemi repéré (« le message le dit clairement », M7-C08).
+/// <see cref="UnitActionResult.Disappeared"/> suit la règle de <see cref="WalkStepReport.Disappeared"/> (I3) : unités
+/// connues avant l'action ou rencontrées pendant la rotation, et plus connues après elle. Le coût rendu d'un refus
+/// <see cref="ActionRefusal.Blocked"/> n'est pas contrôlé (non précisé).
 /// </para>
 /// </remarks>
 public class ObservationAcceptanceTests
@@ -92,6 +93,7 @@ public class ObservationAcceptanceTests
         Assert.True(walk.Accepted, walk.Message);
         Assert.Equal([E, E], walk.Order!.Path!.Steps);
         Assert.Null(walk.Interruption);
+        Assert.Equal((false, true), (walk.Order.Execution!.Interrupted, walk.Order.Execution.Completed));
         Assert.Equal(2, walk.Steps.Count);
         Assert.Empty(walk.Steps[0].Sighted);
         KnownUnit h2 = Assert.Single(walk.Steps[1].Sighted);
@@ -125,6 +127,8 @@ public class ObservationAcceptanceTests
         Assert.Equal(7, walk.Steps.Count);
         Assert.Equal(7, walk.Order.Execution!.Steps.Count);
         Assert.All(walk.Steps, step => Assert.True(step.Outcome.Accepted));
+        Assert.Equal((true, false), (walk.Order.Execution.Interrupted, walk.Order.Execution.Completed));
+        Assert.DoesNotContain("atteinte", walk.Order.Message);
         WalkInterruption interruption = Assert.IsType<WalkInterruption>(walk.Interruption);
         Assert.Equal(6, interruption.StepIndex);
         Assert.Equal(["H1"], interruption.Enemies.Select(unit => unit.Value));
@@ -460,6 +464,26 @@ public class ObservationAcceptanceTests
     }
 
     /// <summary>
+    /// Portée qui n'est pas un multiple de la case (M7-C06 (2) ; ajouté après la relecture indépendante, qui a montré qu'un
+    /// préfiltre de portée réduit au centre de la cible passait toute la suite) : portée de 17 800 mm, cible à douze cases
+    /// (18 000 mm entre les axes) ; seuls des coins du dessus de la cible sont à portée (environ 17 703 mm) : elle est vue.
+    /// </summary>
+    [Fact]
+    public void Range_ReachedByCornersOnly_TheTargetIsSeen()
+    {
+        TacticalMap map = new TacticalMapBuilder(16, 3, 1500m).Build();
+        var oracle = new ObservationOracle(map);
+        BattleUnitSetup observer = Member("P", Side.Player, 0, 1, E, Custom(rangeMm: 17800));
+        BattleUnitSetup target = Member("H", Side.Hostile, 12, 1, W, Infantry);
+        AimCheck[] checks = oracle.Check(ObservedUnit.From(observer), ObservedUnit.From(target));
+        Assert.All(checks.Where(check => check.InRange), check => Assert.StartsWith("coin", check.Point));
+        Assert.Contains(checks, check => check.InRange && check.InField && check.Clear);
+
+        AssertSides(oracle, Start(map, [observer, target]), "H[Sight]");
+        AssertSides(oracle, Start(map, [observer with { Profile = Custom(rangeMm: 17600) }, target]), "");
+    }
+
+    /// <summary>
     /// Corps (M7-C06, M7-C08, M7-C09) : un mort et un inconscient Hostiles sont découverts à distance, quand la portée de P
     /// (5 000 mm) les atteint, au pas 2 ; un Neutre conscient au pas 3. Aucun n'interrompt la marche, qui va à son terme.
     /// </summary>
@@ -724,6 +748,36 @@ public class ObservationAcceptanceTests
         UnitActionResult oneEighth = Turn(state, "A", NE);
         Assert.True(oneEighth.Accepted);
         AssertOwn(oneEighth.State, "A", At(1, 1), NE, Posture.Standing, 2, 100);
+
+        // Ajouté après la relecture indépendante : l'ordre « ressources avant la place » n'était gardé ni pour les TU d'une
+        // rotation ni pour l'énergie d'une posture. R (profil long, demi-diagonale 761 mm) pivoterait de N vers E à travers
+        // H, cachée (x ≥ 2 200 mm) ; S, couchée (1 200 mm de large), chevaucherait G, cachée (x ≥ 2 000 mm). Faute de TU ou
+        // d'énergie : refus sans révélation ; témoins avec les ressources : Blocked, unité révélée par obstruction.
+        UnitProfile deep = Custom(standing: new UnitBody(600m, 1400m, 1800m));
+        BattleUnitSetup hiddenH = Member("H", Side.Hostile, 2, 1, N, body: new UnitBody(1600m, 600m, 1800m));
+        BattleUnitSetup pivot = Member("R", Side.Player, 1, 1, N, deep, resources: Resources(1, 100));
+        BattleState rotation = Start(Open(5, 3), [pivot, hiddenH]);
+        Assert.Equal("", Known(rotation));
+        UnitActionResult poorTurn = Turn(rotation, "R", E);
+        Assert.Equal((ActionRefusal.InsufficientTu, (StepCost?)new StepCost(2, 0)), (poorTurn.ActionRefusal, poorTurn.Cost));
+        Assert.Empty(poorTurn.RevealedByObstruction);
+        Assert.Equal("", Known(poorTurn.State));
+        UnitActionResult richTurn = Turn(Start(Open(5, 3), [pivot with { Resources = Resources(60, 100) }, hiddenH]), "R", E);
+        Assert.Equal(ActionRefusal.Blocked, richTurn.ActionRefusal);
+        Assert.Equal("H[Obstruction]", Known(richTurn.State));
+
+        UnitProfile tiring = Custom(postureCost: new StepCost(1, 5));
+        BattleUnitSetup hiddenG = Member("G", Side.Hostile, 2, 1, N, body: new UnitBody(2000m, 600m, 1800m));
+        BattleUnitSetup lying = Member("S", Side.Player, 1, 1, N, tiring, resources: Resources(60, 2));
+        BattleState posture = Start(Open(5, 3), [lying, hiddenG]);
+        Assert.Equal("", Known(posture));
+        UnitActionResult tired = Adopt(posture, "S", Posture.Prone);
+        Assert.Equal((ActionRefusal.InsufficientEnergy, (StepCost?)new StepCost(1, 5)), (tired.ActionRefusal, tired.Cost));
+        Assert.Empty(tired.RevealedByObstruction);
+        Assert.Equal("", Known(tired.State));
+        UnitActionResult rested = Adopt(Start(Open(5, 3), [lying with { Resources = Resources(60, 100) }, hiddenG]), "S", Posture.Prone);
+        Assert.Equal(ActionRefusal.Blocked, rested.ActionRefusal);
+        Assert.Equal("G[Obstruction]", Known(rested.State));
     }
 
     /// <summary>

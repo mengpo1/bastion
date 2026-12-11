@@ -9,13 +9,16 @@ namespace Bastion.Simulation.Tests.Battle;
 /// <summary>
 /// Performances de l'observation dans des situations représentatives (LOT-1T, contrat §5 ; mandat §13) : création, marche
 /// de 8 à 10 pas, rotation et changement de posture, mesurées une fois chacune (premier appel compris, donc compilation à
-/// la volée comprise) et écrites dans la sortie du test. Borne large, 2 s, pour la création, la rotation et le changement
-/// de posture, dont la perception fait l'essentiel du coût : le test signale une dérive grossière (recalcul complet
-/// quadratique répété, par exemple), il ne mesure pas finement. La marche est mesurée sans borne, comme dans
-/// <c>BattleHiddenDevelopmentTests.Timing_ZoneAndOrder_InTheHiddenBattle</c> : son coût vient surtout de la planification de
-/// MEC-0003 (zone atteignable), inchangée par le lot ; en compilation Debug, sur 30 × 30, elle dépasse déjà la seconde, et
-/// une borne de temps réel sur machine partagée rendrait le test instable (constaté à l'intégration : 2 s dépassées sous
-/// charge).
+/// la volée comprise) et écrites dans la sortie du test. Borne large, 2 s, pour la création, la rotation, le changement de
+/// posture et l'exécution d'une marche au chemin déjà planifié, dont la perception fait l'essentiel du coût : le test ne
+/// signale qu'une dérive grossière, de plusieurs ordres de grandeur ; il ne mesure pas finement. En particulier, il ne
+/// détecte PAS qu'une mise à jour incrémentale soit remplacée par un recalcul complet à chaque pas (quelques dizaines de
+/// millisecondes de plus sur ces cartes, relecture indépendante du LOT-1T) : l'égalité des deux calculs est gardée par
+/// <see cref="ObservationParityTests"/>, et leurs coûts sont écrits dans la sortie du test dense. L'ordre de marche complet
+/// est mesuré sans borne, comme dans <c>BattleHiddenDevelopmentTests.Timing_ZoneAndOrder_InTheHiddenBattle</c> : son coût
+/// vient surtout de la planification de MEC-0003 (zone atteignable), inchangée par le lot ; en compilation Debug, sur
+/// 30 × 30, elle dépasse déjà la seconde, et une borne de temps réel sur machine partagée rendrait le test instable
+/// (constaté à l'intégration : 2 s dépassées sous charge).
 /// </summary>
 public class ObservationPerformanceTests(ITestOutputHelper output)
 {
@@ -107,5 +110,66 @@ public class ObservationPerformanceTests(ITestOutputHelper output)
         Assert.True(turn.Accepted);
         UnitActionResult kneel = Measure("30 × 30, P07 agenouillé", () => BattleRules.ChangePosture(turn.State, Id("P07"), Posture.Kneeling));
         Assert.True(kneel.Accepted);
+    }
+
+    /// <summary>
+    /// Bataille dense (scénario de la relecture indépendante) : 30 × 30, caisses et blocs pleins réguliers, mur de clôture ;
+    /// 12 soldats face à 12 Hostiles à courte distance, 2 Neutres, tous à champ de 360° : des dizaines de paires vues.
+    /// Création ; calcul complet et mise à jour incrémentale de la perception (sans borne, pour comparaison) ; exécution
+    /// d'une marche au chemin déjà planifié ; demi-tour ; changement de posture.
+    /// </summary>
+    [Fact]
+    public void DenseBattle_360Degrees_ManyPairsSeen_WithinTheBound()
+    {
+        var builder = new TacticalMapBuilder(30, 30, 1500m);
+        for (int column = 0; column < 30; column++)
+        {
+            for (int row = 0; row < 30; row++)
+            {
+                if (column % 4 == 2 && row % 4 == 2)
+                {
+                    builder.Block(At(column, row), ObservationScenario.CrateHeightMm);
+                }
+                else if (column % 6 == 4 && row % 5 == 3)
+                {
+                    builder.Block(At(column, row));
+                }
+            }
+        }
+
+        for (int column = 3; column <= 20; column++)
+        {
+            builder.AddWall(At(column, 14), Direction.S, WallType.Standard);
+        }
+
+        UnitProfile wide = ObservationScenario.Infantry with { FieldOfViewDegrees = 360 };
+        var units = new List<BattleUnitSetup>();
+        for (int index = 0; index < 12; index++)
+        {
+            units.Add(Member($"P{index:00}", Side.Player, 9 + (index % 4 * 2), 9 + (index / 4 * 2), (Direction)(index % 8), wide));
+            units.Add(Member($"H{index:00}", Side.Hostile, 9 + (index % 4 * 2), 18 + (index / 4 * 2), (Direction)((index + 3) % 8), wide));
+        }
+
+        units.Add(Member("N1", Side.Neutral, 4, 14, Direction.S, wide));
+        units.Add(Member("N2", Side.Neutral, 24, 15, Direction.N, wide));
+        BattleScenario scenario = NewScenario(builder.Build(), units);
+
+        BattleCreation creation = Measure("dense, création", () => BattleRules.Create(scenario));
+        Assert.True(creation.Succeeded, BattleTestData.Describe(creation.Errors));
+        BattleState state = BattleRules.Begin(creation.State!).State;
+        output.WriteLine($"  paires vues : {state.Perception.Sightings.Count} ; contacts : {state.Perception.Contacts.Count}");
+        Assert.True(state.Perception.Sightings.Count >= 20, "scénario dense : au moins vingt paires vues attendues.");
+        Measure("dense, calcul complet de la perception", () => Perception.Compute(state.Map, state.Units), bounded: false);
+        Measure("dense, mise à jour incrémentale (P05)", () => state.Perception.Update(state.Map, state.Units, Id("P05")), bounded: false);
+
+        BattleWalk.WalkPlan plan = BattleWalk.Plan(state, Id("P05"), At(12, 7))!;
+        WalkResult walk = Measure("dense, exécution d'une marche au chemin planifié", () => BattleWalk.Execute(state, Id("P05"), At(12, 7), plan));
+        output.WriteLine($"  pas exécutés : {walk.Steps.Count}");
+        Assert.True(walk.Accepted, walk.Message);
+        Assert.NotEmpty(walk.Steps);
+        UnitActionResult turn = Measure("dense, demi-tour de P05", () => BattleRules.Rotate(state, Id("P05"), Direction.NE));
+        Assert.True(turn.Accepted, turn.Message);
+        UnitActionResult kneel = Measure("dense, P06 agenouillé", () => BattleRules.ChangePosture(state, Id("P06"), Posture.Kneeling));
+        Assert.True(kneel.Accepted, kneel.Message);
     }
 }

@@ -97,7 +97,7 @@ public class BattleHiddenAcceptanceTests
     /// puis disparaît quand P2 s'éloigne de nouveau (vers l'ouest : le demi-tour vers l'est balaierait le garde).
     /// </summary>
     [Fact]
-    public void Behaviours9_10_PA1_22_34_37_46_StaticContactOfASecondSoldier_MaintainsButNeverReveals()
+    public void Behaviours9_10_PA1_22_34_37_46_StaticContactOfASecondSoldier_KnownAtRestAndMaintained()
     {
         BattleUnitSetup p2 = Soldier("P2", 3, 3, E, Wide);
         BattleUnitSetup garde = Foe("Garde", 3, 2, W);
@@ -405,7 +405,7 @@ public class BattleHiddenAcceptanceTests
     /// inchangé.
     /// </summary>
     [Fact]
-    public void LOT1P_PA1_18_24_26_49_InitialInstantContactRevealsNothing_ProlongedContactAndFrontalArrivalAreEncounters()
+    public void LOT1P_PA1_18_24_26_49_ContactAtRestKnownFromCreation_FrontalArrivalIsAnEncounter()
     {
         BattleUnitSetup longe = Foe("Longe", 3, 2, E, Wide);
         Vec[] target = Shape(longe);
@@ -601,7 +601,7 @@ public class BattleHiddenAcceptanceTests
     /// dès la création) pour (2) : H touchant P1 au repos, il est connu par contact dès la création ; le plan, établi sur
     /// une vue qui le connaît, le contourne, et rien n'est révélé par obstruction ; le pas glissant le long de H, depuis
     /// l'état initial, le laisse visible par contact, sans rencontre ni disparition. La fin d'une obstruction relayée par
-    /// un contact est couverte par <see cref="Behaviours9_10_PA1_22_34_37_46_StaticContactOfASecondSoldier_MaintainsButNeverReveals"/>.
+    /// un contact est couverte par <see cref="Behaviours9_10_PA1_22_34_37_46_StaticContactOfASecondSoldier_KnownAtRestAndMaintained"/>.
     /// </summary>
     [Fact]
     public void Behaviours2_9_10_M6C12b_M6C14_UnitVisibleBeforeTheStep_NotRevealedAgainByBlocking_KeptByItsRevealersContact()
@@ -662,7 +662,7 @@ public class BattleHiddenAcceptanceTests
     /// (avant : H restait visible par le seul contact de Q, dans les trois états).
     /// </summary>
     [Fact]
-    public void M6C14_1PQ11_LiteralReading_APlayerUnitInAnyCondition_MaintainsARevealedUnitByContact()
+    public void M6C14_1PQ11_ReplacedByM7C07_OnlyAConsciousPlayerUnitMakesAUnitKnownByContact()
     {
         (UnitCondition Condition, Posture Posture)[] maintainers =
             [(UnitCondition.ConsciousUnfit, Posture.Kneeling), (UnitCondition.Unconscious, Posture.Prone), (UnitCondition.Dead, Posture.Prone)];

@@ -583,8 +583,9 @@ public sealed class WalkResult
     /// Ordre exécuté, au sens de MEC-0003 (chemin planifié, pas exécutés, état final de l'unité), tel qu'il est
     /// communiqué au Joueur, ou <c>null</c> si l'ordre est refusé. Un pas accepté y est identique au pas réel ; un pas
     /// refusé y porte le motif que le Joueur peut connaître (voir <see cref="WalkStepReport.Outcome"/>). Après une
-    /// <see cref="Interruption"/>, les pas exécutés sont tous acceptés mais la destination n'est pas atteinte : son
-    /// <c>Message</c> de MEC-0003 ne vaut pas compte rendu, et <see cref="Message"/> donne l'interruption.
+    /// <see cref="Interruption"/>, les pas exécutés sont tous acceptés mais la destination n'est pas atteinte :
+    /// <see cref="PathOutcome.Interrupted"/> est vrai, <see cref="PathOutcome.Completed"/> faux, et
+    /// <see cref="Message"/> donne l'interruption.
     /// </summary>
     public OrderOutcome? Order { get; }
 

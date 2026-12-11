@@ -186,7 +186,8 @@ internal static class BattleWalk
         }
 
         bool unchanged = !realSteps.Any(step => step.Accepted) && current.Obstructions.SequenceEqual(state.Obstructions);
-        var order = new OrderOutcome(destination, plan.Path, new PathOutcome(position, toldSteps), position);
+        bool interrupted = interruption is not null;
+        var order = new OrderOutcome(destination, plan.Path, new PathOutcome(position, toldSteps, interrupted), position);
         return new WalkResult(
             unchanged ? state : current,
             unit,
@@ -194,7 +195,7 @@ internal static class BattleWalk
             BattleCommandRefusal.None,
             order,
             reports,
-            new PathOutcome(position, realSteps),
+            new PathOutcome(position, realSteps, interrupted),
             interruption);
     }
 
