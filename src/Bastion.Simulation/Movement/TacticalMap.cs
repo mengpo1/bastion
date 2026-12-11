@@ -6,19 +6,40 @@ namespace Bastion.Simulation.Movement;
 /// infranchissables et des murs placés sur les arêtes entre les cases. Immuable ; se construit avec
 /// <see cref="TacticalMapBuilder"/>.
 /// </summary>
+/// <remarks>
+/// MEC-0007 (observation tactique) ajoute une hauteur à chaque case infranchissable, pour la seule ligne de vue : un bloc
+/// bas (muret, caisse) reste infranchissable à la marche, dont le contrôle en plan est inchangé (MEC-0003), mais il ne
+/// masque pas la vue au-dessus de sa hauteur. Sans hauteur donnée, un bloc et un mur ont la hauteur pleine
+/// <see cref="FullHeightMm"/>.
+/// </remarks>
 public sealed class TacticalMap
 {
+    /// <summary>
+    /// Hauteur pleine d'un obstacle fixe, en millimètres : la hauteur d'étage fixe de 3 000 mm (R-6). C'est la hauteur de tout
+    /// mur et de toute case infranchissable sans hauteur explicite (MEC-0007).
+    /// </summary>
+    public const int FullHeightMm = 3000;
+
     private readonly TerrainType[,] _terrain;
     private readonly bool[,] _blocked;
+    private readonly int[,] _blockHeights;
     private readonly Dictionary<WallEdge, WallType> _walls;
 
-    internal TacticalMap(int columns, int rows, int cellWidthMm, TerrainType[,] terrain, bool[,] blocked, Dictionary<WallEdge, WallType> walls)
+    internal TacticalMap(
+        int columns,
+        int rows,
+        int cellWidthMm,
+        TerrainType[,] terrain,
+        bool[,] blocked,
+        int[,] blockHeights,
+        Dictionary<WallEdge, WallType> walls)
     {
         Columns = columns;
         Rows = rows;
         CellWidthMm = cellWidthMm;
         _terrain = terrain;
         _blocked = blocked;
+        _blockHeights = blockHeights;
         _walls = walls;
     }
 
@@ -43,6 +64,16 @@ public sealed class TacticalMap
     {
         RequireInside(cell);
         return _blocked[cell.Column, cell.Row];
+    }
+
+    /// <summary>
+    /// Hauteur de l'obstacle qui occupe la case, en millimètres, de 1 à <see cref="FullHeightMm"/>, ou 0 pour une case
+    /// franchissable (MEC-0007). Elle ne sert qu'à la ligne de vue.
+    /// </summary>
+    public int BlockHeightMm(GridPosition cell)
+    {
+        RequireInside(cell);
+        return _blockHeights[cell.Column, cell.Row];
     }
 
     /// <summary>Mur sur l'arête entre deux cases voisines orthogonales, ou <c>null</c>.</summary>
@@ -79,6 +110,7 @@ public sealed class TacticalMapBuilder
     private readonly int _cellWidthMm;
     private readonly TerrainType[,] _terrain;
     private readonly bool[,] _blocked;
+    private readonly int[,] _blockHeights;
     private readonly Dictionary<WallEdge, WallType> _walls = new();
 
     public TacticalMapBuilder(int columns, int rows, decimal cellWidthMm)
@@ -100,6 +132,7 @@ public sealed class TacticalMapBuilder
         _rows = rows;
         _terrain = new TerrainType[columns, rows];
         _blocked = new bool[columns, rows];
+        _blockHeights = new int[columns, rows];
         for (int column = 0; column < columns; column++)
         {
             for (int row = 0; row < rows; row++)
@@ -117,10 +150,27 @@ public sealed class TacticalMapBuilder
         return this;
     }
 
-    public TacticalMapBuilder Block(GridPosition cell)
+    /// <summary>Rend la case infranchissable, avec un obstacle de hauteur pleine (<see cref="TacticalMap.FullHeightMm"/>).</summary>
+    public TacticalMapBuilder Block(GridPosition cell) => Block(cell, TacticalMap.FullHeightMm);
+
+    /// <summary>
+    /// Rend la case infranchissable, avec un obstacle de la hauteur donnée, en millimètres entiers, de 1 à
+    /// <see cref="TacticalMap.FullHeightMm"/> (MEC-0007) : un bloc bas (muret, caisse) masque la vue jusqu'à sa hauteur
+    /// seulement. La marche le traite comme toute case infranchissable (MEC-0003).
+    /// </summary>
+    public TacticalMapBuilder Block(GridPosition cell, int heightMm)
     {
         RequireInside(cell);
+        if (heightMm < 1 || heightMm > TacticalMap.FullHeightMm)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(heightMm),
+                heightMm,
+                $"La hauteur d'un obstacle doit être comprise entre 1 et {TacticalMap.FullHeightMm} mm.");
+        }
+
         _blocked[cell.Column, cell.Row] = true;
+        _blockHeights[cell.Column, cell.Row] = heightMm;
         return this;
     }
 
@@ -146,7 +196,14 @@ public sealed class TacticalMapBuilder
     }
 
     public TacticalMap Build() =>
-        new(_columns, _rows, _cellWidthMm, (TerrainType[,])_terrain.Clone(), (bool[,])_blocked.Clone(), new Dictionary<WallEdge, WallType>(_walls));
+        new(
+            _columns,
+            _rows,
+            _cellWidthMm,
+            (TerrainType[,])_terrain.Clone(),
+            (bool[,])_blocked.Clone(),
+            (int[,])_blockHeights.Clone(),
+            new Dictionary<WallEdge, WallType>(_walls));
 
     private bool Inside(GridPosition cell) =>
         cell.Column >= 0 && cell.Column < _columns && cell.Row >= 0 && cell.Row < _rows;

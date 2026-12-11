@@ -100,6 +100,34 @@ public static class BattleRules
         return BattleWalk.Order(state, unit, destination);
     }
 
+    /// <summary>
+    /// Changement de posture d'une unité du Joueur vers <paramref name="posture"/> (MEC-0007, M7-C03) : une action
+    /// distincte, directe entre deux quelconques des trois postures, payée selon le profil de l'unité. Refus de commande,
+    /// dans cet ordre : ceux de <see cref="CheckSelection"/>, puis <see cref="BattleCommandRefusal.NoProfile"/>. Refus de
+    /// l'action, dans cet ordre, sans coût ni modification de l'unité : posture inchangée ; TU, puis énergie
+    /// insuffisantes, sans révélation ; place insuffisante pour le volume de la nouvelle posture, avec révélation par
+    /// obstruction des unités cachées en cause. Acceptée : volume, hauteur des yeux et perception de tous les camps sont
+    /// actualisés.
+    /// </summary>
+    public static UnitActionResult ChangePosture(BattleState state, UnitId unit, Posture posture)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        throw new NotImplementedException("MEC-0007 : à réaliser par le moteur.");
+    }
+
+    /// <summary>
+    /// Rotation volontaire sur place d'une unité du Joueur vers <paramref name="orientation"/> (MEC-0007, M7-C04), payée
+    /// par huitième de tour selon son profil. Refus de commande comme <see cref="ChangePosture"/>. Refus de l'action,
+    /// dans cet ordre, sans coût ni modification de l'unité : orientation inchangée ; TU insuffisantes, sans
+    /// révélation ; volume balayé bloqué dans le sens retenu, avec révélation par obstruction des unités cachées en
+    /// cause. Acceptée : orientation et perception de tous les camps sont actualisées.
+    /// </summary>
+    public static UnitActionResult Rotate(BattleState state, UnitId unit, Direction orientation)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        throw new NotImplementedException("MEC-0007 : à réaliser par le moteur.");
+    }
+
     /// <summary>Message d'une commande refusée, en français.</summary>
     public static string RefusalMessage(BattleCommandRefusal refusal) => refusal switch
     {
@@ -148,6 +176,7 @@ public static class BattleRules
         BattleCommandRefusal.NotStanding => "posture non debout",
         BattleCommandRefusal.DestinationOutsideZone => "destination hors de la zone atteignable",
         BattleCommandRefusal.NoMovementRules => "marche indisponible, le scénario ne fournit aucun barème de marche",
+        BattleCommandRefusal.NoProfile => "action indisponible, le scénario ne fournit aucun profil pour cette unité",
         BattleCommandRefusal.None => "aucun refus",
         _ => throw new ArgumentOutOfRangeException(nameof(refusal), refusal, "Refus inconnu."),
     };

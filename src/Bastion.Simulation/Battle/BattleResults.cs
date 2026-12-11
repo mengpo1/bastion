@@ -57,6 +57,15 @@ public enum BattleSetupErrorCode
 
     /// <summary>Un libellé de relation est vide (QO-14).</summary>
     InvalidRelations,
+
+    /// <summary>
+    /// Profil invalide (MEC-0007) : nom de type vide, hauteur des yeux hors de 1 à la hauteur du volume, champ de vision
+    /// autre que 90, 180, 270 ou 360 degrés, portée ou coût négatifs.
+    /// </summary>
+    InvalidProfile,
+
+    /// <summary>Le volume de l'unité n'est pas celui que son profil donne pour sa posture (MEC-0007).</summary>
+    BodyInconsistentWithProfile,
 }
 
 /// <summary>Erreur de création : code, message en français et identifiants des unités en cause, dans l'ordre canonique.</summary>
@@ -108,6 +117,146 @@ public enum BattleCommandRefusal
     /// motif technique ne dépend que de l'absence de barème : il est contrôlé avant tout autre.
     /// </summary>
     NoMovementRules,
+
+    /// <summary>
+    /// Changement de posture ou rotation volontaire d'une unité sans profil (MEC-0007, M7-C01) : motif technique, qui ne
+    /// dépend que du scénario.
+    /// </summary>
+    NoProfile,
+}
+
+/// <summary>
+/// Refus d'une action d'une unité acceptée comme commande (changement de posture, rotation volontaire ; MEC-0007). Un
+/// refus ne modifie ni l'unité ni ses ressources (refus atomique) ; seul <see cref="Blocked"/> peut révéler des unités
+/// cachées, par obstruction.
+/// </summary>
+public enum ActionRefusal
+{
+    None,
+
+    /// <summary>La posture ou l'orientation demandée est déjà celle de l'unité : rien n'est fait, rien n'est débité.</summary>
+    Unchanged,
+
+    /// <summary>Le coût en TU dépasse les TU de l'unité ; contrôlé avant l'espace, ne révèle rien (D3, 1Q-QF1).</summary>
+    InsufficientTu,
+
+    /// <summary>Le coût en énergie dépasse l'énergie de l'unité ; contrôlé avant l'espace, ne révèle rien.</summary>
+    InsufficientEnergy,
+
+    /// <summary>
+    /// Place insuffisante pour la nouvelle posture, ou volume balayé par la rotation bloqué, par un obstacle fixe ou par
+    /// le volume d'une unité consciente. Les unités cachées en cause sont révélées par obstruction (M6-C12, D3, B2).
+    /// </summary>
+    Blocked,
+}
+
+/// <summary>Nature d'une action d'unité (MEC-0007).</summary>
+public enum UnitActionKind
+{
+    /// <summary>Changement de posture (M7-C03).</summary>
+    Posture,
+
+    /// <summary>Rotation volontaire sur place (M7-C04).</summary>
+    Rotation,
+}
+
+/// <summary>
+/// Résultat d'un changement de posture (<see cref="BattleRules.ChangePosture"/>) ou d'une rotation volontaire
+/// (<see cref="BattleRules.Rotate"/>), dans ce que le Joueur a le droit de connaître (M6-C16). Refusée comme commande
+/// (<see cref="Refusal"/>), ou sans effet (<see cref="ActionRefusal.Unchanged"/>, ressources insuffisantes), l'action
+/// rend l'état d'entrée lui-même ; refusée faute de place, elle rend un état dont seule la connaissance du Joueur peut
+/// changer (obstruction) ; acceptée, elle débite son coût et réévalue la perception de tous les camps.
+/// </summary>
+public sealed class UnitActionResult
+{
+    internal UnitActionResult(
+        BattleState state,
+        UnitId unit,
+        UnitActionKind kind,
+        Posture? requestedPosture,
+        Direction? requestedOrientation,
+        BattleCommandRefusal refusal,
+        ActionRefusal actionRefusal,
+        StepCost? cost,
+        RotationSense rotation,
+        IReadOnlyList<KnownUnit> revealedByObstruction,
+        IReadOnlyList<KnownUnit> encountered,
+        IReadOnlyList<KnownUnit> sighted,
+        IReadOnlyList<UnitId> disappeared)
+    {
+        State = state;
+        Unit = unit;
+        Kind = kind;
+        RequestedPosture = requestedPosture;
+        RequestedOrientation = requestedOrientation;
+        Refusal = refusal;
+        ActionRefusal = actionRefusal;
+        Cost = cost;
+        Rotation = rotation;
+        RevealedByObstruction = new ValueList<KnownUnit>(revealedByObstruction);
+        Encountered = new ValueList<KnownUnit>(encountered);
+        Sighted = new ValueList<KnownUnit>(sighted);
+        Disappeared = new ValueList<UnitId>(disappeared);
+    }
+
+    /// <summary>État après l'action, ou l'état d'entrée lui-même si rien ne change.</summary>
+    public BattleState State { get; }
+
+    public UnitId Unit { get; }
+
+    public UnitActionKind Kind { get; }
+
+    /// <summary>Posture demandée, pour un changement de posture ; sinon <c>null</c>.</summary>
+    public Posture? RequestedPosture { get; }
+
+    /// <summary>Orientation demandée, pour une rotation ; sinon <c>null</c>.</summary>
+    public Direction? RequestedOrientation { get; }
+
+    /// <summary>Refus de la commande elle-même (sélection, profil) ; <see cref="BattleCommandRefusal.None"/> sinon.</summary>
+    public BattleCommandRefusal Refusal { get; }
+
+    /// <summary>Refus de l'action, quand la commande est acceptée ; <see cref="ActionRefusal.None"/> si l'action a lieu.</summary>
+    public ActionRefusal ActionRefusal { get; }
+
+    public bool Accepted => Refusal == BattleCommandRefusal.None && ActionRefusal == ActionRefusal.None;
+
+    /// <summary>
+    /// Coût configuré de l'action (débité si elle est acceptée ; celui qui manquait si elle est refusée faute de
+    /// ressources), ou <c>null</c> si la commande est refusée ou l'action sans objet.
+    /// </summary>
+    public StepCost? Cost { get; }
+
+    /// <summary>Sens de la rotation effectuée, pour une rotation acceptée ; <see cref="RotationSense.None"/> sinon.</summary>
+    public RotationSense Rotation { get; }
+
+    /// <summary>Unités cachées révélées par le refus faute de place (source obstruction), dans l'ordre canonique.</summary>
+    public IReadOnlyList<KnownUnit> RevealedByObstruction { get; }
+
+    /// <summary>Unités cachées touchées pendant une rotation acceptée (rencontre, M6-C13), dans l'ordre canonique.</summary>
+    public IReadOnlyList<KnownUnit> Encountered { get; }
+
+    /// <summary>Unités que le Joueur ne connaissait pas avant l'action et qu'il voit après elle (source vue).</summary>
+    public IReadOnlyList<KnownUnit> Sighted { get; }
+
+    /// <summary>Unités non-Joueur visibles avant l'action qui ne le sont plus après elle (S12), dans l'ordre canonique.</summary>
+    public IReadOnlyList<UnitId> Disappeared { get; }
+
+    /// <summary>Vue du Joueur après l'action.</summary>
+    public SideView View => State.ViewOf(Side.Player);
+
+    /// <summary>Compte rendu, en français, suivi des événements de connaissance.</summary>
+    public string Message => throw new NotImplementedException("MEC-0007 : à réaliser par le moteur.");
+}
+
+/// <summary>
+/// Interruption d'un ordre de marche (MEC-0007, M7-C08) : après le pas d'indice <paramref name="StepIndex"/>, accepté et
+/// payé, le Joueur a repéré par la vue au moins un ennemi qu'il ne connaissait pas ; les pas suivants ne sont pas
+/// exécutés. <paramref name="Enemies"/> : identifiants de ces ennemis, dans l'ordre canonique.
+/// </summary>
+public sealed record WalkInterruption(int StepIndex, IReadOnlyList<UnitId> Enemies)
+{
+    /// <summary>Cause de l'interruption, en français.</summary>
+    public string Message => throw new NotImplementedException("MEC-0007 : à réaliser par le moteur.");
 }
 
 /// <summary>Nature d'un événement de phase.</summary>
@@ -344,6 +493,12 @@ public sealed class WalkResult
     public bool Accepted => Refusal == BattleCommandRefusal.None;
 
     /// <summary>
+    /// Interruption de l'ordre par la découverte visuelle d'un ennemi (MEC-0007, M7-C08), ou <c>null</c> : ordre refusé,
+    /// mené à son terme, ou arrêté par un pas refusé.
+    /// </summary>
+    public WalkInterruption? Interruption { get; }
+
+    /// <summary>
     /// Ordre exécuté, au sens de MEC-0003 (chemin planifié, pas exécutés, état final de l'unité), tel qu'il est
     /// communiqué au Joueur, ou <c>null</c> si l'ordre est refusé. Un pas accepté y est identique au pas réel ; un pas
     /// refusé y porte le motif que le Joueur peut connaître (voir <see cref="WalkStepReport.Outcome"/>).
@@ -444,6 +599,10 @@ public sealed record RevealedUnit(KnownUnit Unit, StepPortion Portion);
 /// après lui (S12 : sans dernière position), dans l'ordre canonique.
 /// </param>
 /// <param name="View">Vue du Joueur après le pas.</param>
+/// <param name="Sighted">
+/// Unités que le Joueur ne connaissait pas avant le pas et qu'il voit après lui (source vue, MEC-0007), telles qu'il les
+/// connaît après le pas, dans l'ordre canonique ; vide si rien n'est repéré.
+/// </param>
 public sealed record WalkStepReport(
     int Index,
     StepOutcome Outcome,
@@ -451,7 +610,8 @@ public sealed record WalkStepReport(
     IReadOnlyList<RevealedUnit> Encountered,
     IReadOnlyList<RevealedUnit> RevealedByObstruction,
     IReadOnlyList<UnitId> Disappeared,
-    SideView View)
+    SideView View,
+    IReadOnlyList<KnownUnit> Sighted)
 {
     /// <summary>Compte rendu du pas, en français : celui de MEC-0003, suivi des événements de connaissance.</summary>
     public string Message => Outcome.Message + KnowledgeEvents;

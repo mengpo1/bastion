@@ -740,7 +740,9 @@ public class BattleWalkTests
         Assert.All(typeof(TacticalMap).GetProperties(), property => Assert.False(property.SetMethod?.IsPublic ?? false, property.Name));
         string[] queries = typeof(TacticalMap).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
             .Where(method => !method.IsSpecialName).Select(method => method.Name).OrderBy(name => name, StringComparer.Ordinal).ToArray();
-        Assert.Equal(["Contains", "IsBlocked", "TerrainAt", "WallBetween"], queries);
+        // MEC-0007 ajoute la requête en lecture seule BlockHeightMm (hauteur des obstacles, paquet C) ; la carte n'offre
+        // toujours aucun moyen public de se modifier.
+        Assert.Equal(["BlockHeightMm", "Contains", "IsBlocked", "TerrainAt", "WallBetween"], queries);
     }
 
     /// <summary>

@@ -156,7 +156,8 @@ internal static class BattleWalk
                 new ValueList<RevealedUnit>(encountered),
                 new ValueList<RevealedUnit>(obstructed),
                 disappeared,
-                next.ViewOf(Side.Player)));
+                next.ViewOf(Side.Player),
+                new ValueList<KnownUnit>([])));
             realSteps.Add(outcome);
             toldSteps.Add(told);
             current = next;
