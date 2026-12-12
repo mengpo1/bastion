@@ -106,7 +106,7 @@ Lecture : rotation et posture sont instantanées à l'échelle d'un clic ; un or
 
 ## 8. Commandes et relevés
 
-Exécutées dans le conteneur sur l'arbre final, celui du commit qui publie ce rapport (le rapport et ses captures exceptés), après la dernière modification du code.
+Exécutées dans le conteneur sur l'arbre final, celui du commit `a624290` (le rapport et ses captures exceptés), après la dernière modification du code.
 
 | Commande | Résultat |
 |---|---|
@@ -161,7 +161,14 @@ Les sabotages S5 (fuite au bandeau d'action) et S9 (posture peinte debout) du re
 
 La CI (`.github/workflows/ci.yml`, inchangée) s'exécute à chaque push et sur la PR : restauration, compilation Release, format, `dotnet test`, hooks, contrôle de traçabilité (PR seulement), puis client : compilation Release, format, installation de Godot, compilation Debug, contrôle fumée sans affichage.
 
-Résultats effectifs : relevés après la publication, dans la mise à jour de cette section.
+Résultats effectifs sur le commit `a62429017081220b8cfe4d15fe9c489af7d04fae` (code, rapport et captures), relevés par l'API GitHub et dans les journaux des tâches :
+
+| Exécution | Déclencheur | Conclusion | Relevés |
+|---|---|---|---|
+| [48904694354](https://github.com/mengpo1/bastion/actions/runs/48904694354) | push | succès (00:17:59 à 00:22:06 UTC) | toutes les étapes réussies ; `dotnet test` 438 sur 438 ; hooks 75, 0 échec ; contrôle fumée 358 réussis, 0 échec, « SMOKE : RÉUSSITE » |
+| [48904706157](https://github.com/mengpo1/bastion/actions/runs/48904706157) | PR nº 42 | succès (00:18:05 à 00:22:16 UTC) | idem, et « Traçabilité simulation (PR) » réussie : « Déclaration MEC-0007 reconnue (fiche présente, décision « acceptée ») » |
+
+Ce relevé est publié par un commit qui ne modifie que ce rapport ; la CI de ce dernier commit est relevée dans la PR et dans la notification au propriétaire.
 
 ## 11. Limites et points non vérifiés
 
