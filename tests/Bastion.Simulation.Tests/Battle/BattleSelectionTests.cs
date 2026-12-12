@@ -24,10 +24,10 @@ public class BattleSelectionTests
             Unit("P2", Side.Player, UnitCondition.ConsciousFit, 1, 0, Direction.E, Posture.Prone, Prone),
             Unit("P3", Side.Player, UnitCondition.ConsciousFit, 2, 0, Direction.SW, Posture.Kneeling, Kneeling),
             Unit("P4", Side.Player, UnitCondition.ConsciousUnfit, 3, 0, resources: Profile(10, 10)),
-            Unit("P5", Side.Player, UnitCondition.Unconscious, 4, 0, posture: Posture.Prone, body: Prone),
-            Unit("P6", Side.Player, UnitCondition.Dead, 5, 0, posture: Posture.Prone, body: Prone),
+            Unit("P5", Side.Player, UnitCondition.Unconscious, 4, 0, Direction.E, Posture.Prone, Prone),
+            Unit("P6", Side.Player, UnitCondition.Dead, 5, 0, Direction.E, Posture.Prone, Prone),
             Unit("H1", Side.Hostile, UnitCondition.ConsciousFit, 0, 1),
-            Unit("H3", Side.Hostile, UnitCondition.Dead, 2, 1, posture: Posture.Prone, body: Prone),
+            Unit("H3", Side.Hostile, UnitCondition.Dead, 2, 1, Direction.E, Posture.Prone, Prone),
             Unit("N1", Side.Neutral, UnitCondition.ConsciousUnfit, 3, 1),
         };
         if (withHiddenH2)
@@ -35,7 +35,8 @@ public class BattleSelectionTests
             units.Add(Unit("H2", Side.Hostile, UnitCondition.ConsciousFit, 1, 1));
         }
 
-        return Scenario(OpenMap(6, 2), units, [Declare(Side.Player, "H1"), Declare(Side.Player, "H3"), Declare(Side.Player, "N1")]);
+        // Gabarit couché de 1 800 mm : corps orientés à l'est, et une colonne de plus pour que le corps de P6 tienne.
+        return Scenario(OpenMap(7, 2), units, [Declare(Side.Player, "H1"), Declare(Side.Player, "H3"), Declare(Side.Player, "N1")]);
     }
 
     /// <summary>

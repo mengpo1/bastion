@@ -33,6 +33,13 @@ public enum KnowledgeBasis
     /// (<see cref="WalkStepReport.Encountered"/>), jamais dans une vue rendue par <see cref="BattleState.ViewOf"/>.
     /// </summary>
     Encounter,
+
+    /// <summary>
+    /// Vue (MEC-0007, M7-C06) : au moins une unité consciente du camp observateur voit l'unité, c'est-à-dire l'un de ses
+    /// points visés, dans son champ, à sa portée et par une ligne de vue dégagée. Réévaluée à chaque événement physique,
+    /// jamais par une sélection, une fin de phase ou un changement de tour.
+    /// </summary>
+    Sight,
 }
 
 /// <summary>
@@ -40,6 +47,7 @@ public enum KnowledgeBasis
 /// en millimètres entiers. <paramref name="Resources"/> n'est donné que pour les unités du camp observateur ;
 /// <paramref name="Bases"/> liste la ou les sources de cette connaissance.
 /// </summary>
+/// <param name="Profile">Profil du type (MEC-0007), donné seulement pour les unités du camp observateur qui en ont un.</param>
 public sealed record KnownUnit(
     UnitId Id,
     Side Side,
@@ -51,7 +59,8 @@ public sealed record KnownUnit(
     int DepthMm,
     int HeightMm,
     UnitResources? Resources,
-    IReadOnlyList<KnowledgeBasis> Bases);
+    IReadOnlyList<KnowledgeBasis> Bases,
+    UnitProfile? Profile = null);
 
 /// <summary>
 /// Vue d'un camp (M6-C08) : la carte entière, connue de tous (B-7), et les unités que ce camp connaît, dans l'ordre

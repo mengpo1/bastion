@@ -15,6 +15,12 @@ public sealed record UnitResources(int MaxTu, int TuRecovery, int MaxEnergy, int
 /// son type dans sa posture (QO-11, Q1.2 : le moteur ne choisit aucune valeur par défaut) et ressources. L'unité est
 /// centrée sur sa case (1P-Q2) ; les huit orientations sont admises pour toute posture et tout état (1P-Q3).
 /// </summary>
+/// <param name="Profile">
+/// Profil de son type (MEC-0007) : volumes et yeux par posture, champ de vision, portée, coûts de rotation et de
+/// posture. Facultatif : sans profil, l'unité ne voit rien et ne peut ni changer de posture ni tourner sur place, comme
+/// dans les scénarios techniques d'I3 (MEC-0007, M7-C01). Avec un profil, <paramref name="Body"/> doit être le volume du
+/// profil dans la posture de l'unité.
+/// </param>
 public sealed record BattleUnitSetup(
     UnitId Id,
     Side Side,
@@ -23,7 +29,8 @@ public sealed record BattleUnitSetup(
     GridPosition Position,
     Direction Orientation,
     UnitBody Body,
-    UnitResources Resources);
+    UnitResources Resources,
+    UnitProfile? Profile = null);
 
 /// <summary>
 /// Relations entre les camps (QO-14) : un libellé non vide par paire, conservé sans interprétation ni modification

@@ -16,10 +16,15 @@ namespace Bastion.Client;
 /// <item>Touche 9 (tranche I3 ; mandat LOT-1S, §11 et §17) : bataille à unités cachées, copie des données de
 /// <c>BattleHiddenDevelopmentTests.HiddenBattle()</c> (tests de la simulation), identiques à l'exception des libellés de
 /// relations (« non décidée », comme les touches 5 à 8) ; une seule unité non-Joueur déclarée.</item>
+/// <item>Touche 0 (MEC-0007 ; mandat LOT-1T, §10) : observation tactique, scénario jouable à perception visuelle ;
+/// copie identique des données des tests d'acceptation de la simulation (<c>ObservationScenario</c>).</item>
 /// </list>
 /// </summary>
 internal static class BattleScenarios
 {
+    /// <summary>Touche de l'observation tactique (MEC-0007), scénario jouable à perception visuelle.</summary>
+    internal const int Observation = 0;
+
     /// <summary>Touche de la bataille principale.</summary>
     internal const int Main = 5;
 
@@ -39,14 +44,20 @@ internal static class BattleScenarios
     internal const int Hidden = 9;
 
     /// <summary>Touches des scénarios de la scène, dans l'ordre.</summary>
-    internal static readonly int[] Keys = [Main, PlayerUnitsUnfit, AllUnitsUnfit, Walk, Hidden];
+    internal static readonly int[] Keys = [Main, PlayerUnitsUnfit, AllUnitsUnfit, Walk, Hidden, Observation];
 
     /// <summary>Unité Hostile cachée au Joueur : présente dans les données, absente de la vue du Joueur.</summary>
     internal static readonly UnitId HiddenUnit = new("H2");
 
     private static readonly UnitBody Standing = new(600m, 600m, 1800m);
     private static readonly UnitBody Kneeling = new(600m, 600m, 1200m);
-    private static readonly UnitBody Lying = new(1200m, 600m, 500m);
+    /// <summary>
+    /// Unité couchée, consciente ou non (corps compris) : 600 mm de large, 1 800 mm de long dans le sens de son orientation
+    /// (A8), 500 mm de haut, comme le profil couché du fantassin (proposition expérimentale confirmée par le propriétaire
+    /// le 12 décembre 2026, dernières observations du LOT-1T, §1). Le corps n'est pas raccourci pour tenir dans sa case :
+    /// il en dépasse, et un corps ne se pose pas à moins de 900 mm du bord de la carte dans le sens de sa longueur.
+    /// </summary>
+    private static readonly UnitBody Lying = new(600m, 1800m, 500m);
     private static readonly UnitBody Wide = new(2400m, 600m, 1800m);
     private static readonly UnitBody Long = new(1500m, 600m, 1800m);
 
@@ -83,9 +94,10 @@ internal static class BattleScenarios
 
     /// <summary>
     /// Unités de la bataille à unités cachées (touche 9), dans l'ordre de <c>HiddenBattle()</c>. Joueur : P1 à P4 debout,
-    /// P2 à 24 TU par tour, P5 agenouillé. H4 seule est déclarée au Joueur ; H1 (garde du couloir), H2 (2 400 mm de large,
-    /// au contact de P3), H3, N1 (consciente inapte) et N2 (corps couché) sont cachées : le client ne les connaît que par
-    /// la vue du Joueur, quand une règle de la simulation les révèle.
+    /// P2 à 24 TU par tour, P5 agenouillé. H4 seule est déclarée au Joueur ; H1 (garde du couloir), H2 (2 400 mm de large),
+    /// H3, N1 (consciente inapte) et N2 (corps couché) ne sont pas déclarées. H2, au contact de P3 dès la création, est
+    /// connue par contact au chargement (M7-C07). Le client ne connaît ces unités que par la vue du Joueur, quand une règle
+    /// de la simulation les révèle.
     /// </summary>
     private static readonly BattleUnitSetup[] HiddenUnits =
     [
@@ -120,7 +132,7 @@ internal static class BattleScenarios
         Unit("H4", Side.Hostile, UnitCondition.Unconscious, Posture.Prone, 6, 3, Direction.N, Lying, 0, 0),
         Unit("H5", Side.Hostile, UnitCondition.ConsciousFit, Posture.Standing, 4, 0, Direction.N, Long, 60, 100),
         Unit("N1", Side.Neutral, UnitCondition.ConsciousFit, Posture.Standing, 7, 5, Direction.W, Standing, 60, 100),
-        Unit("N2", Side.Neutral, UnitCondition.Dead, Posture.Prone, 0, 0, Direction.SE, Lying, 0, 0),
+        Unit("N2", Side.Neutral, UnitCondition.Dead, Posture.Prone, 1, 1, Direction.SE, Lying, 0, 0),
         Unit("N3", Side.Neutral, UnitCondition.ConsciousFit, Posture.Standing, 5, 0, Direction.N, Long, 60, 100),
     ];
 
@@ -139,18 +151,19 @@ internal static class BattleScenarios
         AllUnitsUnfit => "variante 7",
         Walk => "bataille de marche",
         Hidden => "bataille à unités cachées",
-        _ => throw new ArgumentOutOfRangeException(nameof(key), key, "Scénario de bataille inconnu : 5 à 9 attendu."),
+        Observation => "observation tactique",
+        _ => throw new ArgumentOutOfRangeException(nameof(key), key, "Scénario de bataille inconnu : 0 ou 5 à 9 attendu."),
     };
 
     /// <summary>
     /// Mention d'un scénario, ajoutée à l'annonce de son chargement et peinte, discrète, en haut à droite du plateau
     /// (correctif ergonomique du lot 1S, §3) : la bataille à unités cachées est un scénario technique de validation de la
-    /// perception physique d'I3 (blocage, contact, rencontre) ; la perception visuelle n'existe pas encore, et un soldat
-    /// n'y voit donc pas un adversaire placé devant lui. Chaîne vide pour les touches 5 à 8.
+    /// perception physique d'I3 (blocage, contact, rencontre) ; ses unités n'ont pas de profil de vision (M7-C01), et un
+    /// soldat n'y voit donc pas un adversaire placé devant lui. Chaîne vide pour les touches 0 et 5 à 8.
     /// </summary>
     internal static string Note(int key) => key == Hidden ? "Scénario technique de validation : perception physique seule, sans vision" : string.Empty;
 
-    /// <summary>Scénario chargé par la touche 5, 6, 7, 8 ou 9.</summary>
+    /// <summary>Scénario chargé par la touche 0, 5, 6, 7, 8 ou 9.</summary>
     internal static BattleScenario For(int key) => key switch
     {
         Main => Build([]),
@@ -158,15 +171,25 @@ internal static class BattleScenarios
         AllUnitsUnfit => Build(UnfitInVariant7),
         Walk => BuildWalk(),
         Hidden => BuildHidden(),
-        _ => throw new ArgumentOutOfRangeException(nameof(key), key, "Scénario de bataille inconnu : 5 à 9 attendu."),
+        Observation => BuildObservation(),
+        _ => throw new ArgumentOutOfRangeException(nameof(key), key, "Scénario de bataille inconnu : 0 ou 5 à 9 attendu."),
     };
 
     /// <summary>
-    /// Vrai si un ordre de marche de ce scénario est rejoué pas à pas (restitution R2, mandat LOT-1S §6) : seule la
-    /// bataille à unités cachées l'est ; les touches 5 à 8 gardent la marche instantanée validée de la tranche I2
-    /// (mandat LOT-1S, §11 : interactions validées préservées).
+    /// Vrai si un ordre de marche de ce scénario est rejoué pas à pas (restitution R2, mandat LOT-1S §6) : la bataille à
+    /// unités cachées et l'observation tactique, où la relecture montre le pas d'une découverte et l'arrêt d'une marche
+    /// interrompue (MEC-0007) ; les touches 5 à 8 gardent la marche instantanée validée de la tranche I2 (mandat LOT-1S,
+    /// §11 : interactions validées préservées).
     /// </summary>
-    internal static bool Replayed(int key) => key == Hidden;
+    internal static bool Replayed(int key) => key is Hidden or Observation;
+
+    /// <summary>
+    /// Vrai si le plateau dessine chaque obstacle fixe à sa hauteur réelle (MEC-0007) : <c>BlockHeightMm</c> pour une
+    /// case infranchissable, <c>FullHeightMm</c> pour un mur. Seule l'observation tactique, où la hauteur décide de la
+    /// vue, le fait ; les touches 5 à 9, sans perception visuelle, gardent la présentation validée de l'addendum
+    /// correctif nº 2 du lot 1R (obstacles et murs à 0,95 case, HAUTEUR_MUR de Kowlting).
+    /// </summary>
+    internal static bool TrueHeights(int key) => key == Observation;
 
     /// <summary>
     /// Bataille de marche : carte de 8 × 6 cases de 1 500 mm, cases infranchissables (3,3) et (3,4), mur standard sur
@@ -206,6 +229,12 @@ internal static class BattleScenarios
         var relations = new SideRelations("non décidée", "non décidée", "non décidée");
         return new BattleScenario(builder.Build(), HiddenUnits, relations, declared, [], MovementRules.Initial);
     }
+
+    /// <summary>
+    /// Observation tactique (touche 0) : copie identique, dans l'espace de noms du client, des données des tests
+    /// d'acceptation de la simulation (<c>ObservationScenario.cs</c> de part et d'autre ; même méthode que la touche 9).
+    /// </summary>
+    private static BattleScenario BuildObservation() => ObservationScenario.Build();
 
     private static BattleScenario Build(string[] madeUnfit)
     {

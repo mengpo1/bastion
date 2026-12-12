@@ -195,7 +195,9 @@ public class BattleWalkTests
 
     /// <summary>
     /// Comportement 4 du §10 ; M6-C09, M6-C10 ; TJ-13, T1K-36 (ordre), T1K-38. Carte de 5 × 3 ; P1 en (0,1), orientée E ;
-    /// un mort Hostile couché de 1 200 × 600 mm en (2,1) et un inconscient du Joueur en (3,1). Les corps sont
+    /// un mort Hostile couché de 600 × 1 800 mm (long dans le sens de son orientation, E) en (2,1) et un inconscient du
+    /// Joueur en (3,1) ; un mort du Joueur en (3,0), orienté E (gabarit couché de 1 800 mm : en (4,0), il déborderait de la
+    /// carte). Les corps sont
     /// traversables et atteignables (S10, ARB-B) : le chemin vers (4,1) est [E, E, E, E], 16 TU, comme sans eux ; P1
     /// s'arrête sur le mort, puis repart à travers l'inconscient. Un inconscient ou un mort du Joueur ne reçoit aucun
     /// ordre (T1K-36), sans effet.
@@ -208,7 +210,7 @@ public class BattleWalkTests
             Unit("P1", Side.Player, UnitCondition.ConsciousFit, 0, 1, Direction.E),
             Unit("H1", Side.Hostile, UnitCondition.Dead, 2, 1, Direction.E, Posture.Prone, Prone),
             Unit("P8", Side.Player, UnitCondition.Unconscious, 3, 1, Direction.N, Posture.Prone, Prone),
-            Unit("P9", Side.Player, UnitCondition.Dead, 4, 0, Direction.N, Posture.Prone, Prone))).State;
+            Unit("P9", Side.Player, UnitCondition.Dead, 3, 0, Direction.E, Posture.Prone, Prone))).State;
 
         HashSet<GridPosition> zone = ZoneOf(state, "P1");
         Assert.Contains(At(2, 1), zone);
@@ -453,8 +455,11 @@ public class BattleWalkTests
     /// nouveau calcul : P1 reste en (2,1), orientée E, avec 52 TU et 96 d'énergie.
     /// (b) Carte de 4 × 3, P1 en (1,1) orientée N, H en (1,0) : le pas NE planifié par le passage N est refusé, sans
     /// essai du passage E, pourtant libre : avec H déclarée, la planification le prend. L'état est inchangé.
-    /// (c) Ordre des contrôles : P1 en (1,1) orientée N, H de 2 400 × 600 mm en (2,1), au contact. Le pas E exige une
+    /// (c) Ordre des contrôles : P1 en (1,1) orientée N, H de 2 300 × 600 mm en (2,1), à 50 mm. Le pas E exige une
     /// rotation que H bloque ; sa translation serait aussi refusée, comme le montre le même pas depuis l'orientation E.
+    /// Adapté au LOT-1T (M7-C07) : H mesurait 2 400 × 600 mm, au contact de P1 ; ce contact au repos la ferait connaître
+    /// dès la création, alors que (c) exige une unité cachée ; à 50 mm, le balayage de rotation (rayon de 424 mm) et la
+    /// translation la rencontrent toujours.
     /// Le motif est celui de la rotation, contrôlée la première ; l'orientation N est conservée.
     /// Adapté en I3 : en (b) et (c), les unités réelles restent identiques et la vue du Joueur ne gagne que H, de source
     /// Obstruction, la révélation par obstruction de M6-C12 étant un effet distinct de la modification physique et des
@@ -496,8 +501,8 @@ public class BattleWalkTests
         WalkResult declared = BattleRules.OrderWalk(Begun(Walking(OpenMap(4, 3), p1, h)).State, Id("P1"), At(2, 0));
         Assert.Equal(Direction.E, Assert.Single(declared.Order!.Execution!.Steps).Passage);
 
-        // (c)
-        var wide = new UnitBody(2400m, 600m, 1800m);
+        // (c) Adapté au LOT-1T (M7-C07) : 2 300 mm au lieu de 2 400 mm, pour que H, à 50 mm de P1, reste cachée.
+        var wide = new UnitBody(2300m, 600m, 1800m);
         foreach ((Direction facing, StepRefusal expected) in new[] { (Direction.N, StepRefusal.RotationBlocked), (Direction.E, StepRefusal.VolumeCollision) })
         {
             BattleState c = RulesDespiteHiddenUnits(
@@ -552,7 +557,7 @@ public class BattleWalkTests
         [
             Unit("P1", Side.Player, UnitCondition.ConsciousFit, 0, 0),
             Unit("H1", Side.Hostile, UnitCondition.ConsciousFit, 2, 2),
-            Unit("N1", Side.Neutral, UnitCondition.Dead, 4, 4, posture: Posture.Prone, body: Prone),
+            Unit("N1", Side.Neutral, UnitCondition.Dead, 3, 3, posture: Posture.Prone, body: Prone), // (3,3) : gabarit couché de 1 800 mm, en (4,4) le corps sortirait de la carte
         ];
         DeclaredKnowledge[] toOthers = [Declare(Side.Hostile, "N1"), Declare(Side.Neutral, "H1")];
         foreach (DeclaredKnowledge[] declarations in new DeclaredKnowledge[][] { [], toOthers, [Declare(Side.Player, "N1")] })
@@ -740,7 +745,9 @@ public class BattleWalkTests
         Assert.All(typeof(TacticalMap).GetProperties(), property => Assert.False(property.SetMethod?.IsPublic ?? false, property.Name));
         string[] queries = typeof(TacticalMap).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
             .Where(method => !method.IsSpecialName).Select(method => method.Name).OrderBy(name => name, StringComparer.Ordinal).ToArray();
-        Assert.Equal(["Contains", "IsBlocked", "TerrainAt", "WallBetween"], queries);
+        // MEC-0007 ajoute la requête en lecture seule BlockHeightMm (hauteur des obstacles, paquet C) ; la carte n'offre
+        // toujours aucun moyen public de se modifier.
+        Assert.Equal(["BlockHeightMm", "Contains", "IsBlocked", "TerrainAt", "WallBetween"], queries);
     }
 
     /// <summary>

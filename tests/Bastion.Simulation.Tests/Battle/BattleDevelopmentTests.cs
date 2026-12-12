@@ -36,7 +36,11 @@ public class BattleDevelopmentTests
         Assert.Equal(["H1", "H3", "H4", "H5", "N1", "N2", "N3", "P1", "P2", "P3", "P4", "P5"], view.Units.Select(u => u.Id.Value));
         Assert.All(view.Units, u => Assert.Equal(u.Side == Side.Player, u.Resources is not null));
         Assert.All(view.Units, u => Assert.Equal([u.Side == Side.Player ? KnowledgeBasis.Own : KnowledgeBasis.Declared], u.Bases));
-        Assert.Equal(["H1", "H2", "H3", "H4", "H5"], begun.State.ViewOf(Side.Hostile).Units.Select(u => u.Id.Value));
+
+        // Adapté au LOT-1T (M7-C07, M7-C09) : avant, ["H1", "H2", "H3", "H4", "H5"] ; H5 (4,0), consciente, touche au repos
+        // N3 (5,0) dès la création : le camp Hostile connaît N3 par contact.
+        Assert.Equal(["H1", "H2", "H3", "H4", "H5", "N3"], begun.State.ViewOf(Side.Hostile).Units.Select(u => u.Id.Value));
+        Assert.Equal([KnowledgeBasis.Contact], begun.State.ViewOf(Side.Hostile).Units.Single(u => u.Id == Id("N3")).Bases);
 
         Assert.Equal(BattleCommandRefusal.AlreadyStarted, BattleRules.Begin(begun.State).Refusal);
         Assert.Same(begun.State, BattleRules.Begin(begun.State).State);

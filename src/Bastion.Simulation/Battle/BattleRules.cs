@@ -1,4 +1,5 @@
 using Bastion.Simulation.Movement;
+using Bastion.Simulation.Movement.Geometry;
 
 namespace Bastion.Simulation.Battle;
 
@@ -89,15 +90,122 @@ public static class BattleRules
     /// (<see cref="BattleCommandRefusal.DestinationOutsideZone"/>, Z1). Sinon, le chemin planifié est exécuté pas à
     /// pas sur l'état réel, dans l'ordre des contrôles de MEC-0003, chaque pas diagonal par le passage retenu à la
     /// planification (A-6) ; le premier pas refusé arrête l'ordre, sans nouveau calcul de chemin. Un refus d'ordre ne
-    /// modifie rien. Après chaque pas exécuté, accepté ou refusé, la connaissance du Joueur est réévaluée (R4) :
-    /// révélation par blocage (M6-C12), rencontres (M6-C13), maintien et disparition (M6-C14) ; le résultat ne
-    /// communique que ce que le Joueur a le droit de connaître (M6-C16) et restitue chaque pas
-    /// (<see cref="WalkResult.Steps"/>).
+    /// modifie rien. Après chaque pas exécuté, accepté ou refusé, la connaissance du Joueur est réévaluée (R4, M7-C09) :
+    /// révélation par blocage (M6-C12), rencontres (M6-C13), vue et contact au repos de tous les camps (M7-C06, M7-C07),
+    /// disparitions ; le résultat ne communique que ce que le Joueur a le droit de connaître (M6-C16, M7-C10) et
+    /// restitue chaque pas (<see cref="WalkResult.Steps"/>). Un pas accepté qui fait voir au Joueur un ennemi conscient
+    /// qu'il ne connaissait pas interrompt l'ordre s'il reste des pas (<see cref="WalkResult.Interruption"/>, M7-C08).
     /// </summary>
     public static WalkResult OrderWalk(BattleState state, UnitId unit, GridPosition destination)
     {
         ArgumentNullException.ThrowIfNull(state);
         return BattleWalk.Order(state, unit, destination);
+    }
+
+    /// <summary>
+    /// Changement de posture d'une unité du Joueur vers <paramref name="posture"/> (MEC-0007, M7-C03) : une action
+    /// distincte, directe entre deux quelconques des trois postures, payée selon le profil de l'unité. Refus de commande,
+    /// dans cet ordre : ceux de <see cref="CheckSelection"/>, puis <see cref="BattleCommandRefusal.NoProfile"/>. Refus de
+    /// l'action, dans cet ordre, sans coût ni modification de l'unité : posture inchangée ; TU, puis énergie
+    /// insuffisantes, sans révélation ; place insuffisante pour le volume de la nouvelle posture, avec révélation par
+    /// obstruction des unités cachées en cause. Acceptée : volume, hauteur des yeux et perception de tous les camps sont
+    /// actualisés.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Posture hors de l'énumération.</exception>
+    public static UnitActionResult ChangePosture(BattleState state, UnitId unit, Posture posture)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return BattleActions.ChangePosture(state, unit, posture);
+    }
+
+    /// <summary>
+    /// Rotation volontaire sur place d'une unité du Joueur vers <paramref name="orientation"/> (MEC-0007, M7-C04), payée
+    /// par huitième de tour selon son profil. Refus de commande comme <see cref="ChangePosture"/>. Refus de l'action,
+    /// dans cet ordre, sans coût ni modification de l'unité : orientation inchangée ; TU insuffisantes, sans
+    /// révélation ; volume balayé bloqué dans le sens retenu, avec révélation par obstruction des unités cachées en
+    /// cause. Le sens est le plus court ; pour un demi-tour, horaire s'il est libre sur la vue du Joueur, sinon
+    /// antihoraire, puis contrôlé sur l'état réel sans repli sur l'autre sens. Acceptée : orientation et perception de
+    /// tous les camps sont actualisées, et les unités cachées touchées pendant la rotation sont restituées (rencontres).
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Orientation hors des huit directions.</exception>
+    public static UnitActionResult Rotate(BattleState state, UnitId unit, Direction orientation)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return BattleActions.Rotate(state, unit, orientation);
+    }
+
+    /// <summary>
+    /// Rotation directe d'une unité du Joueur vers la case <paramref name="cell"/> (mandat LOT-1T v1.1, §5) : la rotation
+    /// volontaire de <see cref="Rotate"/> (M7-C04) vers <see cref="DirectionToward"/> de la case de l'unité à
+    /// <paramref name="cell"/>, avec toutes ses règles et aucune autre (sens le plus court, demi-tour, coût par huitième de
+    /// tour, volume balayé, refus sans coût, révélation par obstruction, rencontres, perception réévaluée). Refus de
+    /// commande de <see cref="Rotate"/>, dans le même ordre, sans orientation demandée ; puis, si <paramref name="cell"/> est
+    /// la case de l'unité, <see cref="ActionRefusal.Unchanged"/> sans coût. La case n'est pas contrôlée contre la carte.
+    /// </summary>
+    public static UnitActionResult RotateToward(BattleState state, UnitId unit, GridPosition cell)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return BattleActions.RotateToward(state, unit, cell);
+    }
+
+    /// <summary>
+    /// Orientation de <paramref name="from"/> vers <paramref name="to"/> (mandat LOT-1T v1.1, §5) : <c>null</c> si les cases
+    /// sont égales ; sinon l'orientation dont le secteur de 45° (± 22,5° autour de sa face ; N vers les lignes
+    /// décroissantes) contient le vecteur <paramref name="to"/> − <paramref name="from"/>. Arithmétique entière exacte. Avec
+    /// a et b les écarts absolus de colonnes et de lignes, le vecteur est à moins de 22,5° de l'axe des lignes si et
+    /// seulement si b &gt; (1 + √2) a, soit b − a &gt; 0 et (b − a)² &gt; 2a² ; de même pour l'axe des colonnes ; sinon il
+    /// est diagonal. Un vecteur entier non nul n'est jamais sur une limite de secteur : il y faudrait a/b ou b/a égal à
+    /// tan 22,5° = √2 − 1, irrationnel, ou une composante nulle, qui place le vecteur sur un axe, au milieu d'un secteur.
+    /// </summary>
+    public static Direction? DirectionToward(GridPosition from, GridPosition to)
+    {
+        long columns = (long)to.Column - from.Column;
+        long rows = (long)to.Row - from.Row;
+        if (columns == 0 && rows == 0)
+        {
+            return null;
+        }
+
+        long across = Math.Abs(columns);
+        long along = Math.Abs(rows);
+        if (WithinHalfEighth(along, across))
+        {
+            return rows < 0 ? Direction.N : Direction.S;
+        }
+
+        if (WithinHalfEighth(across, along))
+        {
+            return columns > 0 ? Direction.E : Direction.W;
+        }
+
+        return (columns > 0, rows < 0) switch
+        {
+            (true, true) => Direction.NE,
+            (true, false) => Direction.SE,
+            (false, false) => Direction.SW,
+            (false, true) => Direction.NW,
+        };
+    }
+
+    /// <summary>
+    /// Position d'observation d'une unité connue (M7-C02 ; mandat LOT-1T v1.1, §4), pour le dessin du champ de vision : l'œil
+    /// même de la perception, pour la case, l'orientation et la posture de l'unité, calculé exactement puis converti en
+    /// <see cref="double"/>. <c>null</c> si la vue ne donne pas de profil à l'unité, ce qui est le cas de toute unité d'un
+    /// autre camp que l'observateur (non-fuite, M6-C16).
+    /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="unit"/> est nulle.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Largeur de case nulle ou négative, posture ou orientation inconnue.</exception>
+    public static ObservationPoint? ObservationPoint(KnownUnit unit, int cellWidthMm)
+    {
+        ArgumentNullException.ThrowIfNull(unit);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(cellWidthMm);
+        if (unit.Profile is not UnitProfile profile)
+        {
+            return null;
+        }
+
+        Point3 eye = Perception.Eye(unit.Position, unit.Orientation, profile.ShapeOf(unit.Posture), cellWidthMm);
+        return new ObservationPoint(Display(eye.X), Display(eye.Y), Display(eye.Z));
     }
 
     /// <summary>Message d'une commande refusée, en français.</summary>
@@ -148,7 +256,23 @@ public static class BattleRules
         BattleCommandRefusal.NotStanding => "posture non debout",
         BattleCommandRefusal.DestinationOutsideZone => "destination hors de la zone atteignable",
         BattleCommandRefusal.NoMovementRules => "marche indisponible, le scénario ne fournit aucun barème de marche",
+        BattleCommandRefusal.NoProfile => "action indisponible, le scénario ne fournit aucun profil pour cette unité",
         BattleCommandRefusal.None => "aucun refus",
         _ => throw new ArgumentOutOfRangeException(nameof(refusal), refusal, "Refus inconnu."),
     };
+
+    /// <summary>
+    /// Le vecteur d'écarts absolus <paramref name="axis"/>, le long d'un axe, et <paramref name="other"/>, le long de
+    /// l'autre, est-il à moins de 22,5° du premier axe : axis − other &gt; √2 × other ? Exact en entiers de 128 bits.
+    /// </summary>
+    private static bool WithinHalfEighth(long axis, long other)
+    {
+        Int128 gap = axis - other;
+        return gap > 0 && gap * gap > 2 * (Int128)other * other;
+    }
+
+    /// <summary>Conversion d'affichage, après le calcul exact, d'un nombre a + b√2 en <see cref="double"/>.</summary>
+    private static double Display(Surd value) => Display(value.A) + (Display(value.B) * Math.Sqrt(2));
+
+    private static double Display(Rational value) => (double)value.Numerator / (double)value.Denominator;
 }

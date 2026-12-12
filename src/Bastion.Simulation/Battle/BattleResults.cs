@@ -57,6 +57,15 @@ public enum BattleSetupErrorCode
 
     /// <summary>Un libellé de relation est vide (QO-14).</summary>
     InvalidRelations,
+
+    /// <summary>
+    /// Profil invalide (MEC-0007) : nom de type vide, hauteur des yeux hors de 1 à la hauteur du volume, yeux décalés hors
+    /// de l'intérieur strict de l'emprise, champ de vision autre que 90, 180, 270 ou 360 degrés, portée ou coût négatifs.
+    /// </summary>
+    InvalidProfile,
+
+    /// <summary>Le volume de l'unité n'est pas celui que son profil donne pour sa posture (MEC-0007).</summary>
+    BodyInconsistentWithProfile,
 }
 
 /// <summary>Erreur de création : code, message en français et identifiants des unités en cause, dans l'ordre canonique.</summary>
@@ -108,6 +117,244 @@ public enum BattleCommandRefusal
     /// motif technique ne dépend que de l'absence de barème : il est contrôlé avant tout autre.
     /// </summary>
     NoMovementRules,
+
+    /// <summary>
+    /// Changement de posture ou rotation volontaire d'une unité sans profil (MEC-0007, M7-C01) : motif technique, qui ne
+    /// dépend que du scénario.
+    /// </summary>
+    NoProfile,
+}
+
+/// <summary>
+/// Refus d'une action d'une unité acceptée comme commande (changement de posture, rotation volontaire ; MEC-0007). Un
+/// refus ne modifie ni l'unité ni ses ressources (refus atomique) ; seul <see cref="Blocked"/> peut révéler des unités
+/// cachées, par obstruction.
+/// </summary>
+public enum ActionRefusal
+{
+    None,
+
+    /// <summary>La posture ou l'orientation demandée est déjà celle de l'unité : rien n'est fait, rien n'est débité.</summary>
+    Unchanged,
+
+    /// <summary>Le coût en TU dépasse les TU de l'unité ; contrôlé avant l'espace, ne révèle rien (D3, 1Q-QF1).</summary>
+    InsufficientTu,
+
+    /// <summary>Le coût en énergie dépasse l'énergie de l'unité ; contrôlé avant l'espace, ne révèle rien.</summary>
+    InsufficientEnergy,
+
+    /// <summary>
+    /// Place insuffisante pour la nouvelle posture, ou volume balayé par la rotation bloqué, par un obstacle fixe ou par
+    /// le volume d'une unité consciente. Les unités cachées en cause sont révélées par obstruction (M6-C12, D3, B2).
+    /// </summary>
+    Blocked,
+}
+
+/// <summary>Nature d'une action d'unité (MEC-0007).</summary>
+public enum UnitActionKind
+{
+    /// <summary>Changement de posture (M7-C03).</summary>
+    Posture,
+
+    /// <summary>Rotation volontaire sur place (M7-C04).</summary>
+    Rotation,
+}
+
+/// <summary>
+/// Résultat d'un changement de posture (<see cref="BattleRules.ChangePosture"/>) ou d'une rotation volontaire
+/// (<see cref="BattleRules.Rotate"/>), dans ce que le Joueur a le droit de connaître (M6-C16). Refusée comme commande
+/// (<see cref="Refusal"/>), ou sans effet (<see cref="ActionRefusal.Unchanged"/>, ressources insuffisantes), l'action
+/// rend l'état d'entrée lui-même ; refusée faute de place, elle rend un état dont seule la connaissance du Joueur peut
+/// changer (obstruction) ; acceptée, elle débite son coût et réévalue la perception de tous les camps.
+/// </summary>
+public sealed class UnitActionResult
+{
+    internal UnitActionResult(
+        BattleState state,
+        UnitId unit,
+        UnitActionKind kind,
+        Posture? requestedPosture,
+        Direction? requestedOrientation,
+        BattleCommandRefusal refusal,
+        ActionRefusal actionRefusal,
+        StepCost? cost,
+        RotationSense rotation,
+        IReadOnlyList<KnownUnit> revealedByObstruction,
+        IReadOnlyList<KnownUnit> encountered,
+        IReadOnlyList<KnownUnit> sighted,
+        IReadOnlyList<UnitId> disappeared,
+        IReadOnlyList<KnownUnit> touched)
+    {
+        State = state;
+        Unit = unit;
+        Kind = kind;
+        RequestedPosture = requestedPosture;
+        RequestedOrientation = requestedOrientation;
+        Refusal = refusal;
+        ActionRefusal = actionRefusal;
+        Cost = cost;
+        Rotation = rotation;
+        RevealedByObstruction = new ValueList<KnownUnit>(revealedByObstruction);
+        Encountered = new ValueList<KnownUnit>(encountered);
+        Sighted = new ValueList<KnownUnit>(sighted);
+        Disappeared = new ValueList<UnitId>(disappeared);
+        Touched = new ValueList<KnownUnit>(touched);
+    }
+
+    /// <summary>État après l'action, ou l'état d'entrée lui-même si rien ne change.</summary>
+    public BattleState State { get; }
+
+    public UnitId Unit { get; }
+
+    public UnitActionKind Kind { get; }
+
+    /// <summary>Posture demandée, pour un changement de posture ; sinon <c>null</c>.</summary>
+    public Posture? RequestedPosture { get; }
+
+    /// <summary>Orientation demandée, pour une rotation ; sinon <c>null</c>.</summary>
+    public Direction? RequestedOrientation { get; }
+
+    /// <summary>Refus de la commande elle-même (sélection, profil) ; <see cref="BattleCommandRefusal.None"/> sinon.</summary>
+    public BattleCommandRefusal Refusal { get; }
+
+    /// <summary>Refus de l'action, quand la commande est acceptée ; <see cref="ActionRefusal.None"/> si l'action a lieu.</summary>
+    public ActionRefusal ActionRefusal { get; }
+
+    public bool Accepted => Refusal == BattleCommandRefusal.None && ActionRefusal == ActionRefusal.None;
+
+    /// <summary>
+    /// Coût configuré de l'action (débité si elle est acceptée ; celui qui manquait si elle est refusée faute de
+    /// ressources), ou <c>null</c> si la commande est refusée ou l'action sans objet.
+    /// </summary>
+    public StepCost? Cost { get; }
+
+    /// <summary>Sens de la rotation effectuée, pour une rotation acceptée ; <see cref="RotationSense.None"/> sinon.</summary>
+    public RotationSense Rotation { get; }
+
+    /// <summary>Unités cachées révélées par le refus faute de place (source obstruction), dans l'ordre canonique.</summary>
+    public IReadOnlyList<KnownUnit> RevealedByObstruction { get; }
+
+    /// <summary>Unités cachées touchées pendant une rotation acceptée (rencontre, M6-C13), dans l'ordre canonique.</summary>
+    public IReadOnlyList<KnownUnit> Encountered { get; }
+
+    /// <summary>Unités que le Joueur ne connaissait pas avant l'action et qu'il voit après elle (source vue).</summary>
+    public IReadOnlyList<KnownUnit> Sighted { get; }
+
+    /// <summary>
+    /// Unités non-Joueur visibles avant l'action ou rencontrées pendant une rotation acceptée qui ne sont plus visibles
+    /// après elle (S12 : sans dernière position), dans l'ordre canonique ; même règle que <see cref="WalkStepReport.Disappeared"/>.
+    /// </summary>
+    public IReadOnlyList<UnitId> Disappeared { get; }
+
+    /// <summary>Vue du Joueur après l'action.</summary>
+    public SideView View => State.ViewOf(Side.Player);
+
+    /// <summary>
+    /// Unités que le Joueur ne connaissait pas avant un changement de posture accepté et qu'il connaît après lui par le
+    /// seul contact au repos (M7-C07), sans les voir : cas d'un volume de posture plus grand qui vient toucher une unité
+    /// cachée. Pour une rotation, ces unités sont des rencontres (<see cref="Encountered"/>). Interne : elles figurent dans
+    /// la vue (source contact), et le message et <see cref="Events"/> les citent.
+    /// </summary>
+    internal IReadOnlyList<KnownUnit> Touched { get; }
+
+    /// <summary>
+    /// Compte rendu, en français, suivi des événements de connaissance (révélations par blocage, rencontres, repérages par
+    /// la vue, contacts, disparitions). Il ne cite que des unités que la règle révèle ou que le Joueur connaissait. C'est
+    /// <see cref="Lines"/> joint par une espace.
+    /// </summary>
+    public string Message => string.Join(" ", Lines);
+
+    /// <summary>
+    /// Le même <see cref="Message"/>, découpé en lignes sans rien changer à son texte ni à son ordre (mandat LOT-1T,
+    /// dernières observations, §3) : le compte rendu de l'action, puis un événement de connaissance par ligne
+    /// (<see cref="Events"/>) ; le compte rendu seul pour une commande refusée.
+    /// </summary>
+    public IReadOnlyList<string> Lines => Refusal != BattleCommandRefusal.None ? [Report] : [Report, .. Events];
+
+    /// <summary>Compte rendu de l'action, sans ses événements de connaissance.</summary>
+    private string Report
+    {
+        get
+        {
+            string action = Kind == UnitActionKind.Posture
+                ? $"Changement de posture de {Unit}"
+                : $"Rotation de {Unit}";
+            string refused = Kind == UnitActionKind.Posture ? "refusé" : "refusée";
+            if (Refusal != BattleCommandRefusal.None)
+            {
+                return Refusal == BattleCommandRefusal.Suspended
+                    ? $"{action} {refused}. {BattleRules.SuspendedMessage}"
+                    : $"{action} {refused} : {BattleRules.RefusalReason(Refusal)}.";
+            }
+
+            string target = Kind == UnitActionKind.Posture
+                ? $"vers la posture {BattleRules.Label(RequestedPosture!.Value)}"
+                : $"vers {RequestedOrientation}";
+            UnitResources resources = State.Units.Single(candidate => candidate.Id == Unit).Resources;
+            string text = ActionRefusal switch
+            {
+                ActionRefusal.Unchanged => Kind == UnitActionKind.Posture
+                    ? $"{Unit} est déjà en posture {BattleRules.Label(RequestedPosture!.Value)} : aucun changement, aucun coût."
+                    : $"{Unit} est déjà orientée {RequestedOrientation} : aucune rotation, aucun coût.",
+                ActionRefusal.InsufficientTu =>
+                    $"{action} {target} {refused} : TU insuffisantes ({Cost!.Value.Tu} requises, {resources.Tu} disponibles).",
+                ActionRefusal.InsufficientEnergy =>
+                    $"{action} {target} {refused} : énergie insuffisante ({Cost!.Value.Energy} requise, {resources.Energy} disponible).",
+                ActionRefusal.Blocked => Kind == UnitActionKind.Posture
+                    ? $"{action} {target} {refused} : place insuffisante pour le volume de cette posture."
+                    : $"{action} {target} {refused} : le volume balayé chevaucherait un obstacle.",
+                _ => Kind == UnitActionKind.Posture
+                    ? $"{Unit} passe en posture {BattleRules.Label(RequestedPosture!.Value)} ; coût : {Cost!.Value.Tu} TU, {Cost.Value.Energy} d'énergie."
+                    : $"{Unit} tourne vers {RequestedOrientation}, {(Rotation == RotationSense.Clockwise ? "sens horaire" : "sens antihoraire")} ; "
+                        + $"coût : {Cost!.Value.Tu} TU.",
+            };
+            return text;
+        }
+    }
+
+    /// <summary>
+    /// Événements de connaissance de l'action, une phrase chacun, tels que <see cref="Message"/> les écrit après son
+    /// compte rendu : révélations par blocage, rencontres, repérages par la vue, contacts, disparitions ; vide sans
+    /// événement. Le client les montre tels quels.
+    /// </summary>
+    public IReadOnlyList<string> Events
+    {
+        get
+        {
+            var sentences = new List<string>();
+            Add(sentences, RevealedByObstruction.Select(unit => unit.Id).ToList(), "révélée", " par blocage");
+            Add(sentences, Encountered.Select(unit => unit.Id).ToList(), "rencontrée", " (rotation)");
+            Add(sentences, Sighted.Select(unit => unit.Id).ToList(), "repérée", " (vue)");
+            Add(sentences, Touched.Select(unit => unit.Id).ToList(), "détectée", " au contact");
+            if (Disappeared.Count > 0)
+            {
+                sentences.Add($"{string.Join(", ", Disappeared)} {(Disappeared.Count > 1 ? "ne sont plus visibles" : "n'est plus visible")}.");
+            }
+
+            return sentences;
+        }
+    }
+
+    private static void Add(List<string> sentences, List<UnitId> units, string participle, string how)
+    {
+        if (units.Count > 0)
+        {
+            sentences.Add($"{string.Join(", ", units)} {(units.Count > 1 ? participle + "s" : participle)}{how}.");
+        }
+    }
+}
+
+/// <summary>
+/// Interruption d'un ordre de marche (MEC-0007, M7-C08) : après le pas d'indice <paramref name="StepIndex"/>, accepté et
+/// payé, le Joueur a repéré par la vue au moins un ennemi qu'il ne connaissait pas ; les pas suivants ne sont pas
+/// exécutés. <paramref name="Enemies"/> : identifiants de ces ennemis, dans l'ordre canonique.
+/// </summary>
+public sealed record WalkInterruption(int StepIndex, IReadOnlyList<UnitId> Enemies)
+{
+    /// <summary>Cause de l'interruption, en français ; elle ne cite que des ennemis que le Joueur voit.</summary>
+    public string Message =>
+        $"Marche interrompue après le pas {StepIndex + 1} : {(Enemies.Count > 1 ? "ennemis repérés" : "ennemi repéré")} "
+        + $"({string.Join(", ", Enemies)}).";
 }
 
 /// <summary>Nature d'un événement de phase.</summary>
@@ -311,7 +558,7 @@ public sealed class ReachableZone
 public sealed class WalkResult
 {
     internal WalkResult(BattleState state, UnitId unit, GridPosition destination, BattleCommandRefusal refusal, OrderOutcome? order)
-        : this(state, unit, destination, refusal, order, [], null)
+        : this(state, unit, destination, refusal, order, [], null, null)
     {
     }
 
@@ -322,7 +569,8 @@ public sealed class WalkResult
         BattleCommandRefusal refusal,
         OrderOutcome? order,
         IReadOnlyList<WalkStepReport> steps,
-        PathOutcome? realExecution)
+        PathOutcome? realExecution,
+        WalkInterruption? interruption)
     {
         State = state;
         Unit = unit;
@@ -331,6 +579,7 @@ public sealed class WalkResult
         Order = order;
         Steps = new ValueList<WalkStepReport>(steps);
         RealExecution = realExecution;
+        Interruption = interruption;
     }
 
     public BattleState State { get; }
@@ -344,9 +593,18 @@ public sealed class WalkResult
     public bool Accepted => Refusal == BattleCommandRefusal.None;
 
     /// <summary>
+    /// Interruption de l'ordre par la découverte visuelle d'un ennemi (MEC-0007, M7-C08), ou <c>null</c> : ordre refusé,
+    /// mené à son terme, ou arrêté par un pas refusé.
+    /// </summary>
+    public WalkInterruption? Interruption { get; }
+
+    /// <summary>
     /// Ordre exécuté, au sens de MEC-0003 (chemin planifié, pas exécutés, état final de l'unité), tel qu'il est
     /// communiqué au Joueur, ou <c>null</c> si l'ordre est refusé. Un pas accepté y est identique au pas réel ; un pas
-    /// refusé y porte le motif que le Joueur peut connaître (voir <see cref="WalkStepReport.Outcome"/>).
+    /// refusé y porte le motif que le Joueur peut connaître (voir <see cref="WalkStepReport.Outcome"/>). Après une
+    /// <see cref="Interruption"/>, les pas exécutés sont tous acceptés mais la destination n'est pas atteinte :
+    /// <see cref="PathOutcome.Interrupted"/> est vrai, <see cref="PathOutcome.Completed"/> faux, et
+    /// <see cref="Message"/> donne l'interruption.
     /// </summary>
     public OrderOutcome? Order { get; }
 
@@ -363,26 +621,40 @@ public sealed class WalkResult
     internal PathOutcome? RealExecution { get; }
 
     /// <summary>
-    /// Compte rendu, en français ; les coûts sont ceux que le moteur a débités. Les événements de connaissance
-    /// (révélations par blocage, rencontres, disparitions) s'ajoutent à la fin, pas par pas ; sans événement, le texte
-    /// est celui de la tranche I2.
+    /// Compte rendu, en français ; les coûts sont ceux que le moteur a débités. Une interruption (M7-C08) remplace le
+    /// compte rendu de l'ordre de MEC-0003. Les événements de connaissance (révélations par blocage, rencontres, repérages
+    /// par la vue, disparitions) s'ajoutent à la fin, pas par pas ; sans événement, le texte est celui de la tranche I2.
+    /// C'est <see cref="Lines"/> joint par une espace.
     /// </summary>
-    public string Message
+    public string Message => string.Join(" ", Lines);
+
+    /// <summary>
+    /// Le même <see cref="Message"/>, découpé en lignes sans rien changer à son texte ni à son ordre (mandat LOT-1T,
+    /// dernières observations, §3) : le compte rendu de l'ordre, puis un événement de connaissance par ligne, pas par pas
+    /// (<see cref="WalkStepReport.Events"/>) ; le compte rendu seul pour un ordre refusé.
+    /// </summary>
+    public IReadOnlyList<string> Lines
     {
         get
         {
             if (Order?.Execution is not PathOutcome execution)
             {
-                return Refusal == BattleCommandRefusal.Suspended
-                    ? $"Ordre de marche de {Unit} refusé. {BattleRules.SuspendedMessage}"
-                    : $"Ordre de marche de {Unit} vers {Destination} refusé : {BattleRules.RefusalReason(Refusal)}.";
+                return
+                [
+                    Refusal == BattleCommandRefusal.Suspended
+                        ? $"Ordre de marche de {Unit} refusé. {BattleRules.SuspendedMessage}"
+                        : $"Ordre de marche de {Unit} vers {Destination} refusé : {BattleRules.RefusalReason(Refusal)}.",
+                ];
             }
 
             StepOutcome[] done = execution.Steps.Where(step => step.Accepted).ToArray();
             int tu = done.Sum(step => step.Cost!.Value.Tu);
             int energy = done.Sum(step => step.Cost!.Value.Energy);
-            return $"{Unit} : {Order.Message} Pas exécutés : {done.Length} ; coût : {tu} TU, {energy} d'énergie."
-                + string.Concat(Steps.Select(step => step.KnowledgeEvents));
+            return
+            [
+                $"{Unit} : {Interruption?.Message ?? Order.Message} Pas exécutés : {done.Length} ; coût : {tu} TU, {energy} d'énergie.",
+                .. Steps.SelectMany(step => step.Events),
+            ];
         }
     }
 }
@@ -444,6 +716,10 @@ public sealed record RevealedUnit(KnownUnit Unit, StepPortion Portion);
 /// après lui (S12 : sans dernière position), dans l'ordre canonique.
 /// </param>
 /// <param name="View">Vue du Joueur après le pas.</param>
+/// <param name="Sighted">
+/// Unités que le Joueur ne connaissait pas avant le pas et qu'il voit après lui (source vue, MEC-0007), telles qu'il les
+/// connaît après le pas, dans l'ordre canonique ; vide si rien n'est repéré.
+/// </param>
 public sealed record WalkStepReport(
     int Index,
     StepOutcome Outcome,
@@ -451,40 +727,53 @@ public sealed record WalkStepReport(
     IReadOnlyList<RevealedUnit> Encountered,
     IReadOnlyList<RevealedUnit> RevealedByObstruction,
     IReadOnlyList<UnitId> Disappeared,
-    SideView View)
+    SideView View,
+    IReadOnlyList<KnownUnit> Sighted)
 {
     /// <summary>Compte rendu du pas, en français : celui de MEC-0003, suivi des événements de connaissance.</summary>
     public string Message => Outcome.Message + KnowledgeEvents;
 
     /// <summary>
-    /// Événements de connaissance du pas, en phrases précédées chacune d'une espace, ou chaîne vide. Ils ne citent que
-    /// des unités que la règle révèle ou que le Joueur connaissait.
+    /// Événements de connaissance du pas, en phrases précédées chacune d'une espace, ou chaîne vide : <see cref="Events"/>
+    /// tels que <see cref="Message"/> les écrit.
     /// </summary>
-    internal string KnowledgeEvents
+    internal string KnowledgeEvents => string.Concat(Events.Select(sentence => " " + sentence));
+
+    /// <summary>
+    /// Événements de connaissance du pas, une phrase chacun, dans l'ordre où <see cref="Message"/> les écrit
+    /// (révélations par blocage, rencontres par portion, repérages par la vue, disparitions) ; vide sans événement. Ils
+    /// ne citent que des unités que la règle révèle ou que le Joueur connaissait.
+    /// </summary>
+    public IReadOnlyList<string> Events
     {
         get
         {
             int number = Index + 1;
-            var text = new System.Text.StringBuilder();
+            var sentences = new List<string>();
             if (RevealedByObstruction.Count > 0)
             {
-                text.Append($" Pas {number} : {Names(RevealedByObstruction.Select(unit => unit.Unit.Id))} "
+                sentences.Add($"Pas {number} : {Names(RevealedByObstruction.Select(unit => unit.Unit.Id))} "
                     + $"{Agreed("révélée", RevealedByObstruction.Count)} par blocage ({Label(RevealedByObstruction[0].Portion)}).");
             }
 
             foreach (IGrouping<StepPortion, RevealedUnit> portion in Encountered.GroupBy(unit => unit.Portion).OrderBy(group => group.Key))
             {
-                text.Append($" Pas {number} : {Names(portion.Select(unit => unit.Unit.Id))} "
+                sentences.Add($"Pas {number} : {Names(portion.Select(unit => unit.Unit.Id))} "
                     + $"{Agreed("rencontrée", portion.Count())} ({Label(portion.Key)}).");
+            }
+
+            if (Sighted.Count > 0)
+            {
+                sentences.Add($"Pas {number} : {Names(Sighted.Select(unit => unit.Id))} {Agreed("repérée", Sighted.Count)} (vue).");
             }
 
             if (Disappeared.Count > 0)
             {
-                text.Append($" Pas {number} : {Names(Disappeared)} "
+                sentences.Add($"Pas {number} : {Names(Disappeared)} "
                     + $"{(Disappeared.Count > 1 ? "ne sont plus visibles" : "n'est plus visible")}.");
             }
 
-            return text.ToString();
+            return sentences;
         }
     }
 

@@ -51,6 +51,27 @@ namespace Bastion.Client;
 /// (<see cref="Targeting"/>). Survol et clic passent par la même lecture, dans le mode effectif ; la case reçoit ensuite
 /// la même réponse par case que dans le mode normal (sélection, ordre de marche, refus du moteur).
 /// </para>
+/// <para>
+/// Observation tactique (MEC-0007, lot 1T ; touche 0) : changement de posture et pivot d'un huitième de tour du soldat
+/// sélectionné (rangée d'actions au-dessus du bandeau, touches D, G, C, Z et X), soumis à
+/// <see cref="BattleRules.ChangePosture"/> et <see cref="BattleRules.Rotate"/> ; la scène n'en calcule ni le coût ni
+/// l'effet. Les découvertes par la vue (<see cref="UnitActionResult.Sighted"/>, <see cref="WalkStepReport.Sighted"/>)
+/// et l'interruption d'une marche (<see cref="WalkResult.Interruption"/>) s'affichent au bandeau d'événements, au
+/// journal et par un repère « ! » ; le champ de vision du soldat sélectionné est une simple présentation de son profil.
+/// Le panneau de débogage, seul, consulte la vue d'un autre camp (<see cref="BattleState.ViewOf"/>).
+/// </para>
+/// <para>
+/// Orienter vers une case (LOT-1T v1.1, §5) : la touche F ou le bouton « Orienter » de la rangée d'actions ouvre, pour
+/// l'unité sélectionnée, un mode distinct du déplacement, du ciblage du terrain (Alt) et de la rotation de la vue (Q, E) :
+/// le prochain clic gauche sur une case, unité comprise, n'est ni une sélection ni un ordre de marche, mais la commande
+/// <see cref="BattleRules.RotateToward"/>, dont le moteur décide (orientation, sens, coût, refus). Le mode est visible :
+/// bouton enfoncé, consigne au bandeau d'événements, case survolée et flèche de l'orientation visée
+/// (<see cref="BattleRules.DirectionToward"/>, simple aperçu) dans une teinte propre, zone atteignable masquée. Il se
+/// ferme à la commande envoyée, acceptée ou refusée : un clic ne vaut qu'une rotation, et le clic suivant retrouve son
+/// sens habituel, si bien qu'aucune action payante ne part d'un clic fait par habitude ; refaire F pour une autre case.
+/// Échap, le clic droit (qui garde la sélection), F ou le bouton l'annulent sans rien envoyer ; toute autre commande
+/// (posture, pivot, fin de phase) ou tout changement de sélection (chargement, R) le ferment aussi.
+/// </para>
 /// </remarks>
 public partial class BattleScene : Node2D
 {
@@ -97,6 +118,10 @@ public partial class BattleScene : Node2D
     private const float AreaTop = 64f;
 
     private readonly List<string> _journal = [];
+
+    // Les mêmes entrées du journal, ligne par ligne (LOT-1T, dernières observations, §3) : une entrée garde le message du
+    // moteur, joint par une espace dans <see cref="_journal"/>, et s'affiche une ligne par événement.
+    private readonly List<IReadOnlyList<string>> _journalLines = [];
     private BattleInterface _ui = null!;
     private BattleBoard _board = null!;
     private bool _leftPressed;
@@ -109,8 +134,10 @@ public partial class BattleScene : Node2D
     private string _eventHeadline = string.Empty;
     private string _eventDetails = string.Empty;
     private bool _altHeld;
+    private readonly List<UnitId> _spotted = [];
+    private Side _consultedSide = Side.Player;
 
-    /// <summary>Touche du scénario chargé : 5, 6, 7, 8 ou 9.</summary>
+    /// <summary>Touche du scénario chargé : 0, 5, 6, 7, 8 ou 9.</summary>
     internal int Scenario { get; private set; }
 
     /// <summary>État de bataille courant, tel que le moteur l'a rendu.</summary>
@@ -244,6 +271,12 @@ public partial class BattleScene : Node2D
     /// </summary>
     internal IReadOnlyList<string> Journal => _journal;
 
+    /// <summary>
+    /// Les mêmes entrées du journal, ligne par ligne, dans l'ordre du moteur : jointes par une espace, les lignes d'une
+    /// entrée redonnent exactement son message (<see cref="Journal"/>).
+    /// </summary>
+    internal IReadOnlyList<IReadOnlyList<string>> JournalEntries => _journalLines;
+
     /// <summary>Texte du panneau du lot 1R, inchangé, montré dans le panneau de débogage et tenu à jour même masqué.</summary>
     internal string HudText => _ui.Hud.Text;
 
@@ -253,8 +286,12 @@ public partial class BattleScene : Node2D
     /// <summary>Projection courante du plateau : orientation, zoom et panoramique.</summary>
     internal ViewProjection Projection => _board.Projection;
 
-    /// <summary>Hauteur de la dalle d'un corps sur le plateau, en millimètres.</summary>
-    internal float CorpseHeightMm => _board.CorpseHeightMm;
+    /// <summary>
+    /// Figure peinte d'une unité au dernier dessin (LOT-1T v1.1, §3) : style (couché volontaire, inconscient, mort…),
+    /// couleurs du corps et de la tête, nez, marque, hauteurs peinte et de ciblage ; <c>null</c> si elle n'est pas peinte.
+    /// </summary>
+    internal PaintedFigure? DrawnFigureOf(UnitId id) =>
+        _board is not null && _board.LastUnitFigures.TryGetValue(id, out PaintedFigure figure) ? figure : null;
 
     /// <summary>Vrai tant que l'utilisateur n'a ni zoomé ni déplacé la vue : un redimensionnement recadre alors le plateau.</summary>
     internal bool ViewFitted { get; private set; } = true;
@@ -270,14 +307,16 @@ public partial class BattleScene : Node2D
 
     internal string MessageText => _ui.Message.Text;
 
-    /// <summary>Zone utile du plateau : la fenêtre, moins le haut des messages et le bandeau.</summary>
+    /// <summary>
+    /// Zone utile du plateau : la fenêtre, moins le haut des messages, le bandeau et, au-dessus de lui, la bande de
+    /// commandes (rangée d'actions et bandeau d'événements, LOT-1T v1.1, §6) : le plateau cadré n'y passe jamais dessous.
+    /// </summary>
     internal Rect2 BoardArea
     {
         get
         {
             Vector2 size = GetViewportRect().Size;
-            return new Rect2(AreaSideMargin, AreaTop, size.X - (2f * AreaSideMargin),
-                size.Y - AreaTop - BattleInterface.BannerHeight - BattleInterface.Margin);
+            return new Rect2(AreaSideMargin, AreaTop, size.X - (2f * AreaSideMargin), size.Y - AreaTop - BattleInterface.BottomReserve);
         }
     }
 
@@ -289,6 +328,68 @@ public partial class BattleScene : Node2D
     /// plus, toute unité qui masque la case ciblée, soldats du Joueur compris.
     /// </summary>
     internal HashSet<UnitId> MaskingUnits => _board.MaskingUnits(Frame());
+
+    /// <summary>Dernière action d'unité (posture, pivot) soumise au moteur depuis le chargement du scénario, ou <c>null</c>.</summary>
+    internal UnitActionResult? LastAction { get; private set; }
+
+    /// <summary>
+    /// Unités marquées « repérée » : celles que la dernière action ou le dernier ordre a fait voir (source vue) ; pendant
+    /// la relecture d'un ordre, celles du pas rejoué. Vide après toute autre commande.
+    /// </summary>
+    internal IReadOnlyList<UnitId> Spotted => _replay?.Spotted ?? _spotted;
+
+    /// <summary>Unités marquées « repérée » au dernier dessin.</summary>
+    internal IReadOnlyCollection<UnitId> SpottedDrawn => _board?.LastSpotted ?? [];
+
+    /// <summary>Obstacles fixes peints au dernier dessin : case, bord (mur) ou <c>null</c> (case bloquée), hauteur dessinée, couleur.</summary>
+    internal IReadOnlyList<(GridPosition Cell, Direction? Edge, float HeightMm, Color Color)> DrawnObstacles => _board?.LastObstacles ?? [];
+
+    /// <summary>
+    /// Champ de vision peint au dernier dessin, mesuré sur son arc (unité, axe au sol, ouverture en degrés, rayon en
+    /// millimètres, morceaux visibles), ou <c>null</c>.
+    /// </summary>
+    internal (UnitId Unit, Vector2 Axis, float SpanDegrees, float RadiusMm, int Pieces)? FieldOfViewDrawn => _board?.LastFieldOfView;
+
+    /// <summary>
+    /// Forme peinte d'une unité au dernier dessin, mesurée sur l'emprise qui la peint (largeur, profondeur, hauteur en
+    /// millimètres, direction de la face au sol), ou <c>null</c> si elle n'est pas peinte.
+    /// </summary>
+    internal (float WidthMm, float DepthMm, float HeightMm, Vector2 Forward)? DrawnShapeOf(UnitId id) =>
+        _board is not null && _board.LastUnitShapes.TryGetValue(id, out (float WidthMm, float DepthMm, float HeightMm, Vector2 Forward) shape) ? shape : null;
+
+    /// <summary>
+    /// Emprise au sol d'une unité peinte au dernier dessin, en millimètres : les quatre sommets qui la peignent, ou
+    /// <c>null</c> si elle n'est pas peinte.
+    /// </summary>
+    internal Vector2[]? DrawnFootprintOf(UnitId id) =>
+        _board is not null && _board.LastUnitFootprints.TryGetValue(id, out Vector2[]? foot) ? foot : null;
+
+    /// <summary>Emprise au sol de la boîte de sélection peinte au dernier dessin, en millimètres, ou <c>null</c> sans sélection.</summary>
+    internal Vector2[]? SelectionFootprint => _board?.LastSelectionFootprint;
+
+    /// <summary>
+    /// Sommet du secteur du champ de vision peint au dernier dessin, au sol, en millimètres, dans le repère du plateau
+    /// (centre de la case (c, l) en ((c + ½)·W, (l + ½)·W)), ou <c>null</c> : l'aplomb de l'œil du moteur (LOT-1T v1.1, §4).
+    /// </summary>
+    internal Vector2? FieldOfViewApexMm => _board?.LastFieldOfViewApexMm;
+
+    /// <summary>
+    /// Vrai tant que le mode « orienter vers une case » de l'unité sélectionnée est actif (LOT-1T v1.1, §5) : le prochain
+    /// clic gauche sur une case envoie <see cref="BattleRules.RotateToward"/>.
+    /// </summary>
+    internal bool Orienting { get; private set; }
+
+    /// <summary>
+    /// Aperçu du mode « orienter vers une case » peint au dernier dessin (unité, orientation visée, direction de la flèche
+    /// au sol), ou <c>null</c> hors du mode.
+    /// </summary>
+    internal (UnitId Unit, Direction? Facing, Vector2 Arrow)? OrientPreview => _board?.LastOrientPreview;
+
+    /// <summary>Camp dont le panneau de débogage montre la vue : le Joueur par défaut, à chaque chargement.</summary>
+    internal Side ConsultedSide => _consultedSide;
+
+    /// <summary>Texte de la vue consultée dans le panneau de débogage, tenu à jour même masqué.</summary>
+    internal string ConsultedViewText => _ui.ConsultedView.Text;
 
     public override void _Ready()
     {
@@ -302,7 +403,11 @@ public partial class BattleScene : Node2D
             ZoomOut: () => ZoomAtCenter(1f / ZoomStep),
             ToggleFullscreen: ToggleFullscreen,
             PointerLeftBoard: PointerLeftBoard,
-            TerrainToggled: TargetingChanged));
+            TerrainToggled: TargetingChanged,
+            ChangePosture: ChangePosture,
+            Pivot: Pivot,
+            ToggleOrient: ToggleOrient,
+            ConsultSide: ConsultSide));
         GetViewport().SizeChanged += OnViewportResized;
         Load(BattleScenarios.Main, "Bataille principale chargée (touche 5).");
     }
@@ -314,10 +419,12 @@ public partial class BattleScene : Node2D
     /// d'un pas se mesure à l'horloge monotone, à partir de la première image où il est montré : le temps passé à traiter
     /// l'ordre, avant la première image de la relecture, n'est pas compté, et une image lente ne fait jamais sauter un pas
     /// (au plus un pas par image). Chaque pas reste donc affiché au moins <see cref="ReplayStepSeconds"/> secondes, durée
-    /// arrondie à l'image suivante.
+    /// arrondie à l'image suivante. Au début de chaque image, relecture ou non, la hauteur du bandeau d'événements suit son
+    /// contenu mis en page (<see cref="BattleInterface.UpdateEventLayout"/>), largeur de la fenêtre comprise.
     /// </summary>
     public override void _Process(double delta)
     {
+        _ui.UpdateEventLayout();
         if (_replay is null || !ReplayClockRunning)
         {
             return;
@@ -403,8 +510,17 @@ public partial class BattleScene : Node2D
                 }
 
                 break;
+            // Clic droit : désélectionne ; en mode « orienter vers une case », annule seulement le mode, sélection gardée.
             case InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true }:
-                Deselect();
+                if (Orienting)
+                {
+                    CancelOrient("clic droit");
+                }
+                else
+                {
+                    Deselect();
+                }
+
                 break;
             case InputEventMouseButton { ButtonIndex: MouseButton.Middle } middle:
                 _middlePressed = middle.Pressed;
@@ -501,10 +617,18 @@ public partial class BattleScene : Node2D
         string targetingNote = targeting == TargetingMode.Normal ? string.Empty
             : _ui.TerrainPressed ? "Ciblage : terrain"
             : $"Ciblage : terrain ({AltKeyName} maintenue)";
+        bool trueHeights = BattleScenarios.TrueHeights(Scenario);
+
+        // Mode « orienter vers une case » : orientation visée par la case survolée, lue par DirectionToward (simple aperçu,
+        // rien n'est décidé ici) ; la zone atteignable n'est pas dessinée, un clic n'étant alors pas un ordre de marche.
+        OrientMark? orient = Orienting && Selected is UnitId turner && View.Units.FirstOrDefault(unit => unit.Id == turner) is { } turning
+            ? new OrientMark(turner, Hovered is GridPosition aimed ? BattleRules.DirectionToward(turning.Position, aimed) : null)
+            : null;
         return _replay is { } replay
             ? new BoardFrame(View, replay.Units, null, replay.Trace, Selected, Hovered, DebugVisible, area.Position, area.Size, replay.Portions, note,
-                targeting, targetingNote)
-            : new BoardFrame(View, View.Units, Zone, Trace, Selected, Hovered, DebugVisible, area.Position, area.Size, [], note, targeting, targetingNote);
+                targeting, targetingNote, trueHeights, replay.Spotted)
+            : new BoardFrame(View, View.Units, orient is null ? Zone : null, Trace, Selected, Hovered, DebugVisible, area.Position, area.Size, [], note,
+                targeting, targetingNote, trueHeights, _spotted, orient);
     }
 
     /// <summary>Note l'état d'Alt ; si le mode de ciblage effectif en change, la case survolée est relue aussitôt.</summary>
@@ -553,6 +677,10 @@ public partial class BattleScene : Node2D
 
         switch (key.Keycode)
         {
+            // Échap : annule d'abord le mode « orienter vers une case » s'il est actif ; sinon, retour au prototype.
+            case Key.Escape when Orienting:
+                CancelOrient("Échap");
+                return;
             case Key.Escape:
                 GetTree().ChangeSceneToFile(PrototypePath);
                 return;
@@ -581,6 +709,31 @@ public partial class BattleScene : Node2D
             case Key.F11:
                 ToggleFullscreen();
                 return;
+
+            // Commandes du soldat sélectionné (lot 1T), reconnues par leur libellé : D (debout), G (à genou), C (couché),
+            // Z et X (pivoter à gauche, à droite) ; depuis le LOT-1T v1.1 (§5), F (« faire face » : orienter vers une
+            // case). Q et E restent la rotation de la vue. Avec Ctrl ou Cmd (raccourcis habituels comme Ctrl+Z, Ctrl+C ou
+            // Ctrl+F), elles ne font rien : une action payante ne part pas par réflexe.
+            case Key.D or Key.G or Key.C or Key.Z or Key.X or Key.F when key.CtrlPressed || key.MetaPressed:
+                return;
+            case Key.F:
+                ToggleOrient();
+                return;
+            case Key.D:
+                ChangePosture(Posture.Standing);
+                return;
+            case Key.G:
+                ChangePosture(Posture.Kneeling);
+                return;
+            case Key.C:
+                ChangePosture(Posture.Prone);
+                return;
+            case Key.Z:
+                Pivot(clockwise: false);
+                return;
+            case Key.X:
+                Pivot(clockwise: true);
+                return;
         }
 
         if (ScenarioKey(key) is int scenario)
@@ -600,9 +753,9 @@ public partial class BattleScene : Node2D
     };
 
     /// <summary>
-    /// Scénario d'une touche 5 à 9 de la rangée des chiffres, reconnue par son libellé (clavier QWERTY) ou par sa
-    /// position (clavier AZERTY, où ces touches donnent « ( », « - », « è », « _ » et « ç » sans la touche Maj) ; sinon
-    /// <c>null</c>. Le « - » de la rangée des chiffres n'est donc pas une touche de zoom : seul le − du pavé l'est.
+    /// Scénario d'une touche 0 ou 5 à 9 de la rangée des chiffres, reconnue par son libellé (clavier QWERTY) ou par sa
+    /// position (clavier AZERTY, où ces touches donnent « à », « ( », « - », « è », « _ » et « ç » sans la touche Maj) ;
+    /// sinon <c>null</c>. Le « - » de la rangée des chiffres n'est donc pas une touche de zoom : seul le − du pavé l'est.
     /// </summary>
     private static int? ScenarioKey(InputEventKey key)
     {
@@ -654,7 +807,8 @@ public partial class BattleScene : Node2D
     {
         Rect2 area = BoardArea;
         float tallest = View.Units.Select(unit => (float)unit.HeightMm).DefaultIfEmpty(0f).Max();
-        Projection.Fit(area.Position, area.Size, Mathf.Max(_board.WallHeightMm, tallest), LabelReservePixels);
+        float obstacles = _board.TallestObstacleMm(View.Map, BattleScenarios.TrueHeights(Scenario));
+        Projection.Fit(area.Position, area.Size, Mathf.Max(obstacles, tallest), LabelReservePixels);
     }
 
     private void OnViewportResized()
@@ -709,11 +863,16 @@ public partial class BattleScene : Node2D
         Scenario = scenario;
         State = begun.State;
         Selected = null;
+        Orienting = false;
         LastWalk = null;
+        LastAction = null;
+        _consultedSide = Side.Player;
+        _ui.ShowConsultedSide(Side.Player);
         Trace = [];
         _replay = null;
         ClearEvents();
         _journal.Clear();
+        _journalLines.Clear();
         AppendVisibleEvents(begun);
         string note = BattleScenarios.Note(scenario);
         LastResult = note.Length > 0 ? $"{message} {note}. {begun.Message}" : $"{message} {begun.Message}";
@@ -750,6 +909,7 @@ public partial class BattleScene : Node2D
             return;
         }
 
+        Orienting = false;
         ClearEvents();
         BattleProgress progress = BattleRules.EndPlayerPhase(State);
         State = progress.State;
@@ -768,7 +928,9 @@ public partial class BattleScene : Node2D
     /// Clic gauche sur une case. Une case de la zone atteignable de l'unité sélectionnée reçoit un ordre de marche ;
     /// sinon, une case qui porte des unités connues est une demande de sélection ; sinon, la case vide reçoit un ordre
     /// de marche, que le moteur refuse et dont le refus s'affiche, sauf si la bataille n'a pas de marche : le clic garde
-    /// alors son effet de la tranche I1.
+    /// alors son effet de la tranche I1. En mode « orienter vers une case » (LOT-1T v1.1, §5), toute case de la carte,
+    /// unité comprise, reçoit la commande <see cref="BattleRules.RotateToward"/> de l'unité sélectionnée, et rien d'autre :
+    /// ni sélection, ni ordre de marche ; hors de la carte, rien n'est envoyé et le mode reste actif.
     /// </summary>
     private void LeftClick(GridPosition? target)
     {
@@ -776,8 +938,14 @@ public partial class BattleScene : Node2D
         ClearEvents();
         if (target is not GridPosition cell || !View.Map.Contains(cell))
         {
-            LastResult = "Clic hors de la carte : aucune sélection.";
+            LastResult = Orienting ? "Clic hors de la carte : aucune orientation." : "Clic hors de la carte : aucune sélection.";
             Refresh();
+            return;
+        }
+
+        if (Orienting && Selected is UnitId turner)
+        {
+            Act(BattleRules.RotateToward(State, turner, cell));
             return;
         }
 
@@ -862,13 +1030,14 @@ public partial class BattleScene : Node2D
             }
 
             (_eventHeadline, _eventDetails) = EventSummary(result);
+            _spotted.AddRange(result.Steps.SelectMany(step => step.Sighted).Select(unit => unit.Id).Distinct());
             if (BattleScenarios.Replayed(Scenario) && result.Steps.Count > 0)
             {
                 _replay = new WalkReplay(result, start);
             }
             else
             {
-                _journal.Add(result.Message);
+                AddJournal(result.Lines);
             }
         }
 
@@ -876,34 +1045,184 @@ public partial class BattleScene : Node2D
     }
 
     /// <summary>
-    /// Bandeau d'événements d'un ordre exécuté : en cas de pas refusé, « Déplacement interrompu au pas n : » suivi du
-    /// message du moteur pour ce pas, puis les ressources restantes de l'unité ; ensuite, les événements de connaissance
-    /// de chaque pas, tels que le moteur les écrit (révélations par blocage, rencontres, disparitions). Rien si l'ordre
-    /// s'achève sans événement.
+    /// Bandeau d'événements d'un ordre exécuté : en cas d'interruption par la découverte d'un ennemi (MEC-0007, M7-C08),
+    /// « Marche de P1 interrompue au pas n sur m : ennemi repéré. » (« ennemis repérés » s'ils sont plusieurs) suivi de la
+    /// cause écrite par le moteur ; en cas de
+    /// pas refusé, « Déplacement interrompu au pas n : » suivi du message du moteur pour ce pas ; dans les deux cas,
+    /// les ressources restantes de l'unité. Ensuite, les événements de connaissance de chaque pas, tels que le moteur
+    /// les écrit (révélations par blocage, rencontres, découvertes par la vue, disparitions). Rien si l'ordre s'achève
+    /// sans événement.
     /// </summary>
     private static (string Headline, string Details) EventSummary(WalkResult result)
     {
-        List<string> events = result.Steps.Select(KnowledgeEvents).Where(text => text.Length > 0).ToList();
+        List<string> events = result.Steps.SelectMany(step => step.Events).ToList();
+        if (result.Interruption is { } interruption)
+        {
+            List<string> details = [interruption.Message, .. RemainingResources(result), .. events];
+            int planned = result.Order?.Path?.Steps.Count ?? result.Steps.Count;
+            string enemies = interruption.Enemies.Count > 1 ? "ennemis repérés" : "ennemi repéré";
+            return ($"Marche de {result.Unit} interrompue au pas {interruption.StepIndex + 1} sur {planned} : {enemies}.", string.Join("\n", details));
+        }
+
         if (result.Steps.LastOrDefault(step => !step.Outcome.Accepted) is { } refused)
         {
-            List<string> details = [];
-            if (result.State.ViewOf(Side.Player).Units.FirstOrDefault(unit => unit.Id == result.Unit)?.Resources is { } left)
-            {
-                details.Add($"Ressources restantes de {result.Unit} : {left.Tu} / {left.MaxTu} TU, {left.Energy} / {left.MaxEnergy} d'énergie.");
-            }
-
-            details.AddRange(events);
+            List<string> details = [.. RemainingResources(result), .. events];
             return ($"Déplacement interrompu au pas {refused.Index + 1} : {refused.Outcome.Message}", string.Join("\n", details));
         }
 
         return events.Count == 0 ? (string.Empty, string.Empty) : ($"Événements de l'ordre de {result.Unit} :", string.Join("\n", events));
     }
 
+    /// <summary>Ressources restantes du marcheur, lues dans la vue du Joueur après l'ordre ; aucune ligne s'il n'y figure pas.</summary>
+    private static IEnumerable<string> RemainingResources(WalkResult result)
+    {
+        if (result.State.ViewOf(Side.Player).Units.FirstOrDefault(unit => unit.Id == result.Unit)?.Resources is { } left)
+        {
+            yield return $"Ressources restantes de {result.Unit} : {left.Tu} / {left.MaxTu} TU, {left.Energy} / {left.MaxEnergy} d'énergie.";
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // Actions du soldat sélectionné (MEC-0007, lot 1T)
+    // ------------------------------------------------------------------------------------------------
+
+    /// <summary>Changement de posture de l'unité sélectionnée (bouton ou touche D, G, C), soumis au moteur.</summary>
+    private void ChangePosture(Posture posture)
+    {
+        if (ActingUnit() is UnitId unit)
+        {
+            Act(BattleRules.ChangePosture(State, unit, posture));
+        }
+    }
+
     /// <summary>
-    /// Événements de connaissance d'un pas, en phrases du moteur : son message, privé du message de MEC-0003 du pas
-    /// (<see cref="WalkStepReport.Message"/> est ce message suivi des événements) ; chaîne vide sans événement.
+    /// Pivot de l'unité sélectionnée d'un huitième de tour (bouton ou touche Z, X), soumis au moteur : vers la gauche,
+    /// sens antihoraire vu de dessus ; vers la droite, sens horaire. Seule l'orientation visée est choisie ici, à partir de
+    /// celle de la vue du Joueur ; coût, refus et effet viennent du moteur.
     /// </summary>
-    private static string KnowledgeEvents(WalkStepReport step) => step.Message[step.Outcome.Message.Length..].Trim();
+    private void Pivot(bool clockwise)
+    {
+        if (ActingUnit() is UnitId unit && View.Units.FirstOrDefault(known => known.Id == unit) is { } known)
+        {
+            var target = (Direction)(((int)known.Orientation + (clockwise ? 1 : 7)) % 8);
+            Act(BattleRules.Rotate(State, unit, target));
+        }
+    }
+
+    /// <summary>
+    /// Touche F ou bouton « Orienter » (LOT-1T v1.1, §5) : ouvre le mode « orienter vers une case » pour l'unité
+    /// sélectionnée, ou le ferme s'il est actif. Rien n'est envoyé au moteur ici : la commande part au clic sur une case
+    /// (<see cref="LeftClick"/>), et c'est le moteur qui l'accepte ou la refuse (unité sans profil des touches 5 à 9
+    /// comprise, comme pour Z et X). Sans sélection, le message habituel s'affiche et le mode reste fermé. À l'ouverture,
+    /// le bandeau d'événements est replié et montre la consigne du mode ; les événements de la commande précédente
+    /// reviennent si le mode est annulé.
+    /// </summary>
+    private void ToggleOrient()
+    {
+        if (Orienting)
+        {
+            CancelOrient(null);
+            return;
+        }
+
+        if (ActingUnit() is UnitId)
+        {
+            Orienting = true;
+            _ui.ResetEventView();
+            Refresh();
+        }
+
+        _ui.ShowOrienting(Orienting);
+    }
+
+    /// <summary>
+    /// Annule le mode « orienter vers une case » sans rien envoyer au moteur (Échap, clic droit, touche F ou bouton) : la
+    /// sélection est gardée, un message le dit, et le clic gauche retrouve son sens habituel.
+    /// </summary>
+    private void CancelOrient(string? cause)
+    {
+        Orienting = false;
+        LastResult = Selected is UnitId unit
+            ? $"Orientation de {unit} annulée{(cause is null ? string.Empty : $" ({cause})")}."
+            : "Orientation annulée.";
+        Refresh();
+    }
+
+    /// <summary>
+    /// Unité à qui s'adresse une action, ou <c>null</c> : pendant la relecture, l'action la termine seulement (garde,
+    /// l'entrée étant déjà retenue) ; sans sélection, un message l'explique et rien n'est envoyé au moteur.
+    /// </summary>
+    private UnitId? ActingUnit()
+    {
+        if (_replay is not null)
+        {
+            FinishReplay();
+            return null;
+        }
+
+        if (Selected is UnitId selected)
+        {
+            return selected;
+        }
+
+        Trace = [];
+        ClearEvents();
+        LastResult = "Aucune unité sélectionnée : sélectionnez un soldat du Joueur avant de changer sa posture ou de le faire pivoter.";
+        Refresh();
+        return null;
+    }
+
+    /// <summary>
+    /// Résultat d'une action d'unité, rendu par le moteur : son message s'affiche ; l'état rendu remplace l'état courant
+    /// s'il en diffère (action acceptée, ou révélation par obstruction d'un refus faute de place) ; une commande acceptée
+    /// par le moteur, action refusée comprise, entre au journal ; ses événements de connaissance passent au bandeau
+    /// d'événements, et les unités repérées par la vue reçoivent le repère « ! ». Un refus ne change que ce que le moteur rend.
+    /// Toute action ferme le mode « orienter vers une case » (LOT-1T v1.1, §5), la sienne comprise.
+    /// </summary>
+    private void Act(UnitActionResult result)
+    {
+        Orienting = false;
+        Trace = [];
+        ClearEvents();
+        LastAction = result;
+        LastResult = result.Message;
+        if (!ReferenceEquals(result.State, State))
+        {
+            State = result.State;
+        }
+
+        if (result.Refusal == BattleCommandRefusal.None)
+        {
+            AddJournal(result.Lines);
+        }
+
+        _spotted.AddRange(result.Sighted.Select(unit => unit.Id));
+        (_eventHeadline, _eventDetails) = ActionEvents(result);
+        Refresh();
+    }
+
+    /// <summary>
+    /// Bandeau d'événements d'une action : en titre, les unités repérées par la vue s'il y en a, sinon « Événements de
+    /// l'action de P4 : » ; puis les événements de connaissance tels que le moteur les écrit
+    /// (<see cref="UnitActionResult.Events"/> : révélations par blocage, rencontres, repérages, contacts, disparitions),
+    /// une phrase par ligne ; rien sans événement.
+    /// </summary>
+    private static (string Headline, string Details) ActionEvents(UnitActionResult result)
+    {
+        if (result.Events.Count == 0)
+        {
+            return (string.Empty, string.Empty);
+        }
+
+        string headline = result.Sighted.Count > 0
+            ? $"{Names(result.Sighted)} {Agreed("repérée", result.Sighted.Count)} par la vue de {result.Unit}."
+            : $"Événements de l'action de {result.Unit} :";
+        return (headline, string.Join("\n", result.Events));
+    }
+
+    private static string Names(IEnumerable<KnownUnit> units) => string.Join(", ", units.Select(unit => unit.Id));
+
+    private static string Agreed(string word, int count) => count > 1 ? $"{word}s" : word;
 
     /// <summary>Passe au pas suivant de la relecture, ou la termine après le dernier.</summary>
     internal void AdvanceReplay()
@@ -934,14 +1253,20 @@ public partial class BattleScene : Node2D
     /// <summary>Fin de la relecture : le compte rendu de l'ordre entre au journal, et l'état final s'affichera.</summary>
     private void EndReplay()
     {
-        _journal.Add(_replay!.Message);
+        AddJournal(_replay!.Lines);
         _replay = null;
     }
 
+    /// <summary>
+    /// Efface le bandeau d'événements et les repères « repérée » : chaque commande repart d'un bandeau vide, replié, qui
+    /// montre de nouveau les événements et non le journal (LOT-1T v1.1, §6).
+    /// </summary>
     private void ClearEvents()
     {
         _eventHeadline = string.Empty;
         _eventDetails = string.Empty;
+        _spotted.Clear();
+        _ui.ResetEventView();
     }
 
     /// <summary>Cases visitées par le centre de l'unité : départ, case intermédiaire du passage d'un pas diagonal, arrivée de chaque pas.</summary>
@@ -998,7 +1323,14 @@ public partial class BattleScene : Node2D
     }
 
     private void AppendVisibleEvents(BattleProgress progress) =>
-        _journal.AddRange(progress.EventsVisibleTo(Side.Player).Select(phaseEvent => phaseEvent.Message));
+        progress.EventsVisibleTo(Side.Player).Select(phaseEvent => phaseEvent.Message).ToList().ForEach(message => AddJournal([message]));
+
+    /// <summary>Ajoute une entrée au journal : ses lignes, dans l'ordre du moteur ; son message est ces lignes jointes par une espace.</summary>
+    private void AddJournal(IReadOnlyList<string> lines)
+    {
+        _journalLines.Add(lines);
+        _journal.Add(string.Join(" ", lines));
+    }
 
     /// <summary>
     /// Relit la vue du Joueur et, si besoin, la zone de l'unité sélectionnée, puis met à jour le message, l'indicateur
@@ -1007,6 +1339,9 @@ public partial class BattleScene : Node2D
     private void Refresh()
     {
         View = State.ViewOf(Side.Player);
+
+        // Le mode « orienter vers une case » n'existe qu'avec une unité sélectionnée, hors relecture.
+        Orienting &= Selected is not null && _replay is null;
         if (Selected is not UnitId walker)
         {
             Zone = null;
@@ -1026,7 +1361,13 @@ public partial class BattleScene : Node2D
         RefreshBanner();
         if (_replay is { } replay)
         {
-            _ui.ShowEvents(replay.Headline, $"{replay.Step.Message}\nClic ou touche : fin de la relecture.");
+            _ui.ShowEvents(replay.Headline, replay.Details);
+        }
+        else if (Orienting && Selected is UnitId turner)
+        {
+            // Consigne du mode, à la place des événements de la commande précédente, qui ne sont pas effacés.
+            _ui.ShowEvents($"Orienter {turner} vers une case : clic gauche sur la case visée.",
+                "La flèche montre la face visée ; le moteur décide du coût et des refus. Échap, clic droit ou F : annuler.");
         }
         else
         {
@@ -1034,7 +1375,7 @@ public partial class BattleScene : Node2D
         }
 
         var hud = new StringBuilder();
-        hud.Append("Bastion — scène de bataille (MEC-0006, tranches I1 à I3)\n");
+        hud.Append("Bastion — scène de bataille (MEC-0006, tranches I1 à I3 ; MEC-0007)\n");
         hud.Append($"Scénario : {BattleScenarios.Title(Scenario)} (touche {Scenario})\n");
         hud.Append($"Tour : {State.Turn}\n");
         hud.Append($"Phase : {(State.Status == BattleStatus.Suspended ? "aucune" : BattleRules.Label(State.ActiveSide))}\n");
@@ -1065,10 +1406,16 @@ public partial class BattleScene : Node2D
         hud.Append("7 : variante 7\n");
         hud.Append("8 : bataille de marche\n");
         hud.Append("9 : bataille à unités cachées\n");
+        hud.Append("0 : observation tactique\n");
+        hud.Append("D / G / C : mettre le soldat sélectionné debout, à genou, couché\n");
+        hud.Append("Z / X : pivoter le soldat sélectionné à gauche, à droite\n");
+        hud.Append("F : orienter le soldat sélectionné vers une case (puis clic gauche ; Échap ou clic droit : annuler)\n");
         hud.Append("Échap : retour au prototype");
         _ui.Hud.Text = hud.ToString();
+        _ui.ConsultedView.Text = ConsultedText();
 
-        _ui.Journal.Text = "Journal du Joueur (événements visibles) :\n" + string.Join("\n", _journal.TakeLast(JournalLines));
+        _ui.Journal.Text = "Journal du Joueur (événements visibles) :\n" + string.Join("\n", _journalLines.TakeLast(JournalLines).SelectMany(lines => lines));
+        _ui.ShowHistory(_journalLines);
         UpdateHover();
         QueueRedraw();
     }
@@ -1096,6 +1443,59 @@ public partial class BattleScene : Node2D
         {
             _ui.ShowInvite("Aucune unité sélectionnée", "Clic gauche sur une unité du Joueur (jaune) pour la sélectionner.");
         }
+
+        _ui.ShowActions(ActionsOf(Selected is UnitId chosen ? DisplayedUnits.FirstOrDefault(unit => unit.Id == chosen) : null));
+        _ui.ShowOrienting(Orienting);
+    }
+
+    /// <summary>
+    /// Rangée d'actions d'une unité sélectionnée : seulement pour un soldat du Joueur, non réduit à un corps, dont la vue
+    /// donne le profil (touche 0) ; ses coûts sont lus dans ce profil, tels que le scénario les configure. Sinon
+    /// <c>null</c>, et la rangée reste masquée (touches 5 à 9 inchangées).
+    /// </summary>
+    private static UnitActions? ActionsOf(KnownUnit? unit)
+    {
+        if (unit is not { Side: Side.Player, Profile: { } profile } || unit.Condition is UnitCondition.Dead or UnitCondition.Unconscious)
+        {
+            return null;
+        }
+
+        var costs = Enum.GetValues<Posture>().Where(posture => posture != unit.Posture)
+            .ToDictionary(posture => posture, posture => profile.PostureCosts.Of(unit.Posture, posture));
+        return new UnitActions(unit.Posture, costs, profile.RotationTuPerEighth);
+    }
+
+    /// <summary>Choix du camp consulté dans le panneau de débogage (M7-C10) : sans effet sur le plateau ni sur le jeu.</summary>
+    private void ConsultSide(Side side)
+    {
+        _consultedSide = side;
+        _ui.ShowConsultedSide(side);
+        _ui.ConsultedView.Text = ConsultedText();
+    }
+
+    /// <summary>
+    /// Vue consultée en débogage : pour le Joueur, un renvoi au plateau, qui la montre déjà ; pour un autre camp, ses
+    /// unités connues, telles que <see cref="BattleState.ViewOf"/> les rend pour l'état courant (pendant une relecture,
+    /// l'état final de l'ordre). Ce texte n'existe que dans le panneau de débogage.
+    /// </summary>
+    private string ConsultedText()
+    {
+        if (_consultedSide == Side.Player)
+        {
+            return "Vue du Joueur : celle du plateau.";
+        }
+
+        SideView view = State.ViewOf(_consultedSide);
+        var text = new StringBuilder($"Vue du camp {BattleRules.Label(_consultedSide)} (débogage{(_replay is null ? string.Empty : ", état final de l'ordre rejoué")}) — "
+            + $"{view.Units.Count} {(view.Units.Count > 1 ? "unités connues" : "unité connue")} :");
+        foreach (KnownUnit unit in view.Units)
+        {
+            string source = unit.Bases.Count == 0 ? "—" : string.Join(", ", unit.Bases.Select(BattleBoard.BasisLabel));
+            text.Append($"\n{unit.Id} — {BattleRules.Label(unit.Side)}, {BattleRules.Label(unit.Condition)}, {BattleRules.Label(unit.Posture)}, "
+                + $"{unit.Position}, face {unit.Orientation} ; source : {source}");
+        }
+
+        return text.ToString();
     }
 
     /// <summary>
@@ -1175,11 +1575,37 @@ internal sealed class WalkReplay
     /// <summary>Portions du pas rejoué où une unité est rencontrée ou révélée par blocage.</summary>
     internal IReadOnlyList<PortionMark> Portions { get; private set; } = [];
 
+    /// <summary>Unités repérées par la vue pendant le pas rejoué (source vue), qui reçoivent le repère « ! » le temps du pas.</summary>
+    internal IReadOnlyList<UnitId> Spotted { get; private set; } = [];
+
+    /// <summary>
+    /// Détail du bandeau d'événements pendant la relecture : message de MEC-0003 du pas, puis chacun de ses événements
+    /// (découvertes par la vue comprises, écrites par le moteur), un par ligne, cause de l'interruption écrite par le moteur au pas où la marche s'arrête, puis l'invite à terminer
+    /// la relecture.
+    /// </summary>
+    internal string Details
+    {
+        get
+        {
+            List<string> lines = [Step.Outcome.Message, .. Step.Events];
+            if (_result.Interruption is { } interruption && interruption.StepIndex == Index)
+            {
+                lines.Add(interruption.Message);
+            }
+
+            lines.Add("Clic ou touche : fin de la relecture.");
+            return string.Join("\n", lines);
+        }
+    }
+
     /// <summary>Pas déjà rejoués, jusqu'au pas montré compris.</summary>
     internal IEnumerable<WalkStepReport> ReplayedSteps => _result.Steps.Take(Index + 1);
 
     /// <summary>Compte rendu de l'ordre par le moteur, qui entre au journal à la fin de la relecture.</summary>
     internal string Message => _result.Message;
+
+    /// <summary>Le même compte rendu, une ligne par événement (<see cref="WalkResult.Lines"/>).</summary>
+    internal IReadOnlyList<string> Lines => _result.Lines;
 
     /// <summary>Message affiché pendant la relecture, à la place du compte rendu : unité et destination de l'ordre.</summary>
     internal string Announcement => $"Ordre de marche de {_result.Unit} vers {_result.Destination} : relecture pas à pas.";
@@ -1204,6 +1630,7 @@ internal sealed class WalkReplay
     {
         Index = index;
         WalkStepReport step = _result.Steps[index];
+        Spotted = step.Sighted.Select(unit => unit.Id).ToList();
 
         // Une unité rencontrée et encore vue après le pas garde sa fiche de la vue, à laquelle s'ajoute la source
         // « rencontre » le temps du pas ; une unité rencontrée qui n'est plus vue après le pas n'est montrée que pendant lui.

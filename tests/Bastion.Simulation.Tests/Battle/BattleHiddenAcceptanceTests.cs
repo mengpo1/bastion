@@ -88,29 +88,44 @@ public class BattleHiddenAcceptanceTests
     }
 
     /// <summary>
-    /// Comportements 9 et 10 ; M6-C14 (contact maintenu, 1P-Q11 : maintien par toute unité du Joueur, jamais
-    /// déclenchement) ; essai du LOT-1P « seconde unité au contact statique » ; PA1-22, PA1-37 (contact initial ou
-    /// stationnaire : rien) ; PA1-34, PA1-46 (la source de A cesse, celle de B demeure) ; essai manuel 8. P2, large, touche
-    /// le garde caché dès la création : rien, même après une fin de phase. Révélé par l'obstruction de P1, le garde gagne
-    /// la source « contact » au pas suivant d'une unité du Joueur, la garde au premier pas accepté de P1 et à travers le
-    /// tour, puis disparaît quand P2 s'éloigne.
+    /// Comportements 9 et 10 ; M6-C14 (contact maintenu, 1P-Q11 : maintien par toute unité du Joueur) ; essai du LOT-1P
+    /// « seconde unité au contact statique » ; PA1-34, PA1-46 (la source de A cesse, celle de B demeure) ; essai manuel 8.
+    /// Adapté au LOT-1T (M7-C07, contact au repos dès la création) : avant, P2, large, touchait le garde caché dès la
+    /// création sans rien révéler (PA1-22, PA1-37) ; désormais le garde est connu par contact dès la création et à travers
+    /// la fin de phase, puis disparaît quand P2 s'écarte. Révélé ensuite par l'obstruction de P1, il regagne la source
+    /// « contact » quand P2 revient à son contact, garde cette source au premier pas accepté de P1 et à travers le tour,
+    /// puis disparaît quand P2 s'éloigne de nouveau (vers l'ouest : le demi-tour vers l'est balaierait le garde).
     /// </summary>
     [Fact]
-    public void Behaviours9_10_PA1_22_34_37_46_StaticContactOfASecondSoldier_MaintainsButNeverReveals()
+    public void Behaviours9_10_PA1_22_34_37_46_StaticContactOfASecondSoldier_KnownAtRestAndMaintained()
     {
         BattleUnitSetup p2 = Soldier("P2", 3, 3, E, Wide);
         BattleUnitSetup garde = Foe("Garde", 3, 2, W);
         Assert.Equal(OracleRelation.Contact, ExactOracles.ClipRelation(Shape(p2), Shape(garde)));
         BattleState state = Start(OpenMap(7, 5), [Soldier("P1", 0, 2, E), p2, Soldier("P3", 6, 0, S), garde]);
-        Assert.Equal("", Known(state));
-        BattleState still = BattleRules.EndPlayerPhase(state).State;
-        Assert.Equal("", Known(still));
 
-        WalkResult blocked = Order(still, "P1", At(5, 2));
+        // Adapté (M7-C07) : avant, « » à la création et après la fin de phase.
+        Assert.Equal("Garde[Contact]", Known(state));
+        BattleState still = BattleRules.EndPlayerPhase(state).State;
+        Assert.Equal("Garde[Contact]", Known(still));
+
+        // Adapté (M7-C07) : P2 s'écarte d'abord, pour que le garde, redevenu caché, puisse bloquer P1.
+        WalkResult apart = Completed(still, "P2", At(4, 3), E);
+        Assert.Empty(apart.Steps[0].Encountered);
+        Assert.Equal(["Garde"], Gone(apart.Steps[0]));
+        Assert.Equal("", Known(apart.State));
+
+        WalkResult blocked = Order(apart.State, "P1", At(5, 2));
         Assert.Equal(["Garde@FirstTranslation"], Blocked(blocked.Steps[^1]));
         Assert.Equal("Garde[Obstruction]", Known(blocked.State));
 
-        WalkResult p3 = Completed(blocked.State, "P3", At(6, 1), S);
+        // Adapté (M7-C07) : le retour de P2 au contact du garde, connu, lui ajoute la source « contact » sans rencontre
+        // (avant, P2 n'avait pas bougé et la source « contact » apparaissait au pas suivant d'une unité du Joueur).
+        WalkResult back = Completed(blocked.State, "P2", At(3, 3), W);
+        Assert.Empty(back.Steps[0].Encountered);
+        Assert.Equal("Garde[Obstruction,Contact]", Known(back.State));
+
+        WalkResult p3 = Completed(back.State, "P3", At(6, 1), S);
         Assert.Equal("Garde[Obstruction,Contact]", Known(p3.State));
 
         WalkResult p1 = Completed(p3.State, "P1", At(2, 1), N);
@@ -119,7 +134,8 @@ public class BattleHiddenAcceptanceTests
         BattleState turn = BattleRules.EndPlayerPhase(p1.State).State;
         Assert.Equal("Garde[Contact]", Known(turn));
 
-        WalkResult away = Completed(turn, "P2", At(4, 3), E);
+        // Adapté : P2, désormais orientée W, s'éloigne vers l'ouest (avant : vers l'est, P2 étant orientée E).
+        WalkResult away = Completed(turn, "P2", At(2, 3), W);
         Assert.Empty(away.Steps[0].Encountered);
         Assert.Equal(["Garde"], Gone(away.Steps[0]));
         Assert.Equal("", Known(away.State));
@@ -265,7 +281,11 @@ public class BattleHiddenAcceptanceTests
         BattleUnitSetup[] touching = [Soldier("P", 3, 3, E, resources: Fixed(60, 3)), Foe("Longe", 3, 2, E, Wide)];
         WalkResult pa125 = ExecutedElsewhere(Start(OpenMap(7, 5), touching), Start(Harsh(7, 5, At(4, 3)), touching), "P", At(4, 3));
         Assert.Equal(StepRefusal.InsufficientEnergy, Assert.Single(pa125.Steps).Outcome.Refusal);
-        Assert.Equal("", Known(pa125.State));
+
+        // Adapté au LOT-1T (M7-C07) : avant, « » ; le contact au repos fait connaître Longe dès la création, et le pas
+        // refusé n'y ajoute aucune obstruction.
+        Assert.Empty(pa125.Steps[0].RevealedByObstruction);
+        Assert.Equal("Longe[Contact]", Known(pa125.State));
 
         // Bloqueur caché de la rotation, pas impayable : rien, et le Joueur apprend « TU insuffisantes ».
         BattleUnitSetup[] rotationBlocker = [Soldier("P", 2, 2, N, resources: Fixed(6, 100)), Foe("Haut", 2, 1, N, Tall)];
@@ -323,8 +343,11 @@ public class BattleHiddenAcceptanceTests
     /// Comportements 7, 9 et 10 ; M6-C13 en translation ; T1K-40, T1K-41 ; PA1-20, PA1-27, PA1-31, PA1-32, PA1-35 ;
     /// essai manuel 4 ; CT-08 (contact bord à bord) ; O3 et O4. P1 longe le grand côté de Longe : contact (sans
     /// chevauchement) de t = 3/5 à la fin du second pas ; Longe est rencontrée dans cette translation, la marche continue,
-    /// et le contact au repos la maintient. P2, au contact statique depuis la création, la maintient quand P1 s'éloigne ;
-    /// elle disparaît quand P2 s'éloigne à son tour.
+    /// et le contact au repos la maintient. P2, au contact statique, la maintient quand P1 s'éloigne ; elle disparaît
+    /// quand P2 s'éloigne à son tour. Adapté au LOT-1T (M7-C07, contact au repos dès la création) : P2 touchant Longe dès
+    /// la création, Longe est connue au départ ; P2 s'écarte donc d'abord (Longe disparaît), pour que P1 puisse la
+    /// rencontrer, puis revient à son contact, sans rencontre, Longe étant alors connue ; P2, orientée W au retour,
+    /// s'éloigne enfin vers l'ouest (le demi-tour vers l'est balaierait Longe).
     /// </summary>
     [Fact]
     public void Behaviours7_9_10_T1K40_T1K41_PA1_20_27_32_SkirtedHiddenUnit_EncounteredInTranslation_ThenMaintained()
@@ -338,9 +361,14 @@ public class BattleHiddenAcceptanceTests
         Assert.False(MeetsUnit(Leg(600, 600, E, At(1, 1), At(2, 1), Shape(longe)).Closed, afterStart: false));
         Assert.Equal(OracleRelation.Contact, ExactOracles.ClipRelation(Shape(p2), Shape(longe)));
         BattleState state = Start(OpenMap(7, 5), [Soldier("P1", 1, 1, E), p2, longe]);
-        Assert.Equal("", Known(state));
 
-        WalkResult walk = Completed(state, "P1", At(3, 1), E, E);
+        // Adapté (M7-C07) : avant, « » à la création, et P1 partait de cet état.
+        Assert.Equal("Longe[Contact]", Known(state));
+        WalkResult apart = Completed(state, "P2", At(4, 3), E);
+        Assert.Equal(["Longe"], Gone(apart.Steps[0]));
+        Assert.Equal("", Known(apart.State));
+
+        WalkResult walk = Completed(apart.State, "P1", At(3, 1), E, E);
         Assert.Empty(walk.Steps[0].Encountered);
         Assert.Equal(["Longe@FirstTranslation"], Met(walk.Steps[1]));
         KnownUnit met = walk.Steps[1].Encountered[0].Unit;
@@ -348,12 +376,19 @@ public class BattleHiddenAcceptanceTests
         Assert.Equal("Longe[Contact]", Known(walk.State));
         Assert.Contains("Longe", walk.Message);
 
-        WalkResult leave = Completed(walk.State, "P1", At(4, 1), E);
+        // Adapté (M7-C07) : retour de P2 au contact de Longe, connue : ni rencontre ni disparition.
+        WalkResult back = Completed(walk.State, "P2", At(3, 3), W);
+        Assert.Empty(back.Steps[0].Encountered);
+        Assert.Empty(back.Steps[0].Disappeared);
+        Assert.Equal("Longe[Contact]", Known(back.State));
+
+        WalkResult leave = Completed(back.State, "P1", At(4, 1), E);
         Assert.Empty(leave.Steps[0].Encountered);
         Assert.Empty(leave.Steps[0].Disappeared);
         Assert.Equal("Longe[Contact]", Known(leave.State));
 
-        WalkResult away = Completed(leave.State, "P2", At(4, 3), E);
+        // Adapté : P2, orientée W, s'éloigne vers (2,3) (avant : vers (4,3), P2 étant restée orientée E).
+        WalkResult away = Completed(leave.State, "P2", At(2, 3), W);
         Assert.Equal(["Longe"], Gone(away.Steps[0]));
         Assert.Equal("", Known(away.State));
     }
@@ -364,10 +399,13 @@ public class BattleHiddenAcceptanceTests
     /// initial prolongé le long de la frontière : rencontre) ; PA1-18, PA1-26 (séparés à la fin du pas : disparition) ;
     /// essai manuel 5. O3 : Q, au contact au départ, s'éloigne (T_∩ ∩ [0, 1] = {0}) : rien ; R glisse le long de Longe
     /// (contact sur [0, 2/5]) : rencontrée puis disparue dans le même pas ; F arrive au contact (T_∩ ∩ [0, 1] = {1}) :
-    /// rencontrée à l'arrivée, maintenue à travers le tour.
+    /// rencontrée à l'arrivée, maintenue à travers le tour. Adapté au LOT-1T (M7-C07, contact au repos dès la création) :
+    /// Q et R touchant Longe au repos dès la création, Longe est connue par contact au départ ; elle n'est donc rencontrée
+    /// ni par Q ni par R ; elle reste connue après le pas de Q, R la touchant encore, et disparaît au pas de R. Le cas F est
+    /// inchangé.
     /// </summary>
     [Fact]
-    public void LOT1P_PA1_18_24_26_49_InitialInstantContactRevealsNothing_ProlongedContactAndFrontalArrivalAreEncounters()
+    public void LOT1P_PA1_18_24_26_49_ContactAtRestKnownFromCreation_FrontalArrivalIsAnEncounter()
     {
         BattleUnitSetup longe = Foe("Longe", 3, 2, E, Wide);
         Vec[] target = Shape(longe);
@@ -381,12 +419,16 @@ public class BattleHiddenAcceptanceTests
         Assert.Equal((0, false), (f.Closed.Lower.CompareTo(1), f.Open.Contains(1)));
         BattleState state = Start(OpenMap(7, 5), [Soldier("Q", 3, 3, S), Soldier("R", 3, 1, E), Soldier("F", 3, 0, S), longe]);
 
+        // Adapté (M7-C07) : avant, Longe restait cachée (« » après le pas de Q) et R la rencontrait
+        // (« Longe@FirstTranslation ») avant qu'elle ne disparaisse dans le même pas.
+        Assert.Equal("Longe[Contact]", Known(state));
         WalkResult qWalk = Completed(state, "Q", At(3, 4), S);
         Assert.Empty(qWalk.Steps[0].Encountered);
-        Assert.Equal("", Known(qWalk.State));
+        Assert.Empty(qWalk.Steps[0].Disappeared);
+        Assert.Equal("Longe[Contact]", Known(qWalk.State));
 
         WalkResult rWalk = Completed(qWalk.State, "R", At(4, 1), E);
-        Assert.Equal(["Longe@FirstTranslation"], Met(rWalk.Steps[0]));
+        Assert.Empty(rWalk.Steps[0].Encountered);
         Assert.Equal(["Longe"], Gone(rWalk.Steps[0]));
         Assert.Equal("", Known(rWalk.State));
 
@@ -438,37 +480,47 @@ public class BattleHiddenAcceptanceTests
     /// Comportement 8 ; M6-C13 et M6-C14 pour les corps (1P-Q7 : rencontre par contact ou recouvrement, visible tant que
     /// le recouvrement dure, aucune mémoire) ; PA1-21 ; PA1-23 (version avec un corps : contact initial maintenu pendant
     /// une rotation acceptée) ; PA1-13, PA1-28, PA1-38 (formes « translation seule », avec un corps : contact au milieu du
-    /// pas seulement) ; essai manuel 3. Aucun corps n'interrompt la marche (ARB-B).
+    /// pas seulement) ; essai manuel 3. Aucun corps n'interrompt la marche (ARB-B). Adapté au LOT-1T (M7-C07, contact au
+    /// repos dès la création) : P2 recouvrant Gisant dès la création, Gisant est connu par contact au départ ; la
+    /// rotation de P2 ne le rencontre donc plus, et il disparaît à la fin du pas.
     /// </summary>
     [Fact]
     public void Behaviour8_PA1_13_21_23_28_38_HiddenBodies_RevealedByContactOrOverlap_WithoutStoppingTheWalk()
     {
         BattleUnitSetup corps = Corpse("Corps", 2, 1, N);
         BattleUnitSetup gisant = Corpse("Gisant", 5, 3, E, side: Side.Hostile, condition: UnitCondition.Unconscious);
-        BattleUnitSetup dalle = Corpse("Dalle", 1, 3, NE, Slab);
+        BattleUnitSetup dalle = Corpse("Dalle", 1, 3, Direction.SE, Slab);
+        // Corps, couché dans le sens de son orientation (N), s'étend de ± 300 mm en x : P1 le touche à t = 3/5 du pas.
         (OracleInterval Closed, OracleInterval Open) corpsLeg = Leg(600, 600, E, At(1, 1), At(2, 1), Shape(corps));
-        Assert.Equal((0, false), (corpsLeg.Closed.Lower.CompareTo(Frac(2, 5)), corpsLeg.Open.IsEmpty));
+        Assert.Equal((0, false), (corpsLeg.Closed.Lower.CompareTo(Frac(3, 5)), corpsLeg.Open.IsEmpty));
         Assert.Equal(OracleRelation.Overlap, ExactOracles.ClipRelation(Shape(At(5, 3), 600, 600, N), Shape(gisant)));
         Assert.Equal(OracleRelation.Separated, ExactOracles.ClipRelation(Shape(At(6, 3), 600, 600, E), Shape(gisant)));
         (OracleInterval Closed, OracleInterval Open) dalleLeg = Leg(600, 600, E, At(1, 4), At(2, 4), Shape(dalle));
         Assert.True(dalleLeg.Closed.Lower.Sign > 0 && dalleLeg.Closed.Upper.CompareTo(1) < 0 && !dalleLeg.Open.IsEmpty, $"{dalleLeg.Closed}");
         BattleState state = Start(OpenMap(7, 5), [Soldier("P1", 1, 1, E), Soldier("P2", 5, 3, N), Soldier("P3", 1, 4, E), corps, gisant, dalle]);
-        Assert.Equal("", Known(state));
+
+        // Adapté (M7-C07) : avant, « » ; le camp, l'état et l'absence de ressources de Gisant, lus avant sur l'unité
+        // rencontrée, se lisent désormais dans la vue initiale.
+        Assert.Equal("Gisant[Contact]", Known(state));
+        KnownUnit gisantSeen = state.ViewOf(Side.Player).Units.Single(unit => unit.Id == Id("Gisant"));
+        Assert.Equal((Side.Hostile, UnitCondition.Unconscious, null), (gisantSeen.Side, gisantSeen.Condition, gisantSeen.Resources));
 
         WalkResult onto = Completed(state, "P1", At(2, 1), E);
         Assert.Equal(["Corps@FirstTranslation"], Met(onto.Steps[0]));
-        Assert.Equal("Corps[Contact]", Known(onto.State));
+        Assert.Equal("Corps[Contact] Gisant[Contact]", Known(onto.State));
         BattleState later = BattleRules.EndPlayerPhase(onto.State).State;
-        Assert.Equal("Corps[Contact]", Known(later));
+        Assert.Equal("Corps[Contact] Gisant[Contact]", Known(later));
         WalkResult off = Completed(later, "P1", At(3, 1), E);
         Assert.Empty(off.Steps[0].Encountered);
         Assert.Equal(["Corps"], Gone(off.Steps[0]));
 
+        Assert.Equal("Gisant[Contact]", Known(off.State));
+
+        // Adapté (M7-C07) : avant, « Gisant@Rotation » rencontrée ; Gisant, déjà connue, n'est plus rencontrée.
         WalkResult turn = Completed(off.State, "P2", At(6, 3), E);
-        Assert.Equal(["Gisant@Rotation"], Met(turn.Steps[0]));
+        Assert.Empty(turn.Steps[0].Encountered);
         Assert.Equal(["Gisant"], Gone(turn.Steps[0]));
-        KnownUnit gisantSeen = turn.Steps[0].Encountered[0].Unit;
-        Assert.Equal((Side.Hostile, UnitCondition.Unconscious), (gisantSeen.Side, gisantSeen.Condition));
+        Assert.Equal("", Known(turn.State));
 
         WalkResult across = Completed(turn.State, "P3", At(2, 4), E);
         Assert.Equal(["Dalle@FirstTranslation"], Met(across.Steps[0]));
@@ -546,7 +598,11 @@ public class BattleHiddenAcceptanceTests
     /// (2) H, de 2 400 × 2 400 mm, touche P1 (O2) et bloque sa rotation de S vers SE (témoin O5) : il est révélé par
     /// obstruction (P1 → H). Le pas accepté suivant de P1 glisse le long de H et finit au contact d'angle (O3 : contact
     /// sans chevauchement de t = 0 à t = 1 ; O2 à l'arrivée) : l'obstruction cesse à ce pas, mais H, visible avant lui,
-    /// reste visible par contact ; il n'est ni rencontré de nouveau ni disparu.
+    /// reste visible par contact ; il n'est ni rencontré de nouveau ni disparu. Adapté au LOT-1T (M7-C07, contact au repos
+    /// dès la création) pour (2) : H touchant P1 au repos, il est connu par contact dès la création ; le plan, établi sur
+    /// une vue qui le connaît, le contourne, et rien n'est révélé par obstruction ; le pas glissant le long de H, depuis
+    /// l'état initial, le laisse visible par contact, sans rencontre ni disparition. La fin d'une obstruction relayée par
+    /// un contact est couverte par <see cref="Behaviours9_10_PA1_22_34_37_46_StaticContactOfASecondSoldier_KnownAtRestAndMaintained"/>.
     /// </summary>
     [Fact]
     public void Behaviours2_9_10_M6C12b_M6C14_UnitVisibleBeforeTheStep_NotRevealedAgainByBlocking_KeptByItsRevealersContact()
@@ -578,12 +634,17 @@ public class BattleHiddenAcceptanceTests
         Assert.True(slide.Open.IsEmpty, $"{slide.Open}");
         Assert.True(slide.Closed.Lower.Sign <= 0 && slide.Closed.Upper.CompareTo(1) == 0, $"{slide.Closed}");
         Assert.Equal(OracleRelation.Contact, ExactOracles.ClipRelation(Shape(At(1, 2), 600, 600, S), Shape(block)));
-        WalkResult blocked = Order(Start(OpenMap(6, 4), [Soldier("P1", 1, 1, S), block]), "P1", At(3, 3));
-        WalkStepReport turn = Assert.Single(blocked.Steps);
-        Assert.Equal(StepRefusal.RotationBlocked, turn.Outcome.Refusal);
-        Assert.Equal(["H@Rotation"], Blocked(turn));
-        Assert.Equal("H[Obstruction]", Known(blocked.State));
-        WalkResult along = Completed(blocked.State, "P1", At(1, 2), S);
+        BattleState touching = Start(OpenMap(6, 4), [Soldier("P1", 1, 1, S), block]);
+
+        // Adapté (M7-C07) : avant, H cachée, rotation S → SE refusée et « H@Rotation » révélée par obstruction, puis
+        // « H[Obstruction] » ; désormais H est connue par contact au départ, et l'ordre, planifié en la connaissant,
+        // s'exécute sans pas refusé ni obstruction.
+        Assert.Equal("H[Contact]", Known(touching));
+        WalkResult around = Order(touching, "P1", At(3, 3));
+        Assert.True(around.Order!.Execution!.Completed, around.Message);
+        Assert.NotEqual(Direction.SE, around.Order.Path!.Steps[0]);
+        Assert.All(around.Steps, step => Assert.Empty(step.RevealedByObstruction));
+        WalkResult along = Completed(touching, "P1", At(1, 2), S);
         Assert.Empty(along.Steps[0].Encountered);
         Assert.Empty(along.Steps[0].Disappeared);
         Assert.Equal("H[Contact]", Known(along.State));
@@ -593,35 +654,54 @@ public class BattleHiddenAcceptanceTests
 
     /// <summary>
     /// M6-C14 et 1P-Q11 (« tant qu'au moins une unité du Joueur maintient un contact physique ») ; comportement 9.
-    /// <b>Lecture littérale décidée par le coordinateur (brief du producteur §4.2 (4) : « quel que soit son état ») et
-    /// signalée au propriétaire</b> : ce test fige le comportement implémenté, il ne vaut pas décision ; un arbitrage
-    /// contraire du propriétaire le changerait. Constat m-2 de la relecture (sabotage M09). Q, unité du Joueur consciente
-    /// inapte (à genoux), inconsciente ou morte (couchée), de 2 400 × 600 mm, touche H sans le chevaucher (O2) ; P1 révèle
-    /// H par blocage, puis s'en éloigne : l'obstruction cesse, H reste visible par le seul contact de Q.
+    /// Lecture littérale d'I3 (« quel que soit son état ») <b>remplacée au LOT-1T par M7-C07 et M7-C09</b> : seul le
+    /// contact au repos d'une unité consciente est une source ; une unité inconsciente ou morte n'apporte rien. Constat
+    /// m-2 de la relecture (sabotage M09). Q, unité du Joueur consciente inapte (à genoux), inconsciente ou morte
+    /// (couchée), longue de 2 400 mm d'ouest en est (à genoux : 2 400 × 600 face N ; couchée : 600 × 2 400 face E, longue
+    /// dans le sens de son orientation, même emprise), touche H sans le chevaucher (O2). Consciente inapte, Q fait
+    /// connaître H par contact dès la création ; l'ordre de P1, planifié en connaissant H, la contourne sans obstruction et H reste connue. Inconsciente
+    /// ou morte, Q ne fait rien connaître : P1 révèle H par blocage, puis s'en éloigne ; l'obstruction cesse et H disparaît
+    /// (avant : H restait visible par le seul contact de Q, dans les trois états).
     /// </summary>
     [Fact]
-    public void M6C14_1PQ11_LiteralReading_APlayerUnitInAnyCondition_MaintainsARevealedUnitByContact()
+    public void M6C14_1PQ11_ReplacedByM7C07_OnlyAConsciousPlayerUnitMakesAUnitKnownByContact()
     {
         (UnitCondition Condition, Posture Posture)[] maintainers =
             [(UnitCondition.ConsciousUnfit, Posture.Kneeling), (UnitCondition.Unconscious, Posture.Prone), (UnitCondition.Dead, Posture.Prone)];
         foreach ((UnitCondition condition, Posture posture) in maintainers)
         {
-            BattleUnitSetup q = Unit("Q", Side.Player, condition, 2, 1, N, posture, new UnitBody(2400m, 600m, 500m), Profile(0, 0));
+            BattleUnitSetup q = posture == Posture.Prone
+                ? Unit("Q", Side.Player, condition, 2, 1, E, posture, new UnitBody(600m, 2400m, 500m), Profile(0, 0))
+                : Unit("Q", Side.Player, condition, 2, 1, N, posture, new UnitBody(2400m, 600m, 500m), Profile(0, 0));
             BattleUnitSetup h = Foe("H", 3, 1, N);
             Assert.Equal(OracleRelation.Contact, ExactOracles.ClipRelation(Shape(q), Shape(h)));
             Assert.Equal(OracleRelation.Separated, ExactOracles.ClipRelation(Shape(At(3, 3), 600, 600, S), Shape(h)));
             BattleState state = Start(OpenMap(6, 5), [Soldier("P1", 3, 3, N), q, h]);
-            Assert.Equal("", Known(state));
 
+            if (condition == UnitCondition.ConsciousUnfit)
+            {
+                // Adapté (M7-C07) : Q, consciente, fait connaître H par contact au repos dès la création.
+                Assert.Equal("H[Contact]", Known(state));
+                WalkResult around = Order(state, "P1", At(3, 0));
+                Assert.True(around.Order!.Execution!.Completed, around.Message);
+                Assert.All(around.Steps, step => Assert.Empty(step.RevealedByObstruction));
+                Assert.All(around.Steps, step => Assert.Empty(step.Disappeared));
+                Assert.Equal("H[Contact]", Known(around.State));
+                continue;
+            }
+
+            Assert.Equal("", Known(state));
             WalkResult blocked = Order(state, "P1", At(3, 0));
             Assert.Equal(2, blocked.Steps.Count);
             Assert.Equal(["H@FirstTranslation"], Blocked(blocked.Steps[1]));
             Assert.Equal("H[Obstruction]", Known(blocked.State));
 
+            // Adapté (M7-C09) : avant, aucune disparition et « H[Contact] » maintenue par Q ; une unité inconsciente ou
+            // morte n'apporte aucune source.
             WalkResult away = Completed(blocked.State, "P1", At(3, 3), S);
-            Assert.Empty(away.Steps[0].Disappeared);
-            Assert.True("H[Contact]" == Known(away.State), $"{condition} : « {Known(away.State)} ».");
-            Assert.DoesNotContain("n'est plus visible", away.Message);
+            Assert.True(Gone(away.Steps[0]).SequenceEqual(["H"]), $"{condition} : disparitions [{string.Join(", ", Gone(away.Steps[0]))}].");
+            Assert.True(Known(away.State).Length == 0, $"{condition} : « {Known(away.State)} ».");
+            Assert.Contains("H n'est plus visible", away.Message);
         }
     }
 

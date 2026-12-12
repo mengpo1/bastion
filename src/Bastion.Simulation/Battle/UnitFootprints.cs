@@ -11,8 +11,10 @@ namespace Bastion.Simulation.Battle;
 /// repos (<see cref="ContactGeometry.Classify"/>, contact ou chevauchement), contacts et instants de contact en
 /// translation (T_∩, donc T_c, de <see cref="ContactGeometry.Translate"/>), et contacts d'une rotation sans
 /// chevauchement (classe 4 : <see cref="ContactGeometry.RotationContacts"/>, dans son domaine validé, amplitude d'au
-/// plus quatre huitièmes ; une rotation qui chevauche n'y donne aucun angle, la classe 5 restant exclue). Aucune autre
-/// fonction du noyau n'est appelée. Le noyau n'est appelé que d'ici et reste interne (M6-I04, INV-3).
+/// plus quatre huitièmes ; une rotation qui chevauche n'y donne aucun angle, la classe 5 restant exclue). Enfin, mandat
+/// LOT-1T v1.1 (§4) : le cadre d'une orientation (<see cref="Footprint.Frame"/>), pour décaler l'œil d'une unité
+/// (<see cref="Offset"/>). Aucune autre fonction du noyau n'est appelée. Le noyau n'est appelé que d'ici et reste interne
+/// (M6-I04, INV-3).
 /// </summary>
 /// <remarks>
 /// Convention de <c>StepGeometry</c> : x vers l'est, y vers le sud ; le centre de la case (c, l) est en
@@ -36,6 +38,17 @@ internal static class UnitFootprints
     /// <summary>Centre exact de la case.</summary>
     internal static Vec Center(GridPosition cell, int cellWidthMm) =>
         new((Rational)((long)cell.Column * cellWidthMm), (Rational)((long)cell.Row * cellWidthMm));
+
+    /// <summary>
+    /// Décalage horizontal orienté, exact dans ℚ(√2) : <paramref name="forwardMm"/> le long de la face et
+    /// <paramref name="lateralMm"/> le long de la droite de <paramref name="orientation"/>, sur le cadre de l'emprise
+    /// (<see cref="Footprint.Frame"/>, A8). Sert à placer l'œil d'une unité (M7-C02).
+    /// </summary>
+    internal static Vec Offset(Direction orientation, int forwardMm, int lateralMm)
+    {
+        (Vec forward, Vec right) = Footprint.Frame(orientation);
+        return (forward * forwardMm) + (right * lateralMm);
+    }
 
     /// <summary>
     /// Les emprises fermées se rencontrent-elles, par contact ou par chevauchement (classe 1 : intersection fermée non

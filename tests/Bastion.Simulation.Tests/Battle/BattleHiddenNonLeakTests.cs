@@ -41,7 +41,7 @@ public class BattleHiddenNonLeakTests
         Soldier("P3", 4, 1, E, Kneeling, posture: Posture.Kneeling),
         Soldier("P4", 0, 0, E, resources: Fixed(10, 100)),
         Foe("D", 6, 4, W),
-        Corpse("N", 6, 0, N),
+        Corpse("N", 6, 1, N), // (6,1) : gabarit couché de 1 800 mm, en (6,0) le corps sortirait de la carte
     ];
 
     /// <summary>
@@ -171,7 +171,7 @@ public class BattleHiddenNonLeakTests
         BattleUnitSetup[] units =
         [
             Soldier("P1", 0, 2, E), Soldier("P2", 1, 0, E), Soldier("P3", 3, 3, E),
-            Foe("Garde", 3, 2, W), Corpse("Corps", 2, 0, N), Foe("Longe", 5, 2, E, Wide),
+            Foe("Garde", 3, 2, W), Corpse("Corps", 2, 0, E), Foe("Longe", 5, 2, E, Wide),
         ];
         Assert.Equal(Script(units, full: true), Script(units, full: true));
         Assert.Equal(Script(units, full: false), Script([.. units.Reverse()], full: false));
@@ -189,7 +189,9 @@ public class BattleHiddenNonLeakTests
         {
             WalkResult walk = Order(state, unit, destination);
             state = walk.State;
-            trace.Add(full ? Observe(walk) + Observe(state.Units) + Observe(state.Obstructions) + Observe(state.Maintained)
+            // M7-C07 : le contact maintenu d'I3 (état interne Maintained) est remplacé par le contact au repos, porté avec la
+            // vue par la perception de l'état ; la trace de l'état interne compare donc ses deux listes de paires.
+            trace.Add(full ? Observe(walk) + Observe(state.Units) + Observe(state.Obstructions) + Observe(state.Perception.Contacts) + Observe(state.Perception.Sightings)
                 : string.Join(" | ", walk.Steps.Select(step =>
                     $"{step.Outcome.Direction} {step.Outcome.Refusal} {step.Passage} {string.Join(",", Met(step))} {string.Join(",", Blocked(step))} {string.Join(",", Gone(step))}"))
                     + $" => {Known(state)} {string.Join(",", Sorted(state.ViewOf(Side.Player).Units.Where(u => u.Side == Side.Player).Select(u => $"{u.Id}{u.Position}{u.Orientation}")))}");
