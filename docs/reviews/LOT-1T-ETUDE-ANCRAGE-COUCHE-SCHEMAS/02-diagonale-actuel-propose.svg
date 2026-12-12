@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1060" height="640" viewBox="0 0 1060 640" font-family="DejaVu Sans, Arial, sans-serif">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<defs><marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="#1d2733"/></marker></defs>
+<text x="30" y="40" font-size="15" font-weight="bold" fill="#1d2733">Actuel : NE, centré</text>
+<polygon points="390.0,170.0 390.0,290.0 270.0,290.0 270.0,170.0 390.0,170.0" fill="#cfe3f7" fill-opacity="1.0" stroke="none" stroke-width="1"/>
+<line x1="30.0" y1="50.0" x2="30.0" y2="530.0" stroke="#9aa5b1" stroke-width="1"/>
+<line x1="150.0" y1="50.0" x2="150.0" y2="530.0" stroke="#9aa5b1" stroke-width="1"/>
+<line x1="270.0" y1="50.0" x2="270.0" y2="530.0" stroke="#9aa5b1" stroke-width="1"/>
+<line x1="390.0" y1="50.0" x2="390.0" y2="530.0" stroke="#9aa5b1" stroke-width="1"/>
+<line x1="510.0" y1="50.0" x2="510.0" y2="530.0" stroke="#9aa5b1" stroke-width="1"/>
+<line x1="30.0" y1="50.0" x2="510.0" y2="50.0" stroke="#9aa5b1" stroke-width="1"/>
+<line x1="30.0" y1="170.0" x2="510.0" y2="170.0" stroke="#9aa5b1" stroke-width="1"/>
+<line x1="30.0" y1="290.0" x2="510.0" y2="290.0" stroke="#9aa5b1" stroke-width="1"/>
+<line x1="30.0" y1="410.0" x2="510.0" y2="410.0" stroke="#9aa5b1" stroke-width="1"/>
+<line x1="30.0" y1="530.0" x2="510.0" y2="530.0" stroke="#9aa5b1" stroke-width="1"/>
+<polygon points="397.9,196.1 296.1,297.9 262.1,263.9 363.9,162.1 397.9,196.1" fill="#7d8a99" fill-opacity="0.85" stroke="#33404f" stroke-width="1.5"/>
+<circle cx="372.4" cy="187.6" r="12.0" fill="#f2e6d0" stroke="#33404f" stroke-width="1.5"/>
+<circle cx="372.4" cy="187.6" r="2.5" fill="#000000" stroke="none" stroke-width="1.5"/>
+<line x1="372.4" y1="187.6" x2="401.8" y2="158.2" stroke="#1d2733" stroke-width="2" marker-end="url(#arrow)"/>
+<polygon points="390.0,166.0 390.0,174.0 270.0,174.0 270.0,166.0 390.0,166.0" fill="#2b2b2b" fill-opacity="1.0" stroke="none" stroke-width="1"/>
+<polygon points="350.6,172.6 350.5,172.7 350.4,172.9 350.3,173.1 350.2,173.2 350.1,173.4 350.1,173.6 350.1,173.8 350.1,174.0 350.1,174.2 350.1,174.4 350.1,174.6 350.2,174.8 350.3,174.9 350.4,175.1 350.5,175.3 350.6,175.4 350.8,175.5 350.9,175.7 351.1,175.8 351.3,175.8 351.5,175.9 351.7,176.0 351.9,176.0 352.1,176.0 375.8,176.0 376.0,176.0 376.2,176.0 376.4,175.9 376.6,175.8 376.8,175.8 376.9,175.7 377.1,175.5 377.2,175.4 377.4,175.3 377.5,175.1 377.6,174.9 377.7,174.8 377.7,174.6 377.8,174.4 377.8,174.2 377.8,174.0 377.8,173.8 377.8,173.6 377.7,173.4 377.7,173.2 377.6,173.1 377.5,172.9 377.4,172.7 377.2,172.6 369.2,164.6 369.1,164.5 368.9,164.3 368.8,164.2 368.6,164.2 368.4,164.1 368.2,164.0 368.0,164.0 367.8,164.0 360.1,164.0 359.9,164.0 359.7,164.0 359.5,164.1 359.3,164.2 359.1,164.2 358.9,164.3 358.8,164.5 358.6,164.6 350.6,172.6" fill="#d7263d" fill-opacity="0.9" stroke="none" stroke-width="1"/>
+<polygon points="394.0,170.0 394.0,290.0 386.0,290.0 386.0,170.0 394.0,170.0" fill="#2b2b2b" fill-opacity="1.0" stroke="none" stroke-width="1"/>
+<polygon points="395.4,201.4 395.5,201.2 395.7,201.1 395.8,200.9 395.8,200.7 395.9,200.5 396.0,200.3 396.0,200.1 396.0,199.9 396.0,192.2 396.0,192.0 396.0,191.8 395.9,191.6 395.8,191.4 395.8,191.2 395.7,191.1 395.5,190.9 395.4,190.8 387.4,182.8 387.3,182.6 387.1,182.5 386.9,182.4 386.8,182.3 386.6,182.3 386.4,182.2 386.2,182.2 386.0,182.2 385.8,182.2 385.6,182.2 385.4,182.3 385.2,182.3 385.1,182.4 384.9,182.5 384.7,182.6 384.6,182.8 384.5,182.9 384.3,183.1 384.2,183.2 384.2,183.4 384.1,183.6 384.0,183.8 384.0,184.0 384.0,184.2 384.0,207.9 384.0,208.1 384.0,208.3 384.1,208.5 384.2,208.7 384.2,208.9 384.3,209.1 384.5,209.2 384.6,209.4 384.7,209.5 384.9,209.6 385.1,209.7 385.2,209.8 385.4,209.9 385.6,209.9 385.8,209.9 386.0,209.9 386.2,209.9 386.4,209.9 386.6,209.9 386.8,209.8 386.9,209.7 387.1,209.6 387.3,209.5 387.4,209.4 395.4,201.4" fill="#d7263d" fill-opacity="0.9" stroke="none" stroke-width="1"/>
+<text x="330.0" y="274.8" font-size="11" text-anchor="middle" fill="#1d2733" font-weight="bold">réf.</text>
+<text x="326.0" y="150.0" font-size="12" text-anchor="middle" fill="#d7263d" font-weight="bold">touche les murs avant : refusé</text>
+<text x="550" y="40" font-size="15" font-weight="bold" fill="#1d2733">Proposé : NE, tête dans la case de référence</text>
+<polygon points="910.0,170.0 910.0,290.0 790.0,290.0 790.0,170.0 910.0,170.0" fill="#cfe3f7" fill-opacity="1.0" stroke="none" stroke-width="1"/>
+<polygon points="790.0,290.0 790.0,410.0 670.0,410.0 670.0,290.0 790.0,290.0" fill="#fbe0c3" fill-opacity="1.0" stroke="none" stroke-width="1"/>
+<line x1="550.0" y1="50.0" x2="550.0" y2="530.0" stroke="#9aa5b1" stroke-width="1"/>
+<line x1="670.0" y1="50.0" x2="670.0" y2="530.0" stroke="#9aa5b1" stroke-width="1"/>
+<line x1="790.0" y1="50.0" x2="790.0" y2="530.0" stroke="#9aa5b1" stroke-width="1"/>
+<line x1="910.0" y1="50.0" x2="910.0" y2="530.0" stroke="#9aa5b1" stroke-width="1"/>
+<line x1="1030.0" y1="50.0" x2="1030.0" y2="530.0" stroke="#9aa5b1" stroke-width="1"/>
+<line x1="550.0" y1="50.0" x2="1030.0" y2="50.0" stroke="#9aa5b1" stroke-width="1"/>
+<line x1="550.0" y1="170.0" x2="1030.0" y2="170.0" stroke="#9aa5b1" stroke-width="1"/>
+<line x1="550.0" y1="290.0" x2="1030.0" y2="290.0" stroke="#9aa5b1" stroke-width="1"/>
+<line x1="550.0" y1="410.0" x2="1030.0" y2="410.0" stroke="#9aa5b1" stroke-width="1"/>
+<line x1="550.0" y1="530.0" x2="1030.0" y2="530.0" stroke="#9aa5b1" stroke-width="1"/>
+<polygon points="875.5,238.5 773.6,340.3 739.7,306.4 841.5,204.5 875.5,238.5" fill="#7d8a99" fill-opacity="0.85" stroke="#33404f" stroke-width="1.5"/>
+<circle cx="850.0" cy="230.0" r="12.0" fill="#f2e6d0" stroke="#33404f" stroke-width="1.5"/>
+<circle cx="850.0" cy="230.0" r="2.5" fill="#000000" stroke="none" stroke-width="1.5"/>
+<line x1="850.0" y1="230.0" x2="879.4" y2="200.6" stroke="#1d2733" stroke-width="2" marker-end="url(#arrow)"/>
+<polygon points="756.1,290.0 790.0,290.0 790.0,256.1 756.1,290.0" fill="#f6f0b8" fill-opacity="0.9" stroke="#8a7d1a" stroke-width="1"/>
+<polygon points="823.9,290.0 790.0,290.0 790.0,323.9 823.9,290.0" fill="#f6f0b8" fill-opacity="0.9" stroke="#8a7d1a" stroke-width="1"/>
+<polygon points="910.0,166.0 910.0,174.0 790.0,174.0 790.0,166.0 910.0,166.0" fill="#2b2b2b" fill-opacity="1.0" stroke="none" stroke-width="1"/>
+<polygon points="914.0,170.0 914.0,290.0 906.0,290.0 906.0,170.0 914.0,170.0" fill="#2b2b2b" fill-opacity="1.0" stroke="none" stroke-width="1"/>
+<text x="850.0" y="274.8" font-size="11" text-anchor="middle" fill="#1d2733" font-weight="bold">réf.</text>
+<text x="730.0" y="394.8" font-size="11" text-anchor="middle" fill="#1d2733" font-weight="bold">case arrière</text>
+<line x1="790.0" y1="170.0" x2="790.0" y2="290.0" stroke="#1b998b" stroke-width="4" stroke-dasharray="6 4"/>
+<line x1="790.0" y1="290.0" x2="790.0" y2="410.0" stroke="#1b998b" stroke-width="4" stroke-dasharray="6 4"/>
+<line x1="670.0" y1="290.0" x2="790.0" y2="290.0" stroke="#1b998b" stroke-width="4" stroke-dasharray="6 4"/>
+<line x1="790.0" y1="290.0" x2="910.0" y2="290.0" stroke="#1b998b" stroke-width="4" stroke-dasharray="6 4"/>
+<text x="874.0" y="150.0" font-size="11" text-anchor="middle" fill="#1b998b">murs avant : libres (381,8 mm)</text>
+<rect x="30" y="549" width="16" height="12" fill="#cfe3f7" stroke="#33404f" stroke-width="0.5"/>
+<text x="54" y="560" font-size="12" fill="#1d2733">case de référence</text>
+<rect x="30" y="569" width="16" height="12" fill="#fbe0c3" stroke="#33404f" stroke-width="0.5"/>
+<text x="54" y="580" font-size="12" fill="#1d2733">case arrière (diagonale)</text>
+<rect x="30" y="589" width="16" height="12" fill="#f6f0b8" stroke="#33404f" stroke-width="0.5"/>
+<text x="54" y="600" font-size="12" fill="#1d2733">débord sur les cases latérales (9 dm² chacune), hors des deux cases du couché</text>
+<line x1="550" y1="555" x2="566" y2="555" stroke="#2b2b2b" stroke-width="5"/>
+<text x="574" y="560" font-size="12" fill="#1d2733">murs sur les arêtes avant (N et E)</text>
+<line x1="550" y1="575" x2="566" y2="575" stroke="#1b998b" stroke-width="3" stroke-dasharray="4 3"/>
+<text x="574" y="580" font-size="12" fill="#1d2733">4 arêtes autour du coin commun : libres</text>
+<rect x="550" y="589" width="16" height="12" fill="#d7263d" stroke="#33404f" stroke-width="0.5"/>
+<text x="574" y="600" font-size="12" fill="#1d2733">chevauchement intérieur</text>
+</svg>
