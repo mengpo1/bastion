@@ -27,8 +27,9 @@ public class BattlePhaseTests
     /// <summary>
     /// Scénario des cycles : chaque camp a des unités de chaque état. Le Joueur : P1 apte, P2 inapte, P3 inconsciente,
     /// P4 morte ; Hostile : H1 apte, H2 inapte, H3 morte ; Neutre : N1 apte (ou inapte), N2 inconsciente. Les
-    /// conscientes partent de 0 TU et 0 d'énergie, les autres de 5 et 5. Gabarit couché de 1 800 mm : les corps sont orientés
-    /// à l'est, et la carte compte une colonne et une ligne de plus, pour que le corps de N2, en dernière colonne, tienne.
+    /// conscientes partent de 0 TU et 0 d'énergie, les autres de 5 et 5. Gabarit couché de 1 800 mm, ancré par la tête : les
+    /// corps, orientés à l'est, vont de 1 650 mm à l'ouest du centre de leur case à 150 mm à l'est. La carte garde la colonne
+    /// et la ligne ajoutées pour le volume centré de la première rédaction, dont le corps de N2, en dernière colonne, débordait.
     /// </summary>
     private static BattleScenario Cycles(UnitCondition n1 = UnitCondition.ConsciousFit) => Scenario(
         OpenMap(6, 3),
@@ -286,11 +287,13 @@ public class BattlePhaseTests
                 Unit("P1", Side.Player, UnitCondition.ConsciousFit, 0, 0, resources: new UnitResources(60, 0, 100, 0, 0, 0)),
                 Unit("H1", Side.Hostile, UnitCondition.ConsciousFit, 2, 0),
             ]);
+        // Couché ancré par la tête, face à l'est, P2 s'étend jusqu'à 1 650 mm à l'ouest du centre de sa case : en (1,0), il
+        // chevaucherait P1 (x de −150 à 1 650 contre −300 à 300). La carte reçoit une ligne de plus, et P2 passe en (1,1).
         BattleScenario notStanding = Scenario(
-            OpenMap(4, 1),
+            OpenMap(4, 2),
             [
                 Unit("P1", Side.Player, UnitCondition.ConsciousFit, 0, 0, Direction.E, Posture.Kneeling, Kneeling),
-                Unit("P2", Side.Player, UnitCondition.ConsciousFit, 1, 0, Direction.E, Posture.Prone, Prone),
+                Unit("P2", Side.Player, UnitCondition.ConsciousFit, 1, 1, Direction.E, Posture.Prone, Prone),
                 Unit("P3", Side.Player, UnitCondition.ConsciousUnfit, 2, 0),
                 Unit("H1", Side.Hostile, UnitCondition.ConsciousFit, 3, 0),
             ]);
@@ -367,7 +370,9 @@ public class BattlePhaseTests
     [Fact]
     public void T1K29_T1K76_T1K97_NoSideFit_EveryPhaseIsPassed_ThenSuspendedWithPriorityReasonA103()
     {
-        // Gabarit couché de 1 800 mm : corps orientés à l'est, et une colonne de plus pour que le corps de N1 tienne.
+        // Gabarit couché de 1 800 mm, ancré par la tête : corps orientés à l'est, de 1 650 mm à l'ouest du centre de leur case
+        // à 150 mm à l'est. La carte garde la colonne ajoutée pour le volume centré de la première rédaction, dont le corps de
+        // N1 débordait.
         BattleScenario noFit = Scenario(
             OpenMap(5, 1),
             [

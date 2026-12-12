@@ -196,8 +196,8 @@ public class BattleWalkTests
     /// <summary>
     /// Comportement 4 du §10 ; M6-C09, M6-C10 ; TJ-13, T1K-36 (ordre), T1K-38. Carte de 5 × 3 ; P1 en (0,1), orientée E ;
     /// un mort Hostile couché de 600 × 1 800 mm (long dans le sens de son orientation, E) en (2,1) et un inconscient du
-    /// Joueur en (3,1) ; un mort du Joueur en (3,0), orienté E (gabarit couché de 1 800 mm : en (4,0), il déborderait de la
-    /// carte). Les corps sont
+    /// Joueur en (3,1) ; un mort du Joueur en (3,0), orienté E (gabarit couché de 1 800 mm ancré par la tête : de ses pieds,
+    /// x = 2 850, à sa tête, x = 4 650). Les corps sont
     /// traversables et atteignables (S10, ARB-B) : le chemin vers (4,1) est [E, E, E, E], 16 TU, comme sans eux ; P1
     /// s'arrête sur le mort, puis repart à travers l'inconscient. Un inconscient ou un mort du Joueur ne reçoit aucun
     /// ordre (T1K-36), sans effet.

@@ -19,7 +19,11 @@ public class ObservationEyeEngineTests
 {
     private const int Cell = 1500;
 
-    /// <summary>Profil « fantassin » du scénario d'observation : couché 600 × 1 800 × 500, yeux à 350 mm, 750 mm devant le centre (150 mm en arrière de l'avant du volume).</summary>
+    /// <summary>
+    /// Profil « fantassin » du scénario d'observation : couché 600 × 1 800 × 500 ancré par la tête (centre du volume 750 mm
+    /// derrière le centre de la case), yeux à 350 mm, 750 mm devant le centre du volume (150 mm en arrière de l'avant du
+    /// volume), donc au centre de la case.
+    /// </summary>
     private static readonly UnitProfile Infantry = ObservationScenario.Infantry;
 
     /// <summary>Profil d'essai : celui du fantassin, avec la forme couchée donnée.</summary>
@@ -39,11 +43,12 @@ public class ObservationEyeEngineTests
     // ------------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// Données du scénario (A8) : yeux du couché à 350 mm, 750 mm devant le centre, sans décalage latéral, pour le fantassin
-    /// et le civil ; debout et agenouillé sans décalage. Validation (A2) : l'œil doit être strictement à l'intérieur de
-    /// l'emprise horizontale, 2 × |avant| &lt; profondeur et 2 × |latéral| &lt; largeur ; aux limites admises (899 et 299 mm
-    /// pour 600 × 1 800), la création réussit ; sur le bord ou au-delà, une erreur <see cref="BattleSetupErrorCode.InvalidProfile"/>
-    /// par unité, sans débordement arithmétique pour les valeurs extrêmes.
+    /// Données du scénario (A8) : yeux du couché à 350 mm, 750 mm devant le centre du volume, sans décalage latéral, pour le
+    /// fantassin et le civil ; debout et agenouillé sans décalage. Validation (A2) : l'œil doit être strictement à l'intérieur
+    /// de l'emprise horizontale, 2 × |avant| &lt; profondeur et 2 × |latéral| &lt; largeur, décalages comptés depuis le centre
+    /// du volume (ancré par la tête pour le gabarit couché de <see cref="BattleTestData.Prone"/>) ; aux limites admises (899 et
+    /// 299 mm pour 600 × 1 800), la création réussit ; sur le bord ou au-delà, une erreur
+    /// <see cref="BattleSetupErrorCode.InvalidProfile"/> par unité, sans débordement arithmétique pour les valeurs extrêmes.
     /// </summary>
     [Fact]
     public void Profile_EyeOffsets_MustBeStrictlyInsideTheHorizontalFootprint()
@@ -96,21 +101,23 @@ public class ObservationEyeEngineTests
     // ------------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// Œil d'une unité couchée en (2,3), centre (3 000 ; 4 500), yeux à 350 mm, 450 mm vers l'avant et 100 mm vers la
-    /// droite. Attendus écrits à la main, a + b√2 sur chaque axe, avec avant = (sin θ, −cos θ) et droite = (cos θ, sin θ) :
-    /// face N, (3 100 ; 4 050) ; face NE, (3 000 + 275√2 ; 4 500 − 175√2) ; etc. Le moteur (<c>Perception.Eye</c>) les
+    /// Œil d'une unité couchée en (2,3), centre de la case (3 000 ; 4 500), volume couché de <see cref="BattleTestData.Prone"/>
+    /// ancré par la tête (centre du volume à 750 mm derrière le centre de la case), yeux à 350 mm, 450 mm vers l'avant et
+    /// 100 mm vers la droite depuis le centre du volume : centre de la case − 300·avant + 100·droite. Attendus écrits à la
+    /// main, a + b√2 sur chaque axe, avec avant = (sin θ, −cos θ) et droite = (cos θ, sin θ) : face N, (3 100 ; 4 800) ; face
+    /// NE, (3 000 − 100√2 ; 4 500 + 200√2) ; face E, (2 700 ; 4 600) ; etc. Le moteur (<c>Perception.Eye</c>) les
     /// donne exactement ; <see cref="BattleRules.ObservationPoint"/> donne leur conversion en <see cref="double"/> depuis la
     /// vue propre du camp. Debout, la même unité garde l'œil sur l'axe du centre, à 1 650 mm.
     /// </summary>
     [Theory]
-    [InlineData(Direction.N, 3100, 0, 4050, 0)]
-    [InlineData(Direction.NE, 3000, 275, 4500, -175)]
-    [InlineData(Direction.E, 3450, 0, 4600, 0)]
-    [InlineData(Direction.SE, 3000, 175, 4500, 275)]
-    [InlineData(Direction.S, 2900, 0, 4950, 0)]
-    [InlineData(Direction.SW, 3000, -275, 4500, 175)]
-    [InlineData(Direction.W, 2550, 0, 4400, 0)]
-    [InlineData(Direction.NW, 3000, -175, 4500, -275)]
+    [InlineData(Direction.N, 3100, 0, 4800, 0)]
+    [InlineData(Direction.NE, 3000, -100, 4500, 200)]
+    [InlineData(Direction.E, 2700, 0, 4600, 0)]
+    [InlineData(Direction.SE, 3000, -200, 4500, -100)]
+    [InlineData(Direction.S, 2900, 0, 4200, 0)]
+    [InlineData(Direction.SW, 3000, 100, 4500, -200)]
+    [InlineData(Direction.W, 3300, 0, 4400, 0)]
+    [InlineData(Direction.NW, 3000, 200, 4500, 100)]
     public void Eye_FollowsTheEightOrientations_WithForwardAndLateralOffsets(Direction heading, long xRational, long xRoot, long yRational, long yRoot)
     {
         BattleState state = Start(BattleTestData.OpenMap(5, 6), [Member("P", Side.Player, 2, 3, heading, WithProne(350, 450, 100), Posture.Prone)]);
@@ -133,8 +140,8 @@ public class ObservationEyeEngineTests
     /// <summary>
     /// Non-fuite (M6-C16) : la position d'observation n'est rendue que pour une unité dont la vue donne le profil, donc une
     /// unité du camp observateur qui en a un. H1, couchée face à l'ouest en (5,1), est vue par le Joueur : sa vue ne porte
-    /// pas son profil, la position est <c>null</c> ; la vue Hostile la rend, tête à 750 mm à l'ouest du centre. Une unité
-    /// sans profil n'en a pas.
+    /// pas son profil, la position est <c>null</c> ; la vue Hostile la rend, tête au centre de sa case (corps ancré par la
+    /// tête, étendu vers l'est). Une unité sans profil n'en a pas.
     /// </summary>
     [Fact]
     public void ObservationPoint_OnlyForUnitsWhoseProfileTheViewGives()
@@ -152,7 +159,7 @@ public class ObservationEyeEngineTests
         KnownUnit seen = state.ViewOf(Side.Player).Units.Single(unit => unit.Id == Id("H1"));
         Assert.Null(seen.Profile);
         Assert.Null(BattleRules.ObservationPoint(seen, Cell));
-        Assert.Equal(new ObservationPoint(6750, 1500, 350), BattleRules.ObservationPoint(Own(state, "H1"), Cell));
+        Assert.Equal(new ObservationPoint(7500, 1500, 350), BattleRules.ObservationPoint(Own(state, "H1"), Cell));
         Assert.Equal(new ObservationPoint(1500, 1500, 1650), BattleRules.ObservationPoint(Own(state, "P1"), Cell));
         Assert.Null(BattleRules.ObservationPoint(Own(state, "P2"), Cell));
 
@@ -169,7 +176,11 @@ public class ObservationEyeEngineTests
     /// le centre face E, ou 450 mm à droite face N (volume couché de 1 000 mm de large, champ de 180°). H, debout en (8,1),
     /// a son coin le plus proche en (11 700 ; 1 200 ; 1 800) : d² = 9 750² + 300² + 1 450² = 97 255 000 ≤ 9 880² =
     /// 97 614 400 ; P la voit. Depuis le centre, d² = 10 200² + 300² + 1 450² = 106 232 500 : hors de portée. Sans
-    /// élargissement, le préfiltre l'écarterait à tort : 2 × 10 500 − (600 + 600) = 19 800 &gt; 2 × 9 880 = 19 760.
+    /// élargissement, le préfiltre l'écarterait à tort : 2 × 10 500 − (600 + 600) = 19 800 &gt; 2 × 9 880 = 19 760. Le volume
+    /// couché d'essai est centré sur sa case (sans ancrage) pour isoler le décalage de l'œil : ancré par la tête, un volume de
+    /// 1 800 mm aurait son centre 750 mm derrière celui de la case, et l'œil ne pourrait être à 450 mm devant ce dernier qu'à
+    /// 1 200 mm du centre du volume, hors de l'emprise (A2). Le préfiltre élargi de l'ancrage d'une cible couchée est
+    /// éprouvé par <see cref="ObservationEyeAcceptanceTests"/>.
     /// </summary>
     [Theory]
     [InlineData(Direction.E, 600, 450, 0, 90)]

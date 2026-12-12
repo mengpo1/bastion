@@ -2,7 +2,7 @@
 
 **Date :** 12 décembre 2026.
 
-**Mandat :** `docs/mandates/BASTION-MANDAT-LOT-1T-v1.0-transcription.md` (message du propriétaire du 11 décembre 2026, 21:15:33 UTC). **Autorisation de nuit :** `docs/mandates/BASTION-MANDAT-LOT-1T-v1.0-AUTORISATION-NUIT-transcription.md` (21:18:58 UTC). **Correction de l'emprise couchée :** `docs/mandates/BASTION-MANDAT-LOT-1T-v1.0-CORRECTION-EMPRISE-COUCHEE-transcription.md` (message du 12 décembre 2026, 09:26:25 UTC ; §16). **Correctif final et clôture (mandat v1.1) :** `docs/mandates/BASTION-MANDAT-LOT-1T-v1.1-transcription.md` (message du 12 décembre 2026, 12:15:01 UTC ; §17, procédure de validation avant fusion : §18). **Dernières observations de validation :** `docs/mandates/BASTION-MANDAT-LOT-1T-v1.1-OBSERVATIONS-VALIDATION-transcription.md` (message du 12 décembre 2026, 15:10:42 UTC ; §19).
+**Mandat :** `docs/mandates/BASTION-MANDAT-LOT-1T-v1.0-transcription.md` (message du propriétaire du 11 décembre 2026, 21:15:33 UTC). **Autorisation de nuit :** `docs/mandates/BASTION-MANDAT-LOT-1T-v1.0-AUTORISATION-NUIT-transcription.md` (21:18:58 UTC). **Correction de l'emprise couchée :** `docs/mandates/BASTION-MANDAT-LOT-1T-v1.0-CORRECTION-EMPRISE-COUCHEE-transcription.md` (message du 12 décembre 2026, 09:26:25 UTC ; §16). **Correctif final et clôture (mandat v1.1) :** `docs/mandates/BASTION-MANDAT-LOT-1T-v1.1-transcription.md` (message du 12 décembre 2026, 12:15:01 UTC ; §17, procédure de validation avant fusion : §18). **Dernières observations de validation :** `docs/mandates/BASTION-MANDAT-LOT-1T-v1.1-OBSERVATIONS-VALIDATION-transcription.md` (message du 12 décembre 2026, 15:10:42 UTC ; §19). **Ancrage du couché par la tête :** `docs/mandates/BASTION-MANDAT-LOT-1T-NOYAU-PIVOT-DECENTRE-transcription.md` (décision du 12 décembre 2026, 19:13:14 UTC) et `docs/mandates/BASTION-MANDAT-LOT-1T-AUTORISATION-NUIT-INTEGRATION-ANCRAGE-transcription.md` (autorisation de nuit, 20:45:55 UTC ; §20).
 
 **Branche :** `claude/lot-1t-observation-tactique`, créée depuis `origin/main` = `0b0fcb97a1e07affa2914e7237ab09ce0cd54298` (fusion de la PR nº 41).
 
@@ -33,6 +33,8 @@ Le propriétaire peut, dans Godot, touche 5 puis **0** (« à » en AZERTY), jou
 **Mandat v1.1** (§17) : le propriétaire tranche les points du §12. L'œil du soldat couché passe à sa tête (M7-C02 modifiée : position d'observation configurable par type et posture, exacte dans les huit orientations ; couché : 350 mm de haut, 450 mm devant le centre). Une commande oriente le soldat vers une case désignée (touche **F**), par la rotation existante. Les corps sont peints et ciblés à leur volume, en trois états distincts (couché, inconscient, mort). Le bandeau d'événements tient dans une bande réservée sous le plateau, repliable, avec un bouton Journal. Les paramètres expérimentaux sont confirmés. `dotnet test` 529 sur 529 ; contrôle fumée 404 sans affichage. Procédure courte de validation de tout le lot avant fusion : §18.
 
 **Dernières observations de validation** (§19) : six des neuf essais du propriétaire sont satisfaisants. Le gabarit humain couché passe à 600 × 1 800 × 500 mm (proposition expérimentale confirmée par la transmission du mandat), sans raccourcir le personnage, qui dépasse de sa case ; l'œil couché suit la tête, à 750 mm devant le centre (décalage adapté au gabarit par le développeur, vérifié dans les huit orientations ; le message du propriétaire se termine par « La position des yeux est validée ») ; chaque événement occupe sa ligne au bandeau d'événements et au journal, messages du moteur inchangés. Trois unités couchées placées au bord de la carte sont déplacées d'une case. `dotnet test` 563 sur 563 ; contrôle fumée 412 sans affichage.
+
+**Ancrage du couché par la tête** (§20) : par décision du propriétaire, un couché, conscient, inconscient ou mort, a la tête sur sa case et le corps étendu vers l'arrière, centre du volume 750 mm derrière le centre de la case ; l'œil reste au centre de la case dans toutes les postures ; collisions, contacts et vue portent sur le volume réel, sans réserver les deux cases, qui servent à la lecture et à la désignation. Le couché pivote autour de sa tête, par le noyau à pivot décentré (`docs/reviews/LOT-1T-NOYAU-PIVOT-DECENTRE.md`). C1 revient en (15,1). Tests : 660 sur 660 (584 avant l'intégration), dont 76 cas d'acceptation indépendants ; contrôle fumée : 428 contrôles ; relecture indépendante : « conforme avec réserves », aucun constat important, constats mineurs traités.
 
 **Hors périmètre (mandat §12) :** combat, IA, radio, mémoire de dernière position, sons ; aucun changement de direction artistique.
 
@@ -504,12 +506,12 @@ Une quinzaine de minutes, dans Godot (section « Ouverture et lancement » du RE
 
 1. **Départ** : **5**, puis **0** (« à »). Seuls P1 à P4 sont dessinés ; la ferme et le mur à pleine hauteur, caisses et muret plus bas.
 2. **Découverte à distance** : **P2**, puis **(3,10)** : au pas 2, H2 apparaît (« ! »), sans interruption.
-3. **Interruption, bandeau, corps** : **P1**, puis **(11,1)**. N1 et le corps C1, repérés ensemble au pas 1 depuis les dernières observations (§19), n'arrêtent rien ; au pas 7, H1 apparaît et la marche s'arrête (32 / 60 TU). Le bandeau reste sous le plateau, replié : chevron pour le déplier puis le replier, molette pour défiler, bouton **Journal** pour le journal. C1 est peint à son volume, en sarcelle sombre, tête grise, croix.
+3. **Interruption, bandeau, corps** : **P1**, puis **(11,1)**. N1 et le corps C1, repérés ensemble au pas 1 depuis les dernières observations (§19), n'arrêtent rien ; au pas 7, H1 apparaît et la marche s'arrête (32 / 60 TU). Le bandeau reste sous le plateau, replié : chevron pour le déplier puis le replier, molette pour défiler, bouton **Journal** pour le journal. C1 est peint à son volume, en sarcelle sombre, tête grise, croix ; tête en (15,1), corps sur (14,1) depuis l'ancrage (§20).
 4. **Postures et partage** : **P4**, **D** : H3 apparaît par-dessus la caisse ; **P3** ne le voit pas et la case de H3 sort de sa zone ; **P4**, **G** : H3 disparaît, sans trace.
 5. **Pivot (Z, X)** : **P3**, **X**, **X** : « P3 tourne vers E, sens horaire ; coût : 1 TU. H3 repérée (vue). » ; **Z** : H3 disparaît. **Q** / **E** tournent la vue, pas le soldat.
 6. **Orienter vers une case (F)** : **P3**, **F** : bouton enfoncé, consigne et case survolée en cyan, flèche d'aperçu. Clic sur **(5,3)** : « P3 tourne vers NE, sens horaire ; coût : 1 TU. » ; P3 ne bouge pas et reste sélectionné, le mode se ferme. **F**, **Échap** : annulé, sans coût. **F**, clic sur la case de P3 : « P3 est déjà orientée NE : aucune rotation, aucun coût. ».
-7. **Œil du couché** : **P3**, **C** (8 TU). Le secteur de vision part de la tête, 750 mm devant le centre de la case depuis les dernières observations (§19), et la tête est dessinée sur ce point. **F**, **(5,3)** : NE, 1 TU ; **F**, **(12,7)**, case de H3 encore caché (le survol n'en montre rien) : « P3 tourne vers E, sens horaire ; coût : 1 TU. H3 repérée (vue). » ; tête et secteur suivent la face, dans toutes les orientations essayées.
-8. **Trois états couchés** : touche **5**. P4 couché volontairement (jaune terni, tête crème, nez) ; H4 inconsciente (couleur à demi perdue, tête éteinte, « z ») ; P5 et N2 morts (gris et bleu sombre, tête grise, croix). Chaque corps est long dans le sens de sa face et se vise par tout son volume.
+7. **Œil du couché** : **P3**, **C** (8 TU). Le secteur de vision part de la tête, au centre de la case depuis l'ancrage du couché (§20 ; 750 mm devant ce centre aux dernières observations, §19), et la tête est dessinée sur ce point ; le corps s'étend vers l'arrière. **F**, **(5,3)** : NE, 1 TU ; **F**, **(12,7)**, case de H3 encore caché (le survol n'en montre rien) : « P3 tourne vers E, sens horaire ; coût : 1 TU. H3 repérée (vue). » ; tête et secteur suivent la face, dans toutes les orientations essayées.
+8. **Trois états couchés** : touche **5**. P4 couché volontairement (jaune terni, tête crème, nez) ; H4 inconsciente (couleur à demi perdue, tête éteinte, « z ») ; P5 et N2 morts (gris et bleu sombre, tête grise, croix). Chaque corps a la tête sur sa case et s'étend vers l'arrière, sur la case opposée à sa face (§20) ; il se vise par tout son volume.
 9. **Acquis des touches 5 à 9** : touche **8**. Présentation inchangée, hormis le plateau un peu plus petit (bande réservée) et les corps ; **Terrain** ou **Alt** / **Option** tenue : les cases masquées se visent ; le curseur reste stable. **P1**, **F**, clic sur une case voisine : refus « sans profil », ni marche ni débit.
 10. **Fenêtre** : redimensionner (plus petite, plus large, portrait), puis **F11** : le bandeau ne recouvre jamais le plateau.
 11. **Débogage** : **DEBUG**, puis **Hostile** : la vue adverse n'apparaît qu'au panneau ; le plateau garde la vue du Joueur.
@@ -621,3 +623,138 @@ CI du commit du mandat v1.1 (`5d02a6f`) et de son relevé (`6332559`) : succès 
 | [48999031111](https://github.com/mengpo1/bastion/actions/runs/48999031111) | PR nº 42 (description mise à jour) | succès (16:40:55 à 16:44:59 UTC) | idem |
 
 Ce relevé est publié par un commit qui ne modifie que ce rapport ; la CI de ce dernier commit est relevée dans la notification au propriétaire.
+
+## 20. Ancrage du couché par la tête (nuit du 12 au 13 décembre 2026)
+
+Décision du propriétaire du 12 décembre 2026, 19:13:14 UTC (`docs/mandates/BASTION-MANDAT-LOT-1T-NOYAU-PIVOT-DECENTRE-transcription.md`) ; autorisation de nuit du même jour, 20:45:55 UTC, priorité 2 (`docs/mandates/BASTION-MANDAT-LOT-1T-AUTORISATION-NUIT-INTEGRATION-ANCRAGE-transcription.md`). Étude : `docs/reviews/LOT-1T-ETUDE-ANCRAGE-COUCHE.md`. Condition de l'autorisation, remplie avant toute intégration : le noyau à pivot décentré est démontré, testé et jugé « CONFORME » par la relecture indépendante (`docs/reviews/LOT-1T-NOYAU-PIVOT-DECENTRE.md`, §5), publié dans le commit `991f512`, CI verte (§20.9).
+
+### 20.1 Règle intégrée
+
+- Un couché, conscient, inconscient ou mort, est **ancré par la tête** : sa case (case de référence) est celle de sa tête ; son corps de 600 × 1 800 × 500 mm s'étend vers l'arrière, centre du volume 750 mm derrière le centre de la case, le long de la face. Debout et à genou, rien ne change.
+- **Œil** : décalages (350, 750, 0) comptés depuis le centre du volume, donc au centre de la case ; sa position horizontale ne change plus d'une posture à l'autre.
+- **Volumes réels** : collisions, contacts, vue, obstruction et occupation portent sur le volume exact, dans ℚ(√2) en diagonale. Les deux cases ne sont pas réservées ; elles servent à la lecture et à la désignation. Deux couchés de même sens sur deux cases voisines alignées se chevauchent toujours de 300 mm (précision du propriétaire) ; sur deux cases voisines en diagonale, 321,32 mm les séparent.
+- **Rotations** : pivot au centre de la case de référence, volume balayé exact par le noyau, un rayon par coin (335,4 mm côté tête, 1 677,05 mm côté pieds). Se coucher face à un obstacle est admis quand l'arrière est libre (écart de 550 mm à un mur d'arête en orientation cardinale, 381,8 mm en diagonale) ; dos à un obstacle, refusé sans coût.
+- Aucune autre règle n'est modifiée : marche, coûts, refus sans coût, révélation, interruption et non-fuite s'appliquent au nouveau volume.
+
+### 20.2 Simulation
+
+- `UnitBody.ForwardOffsetMm` : décalage signé du centre du volume le long de la face (−750 pour le couché, 0 sinon), validé (2 × |décalage| < profondeur) et compris dans l'égalité des volumes.
+- Emprises (`UnitFootprints`, par `Footprint.AroundPivot`) ; géométrie des pas (`StepGeometry` : murs, cases infranchissables, bords, un rayon par coin) ; œil (`Perception.Eye`) ; préfiltres de la vue, du contact et des occupants majorés du décalage.
+- Vue : `KnownUnit.ForwardOffsetMm` pour toute unité connue (il place le volume réel, sans rien dire du profil) ; `BattleRules.BodyCenter` (centre du volume, calculé exactement puis converti pour l'affichage) et `BattleRules.UnitCells` (case de référence, puis case arrière), lus par le seul client.
+- Planification de la marche : le modèle reconstruit depuis la vue du Joueur reçoit le décalage des unités connues.
+
+### 20.3 Données et scénarios
+
+- Tous les couchés humains : `new UnitBody(600m, 1800m, 500m, -750m)` (client `BattleScenarios.Lying` ; profils des deux `ObservationScenario.cs` ; kits et constantes des tests).
+- **Touche 0** : C1 revient de (14,1) à **(15,1)**, face à l'est, la colonne qu'il occupait avant les dernières observations ; ancré en (14,1), il aurait les pieds à 17,85 m de P1 et serait vu dès la création. Relevé au moteur : à la création, le Joueur ne voit personne ; marche de P1 vers (11,1) : « Pas 1 : C1, N1 repérées (vue). », « Pas 7 : H1 repérée (vue). », arrêt à 32 / 60 TU ; H4, couché derrière le muret, jamais vu. Les huit objectifs du scénario sont retrouvés par les tests et par le contrôle fumée.
+- **Touches 5 à 9** : aucune position modifiée ; chaque couché a été relu contre l'intention de son essai (README du client, « Ancrage du couché (LOT-1T) »).
+- **Données de test** déplacées au minimum, orientation conservée, avec un commentaire, là où le corps ancré chevauchait une unité ou un obstacle, ou sortait de la carte : `BattleSelectionTests`, `BattleViewTests`, `BattlePhaseTests` (carte de 4 × 2), `BattleHiddenAcceptanceTests`, `MessageLinesAcceptanceTests`, `ProneTemplate1800AcceptanceTests`, `ObservationEyeAcceptanceTests` (cibles et portées ; un muret ajouté au test de non-fuite), `BattleCreationTests` (seuils recalculés côté tête et côté pieds), `ProneFootprintConcordanceTests` (cas de rotation reconstruit).
+
+### 20.4 Client Godot
+
+- Corps, emprise peinte, silhouette de ciblage, cadre de sélection, étiquette et ordre de dessin autour du centre du volume, lu par `BattleRules.BodyCenter` et gardé en mémoire par pose : le recalcul exact à chaque mouvement du pointeur rendait la sonde du curseur 3,5 fois plus lente.
+- Tête sur l'œil du moteur, au centre de la case ; le secteur de vision part de l'œil.
+- Sélection et survol : les deux cases du couché (`BattleRules.UnitCells`), avec la présentation existante des cases mises en évidence ; en mode F, la seule case désignée.
+- Règle du clic inchangée : les jambes, au-dessus de la case arrière, désignent le couché ; une partie vide de la case arrière, ou le mode terrain, désigne la case.
+
+### 20.5 Choix techniques (`CLAUDE.md` §2)
+
+| Choix | Raison |
+|---|---|
+| Décalage porté par le volume (`UnitBody`) | une seule donnée pour le moteur, la vue et le client ; un volume centré garde 0 et des résultats identiques (584 tests verts avec un décalage nul partout) |
+| Œil compté depuis le centre du volume | la position dans le corps (350, 750) reste celle des dernières observations ; l'œil tombe au centre de la case sans cas particulier |
+| Préfiltres majorés de 2 × \|décalage\| | majorants exacts en entiers, jamais plus serrés qu'avant ; éprouvés par sabotage (§20.7) |
+| C1 en (15,1) | plus petit changement qui garde la création sans découverte et l'objectif 8 |
+| Centre du volume gardé par pose dans le client | le client ne recalcule rien ; il évite de redemander le même calcul exact |
+| Volumes synthétiques laissés centrés dans quelques tests (600 × 1 600, 600 × 2 200, 600 × 2 300, 1 200 × 600, préfiltre de l'œil) | dimensions étrangères au gabarit humain ; intention générique |
+| Couché par défaut d'`ObservationKit.Custom` : œil 750 mm devant le centre du volume | l'œil reste au centre de la case, comme avant l'ancrage (constat 3 de la relecture) |
+
+### 20.6 Tests et contrôles
+
+- **Tests existants** : avec les seules données ancrées, 66 échouaient (518 réussis sur 584). Un agent les a adaptés (19 fichiers) : oracle indépendant mis à jour pour modéliser l'ancrage, attendus recalculés depuis la géométrie (coins dans ℚ(√2), œil au centre de la case), données déplacées (§20.3), huit tests renommés parce que leur nom énonçait un fait devenu faux. Aucun test n'a été supprimé, ignoré ni affaibli ; la relecture l'a vérifié (nombre de tests et d'assertions égal ou supérieur, aucun `Skip`). Deux intentions sont transformées, à connaître : dans `LyingDown_DiscoversAnEnemyThatOnlyTheHeadReaches`, l'œil descend au lieu d'avancer ; le profil couché local d'`ObservationEngineTests` prend l'œil du fantassin (350, 750), sans quoi l'œil, au-dessus d'un corps voisin, verrait ce que le test dit caché.
+- **Tests d'acceptation indépendants** (`ProneAnchoringAcceptanceTests`, agent distinct, attendus calculés à la main depuis la spécification, API publique seulement) : 39 méthodes, 76 cas. Emprise et centre du volume dans les huit orientations, conscient, inconscient et mort, avec et sans profil ; arêtes du corps situées au millimètre par des sondes de contact ; œil au centre de la case dans toutes les postures et le long d'une suite de postures ; se coucher face à un mur d'arête, un muret ou une caisse, l'arrière libre (accepté ; écarts de 550 et 381,8 mm, de 600 et 431,8 mm), dos à un obstacle ou au bord de la carte (refusé sans coût) ; création au bord ; rotations autour de la tête (pieds sur un rayon de 1 677 mm, demi-tour dans le sens libre, sens choisi sur la vue du Joueur) ; couchés voisins (chevauchement de 300 mm, écart de 321,32 mm) ; case arrière (cardinale interdite à un debout, diagonale tenable à 47,06 mm des pieds, corps franchissables) ; vue par le seul centre du volume ou par les seules jambes, muret, révélation par obstruction ; contact au repos par les jambes ; vue du Joueur et non-fuite ; rotation vers une case calculée depuis la case de la tête ; zone et ordres d'un petit marcheur près d'un couché, connu ou caché, et d'un marcheur autour d'un couché en diagonale (trois cas ajoutés à la suite de la relecture, §20.7). Sensibilité : avec un décalage nul dans le corps couché du fichier, 62 cas sur 76 échouent. Une attente a été corrigée après lecture du moteur, ce que la relecture a accepté : la case de la tête d'un corps est dans la zone, les corps étant franchissables.
+- **Contrôle fumée** : 428 contrôles (412 avant). Adaptés, même intention : relevés des couchés, emprise, cadre, ciblage, œil et tête, débord vers l'arrière. Ajoutés, 16 : P3 couché dans les huit orientations (centre du volume, emprise, deux cases au cadre et au survol) ; création et chargement des touches 5 à 9 et 0 ; retour.
+
+### 20.7 Relecture indépendante
+
+Agent distinct des producteurs ; il n'a rien modifié. **Verdict : « CONFORME AVEC RÉSERVES »**, aucun constat bloquant ni important ; 6 constats mineurs et 6 remarques. Il a refait les commandes (657 tests, contrôle fumée de 428 contrôles, compilations, format), vérifié à la main dans ℚ(√2) un échantillon d'attendus, les deux copies du scénario, la distance de 17,85 m et le registre (ajouts seulement, citations conformes aux transcriptions), et appliqué 10 sabotages, une modification à la fois :
+
+| Sabotage | Échecs (sur 657) |
+|---|---|
+| emprise sans décalage (`UnitFootprints.Pose`) | 86 |
+| décalage de signe inversé (`StepGeometry`) | 47 |
+| préfiltre de la vue sans 2 × \|décalage\| | 10 |
+| préfiltre du contact sans décalage | 8 |
+| vue sans décalage (`BattleState.Describe`) | 49 |
+| `UnitCells` de signe inversé | 6 |
+| œil sans le décalage du corps | 61 |
+| planification de la marche sans décalage | 1 (3 après les cas ajoutés, ci-dessous) |
+| présélection des occupants sans 2 × \|décalage\| | **0** (2 après les cas ajoutés, ci-dessous) |
+| rayons des coins permutés | 4 |
+
+Suites données :
+- constat 1, renvoi du registre à un §20 encore absent : le présent paragraphe ;
+- constat 2, README du client « aucun n'a été déplacé » : corrigé (touches 5 à 9 ; C1 à la touche 0) ;
+- constat 3, œil du couché par défaut du kit 750 mm derrière le centre de la case : corrigé comme proposé ;
+- constat 4, présélection des occupants couverte par aucun test, alors que l'effet est observable (essai du relecteur) : l'agent des tests d'acceptation a ajouté deux cas, un marcheur de 100 × 100 mm tenu hors de la case arrière d'un couché connu, où seules les jambes arrivent, et le même marcheur près d'un couché caché, dont le pas est refusé sur l'état réel avec révélation par obstruction ; ce sabotage fait désormais échouer ces deux cas (« Failed: 2, Passed: 74, Total: 76 » sur la classe, constaté par l'agent puis refait par l'orchestrateur sur une copie neuve). Limite : seule la présélection des translations est couverte ; aucun cas ne rend la présélection d'une rotation dépendante de ce terme ;
+- constats 5 et 6, champ inutilisé de `StepGeometry`, commentaire périmé de `BattleActions` : corrigés ;
+- remarque 7, planification de la marche détectée par un seul cas : un troisième cas ajouté, la zone d'un marcheur autour d'un couché diagonal connu (case arrière exclue, 18 TU pour contourner la tête au lieu de 6), et le petit marcheur la détectent aussi : 3 échecs (« Failed: 3, Passed: 73, Total: 76 » sur la classe, refait de même) ;
+- remarque 9, paramètres `ForwardOffsetMm = 0` facultatifs : conservés (paramètre ajouté en dernière position ; le seul constructeur du moteur le transmet, et son oubli fait échouer 49 tests) ;
+- remarque 11, atténuation des volumes masquants selon deux axes : décrite au README du client ;
+- remarque 12, valeur tronquée dans un commentaire : corrigée ;
+- remarques 8 et 10 : sans suite (`UnitCells` réservé à l'affichage ; intention transformée signalée au §20.6).
+
+### 20.8 Commandes et relevés
+
+Exécutées dans le conteneur le 12 décembre 2026, sur l'arbre final du commit d'intégration, avant la rédaction des seuls champs de ce paragraphe.
+
+| Commande | Résultat |
+|---|---|
+| `dotnet build` | 0 avertissement, 0 erreur ; code 0 |
+| `dotnet test` | 660 réussis sur 660 (1 min 52 s) ; code 0 |
+| `dotnet format --verify-no-changes` | code 0 |
+| `bash scripts/harness/test-hooks.sh` | 75 tests, 0 échec ; code 0 |
+| `git diff --quiet 0b0fcb9 -- .claude scripts/harness .github CLAUDE.md` | code 0 (harnais et `CLAUDE.md` inchangés) |
+| `git diff --quiet HEAD -- .claude scripts/harness .github CLAUDE.md docs/decisions docs/references` | code 0 |
+| `diff` des deux `ObservationScenario.cs`, commentaires, `using` et espace de noms retirés | vide ; code 0 |
+| client : `dotnet build -c Release`, `dotnet build` | 0 avertissement, 0 erreur ; codes 0 |
+| client : `dotnet format --verify-no-changes` | code 0 |
+| client : `godot --headless --path src/Bastion.Client.Godot -- --smoke-test` | 428 contrôles réussis, 0 échec, « SMOKE : RÉUSSITE » ; code 0 |
+| sabotages (a) et (b) du §20.7, refaits sur une copie neuve de l'arbre : `dotnet test --filter "FullyQualifiedName~ProneAnchoring"` | « Failed: 2, Passed: 74, Total: 76 » puis « Failed: 3, Passed: 73, Total: 76 » ; codes 1 ; copie restaurée, identique à l'arbre (`diff -rq`) |
+
+### 20.9 CI
+
+CI du commit du noyau, `991f512191bde4e194447676d25b357da9804396`, relevée par l'API GitHub : trois exécutions « build-test », toutes réussies.
+
+| Exécution | Déclencheur | Conclusion |
+|---|---|---|
+| [49026711448](https://github.com/mengpo1/bastion/actions/runs/49026711448) | push | succès (21:10:43 à 21:13:55 UTC) |
+| [49026716726](https://github.com/mengpo1/bastion/actions/runs/49026716726) | PR nº 42 | succès (21:10:46 à 21:14:06 UTC) |
+| [49026764280](https://github.com/mengpo1/bastion/actions/runs/49026764280) | PR nº 42 (description mise à jour) | succès (21:11:14 à 21:13:58 UTC) |
+
+La CI du commit d'intégration est relevée par le commit suivant.
+
+### 20.10 Procédure manuelle (complément au §18)
+
+Dans Godot, chaque essai part de **R** ; détail au README du client, « Ancrage du couché (LOT-1T) ».
+1. Touche **0**, **P3**, **C** : P3 se couche, tête en (2,5), face au nord ; le corps s'étend vers le sud, sur (2,6) ; la boîte jaune entoure le corps et chacune des deux cases ; le secteur part de la tête, au centre de (2,5).
+2. **X** : P3 pivote vers le nord-est autour de sa tête ; le corps passe au-dessus du coin commun, vers (1,6).
+3. Pointeur sur le corps : (2,5) et (1,6) s'allument ; sur les jambes, au-dessus de (1,6) : P3 ; **Alt** tenue : (1,6) seule ; sur une partie vide de (1,6) : (1,6) seule.
+4. Touche **5** : P4 en (1,2), corps sur (0,2) ; P5 en (2,3), corps vers (1,4), où se tient P1, sans chevauchement ; H4 en (6,3), corps sur (6,4) ; N2 en (1,1), corps vers (0,0). Pointeur sur les jambes de P4, au-dessus de (0,2) : P4 désigné, ses deux cases allumées.
+5. Touche **0**, **P1**, puis **(11,1)** : « Pas 1 : C1, N1 repérées (vue). » puis « Pas 7 : H1 repérée (vue). », 32 / 60 TU ; C1 a la tête en (15,1) et le corps sur (14,1).
+
+| Capture | Contenu |
+|---|---|
+| `20-v13-ancrage-touche-5.png` | touche 5 : P4 (est), P5 (nord-est), H4 (nord) et N2 (sud-est), chacun la tête sur sa case et le corps vers l'arrière |
+| `21-v13-ancrage-p4-jambes-deux-cases.png` | pointeur sur les jambes de P4, au-dessus de (0,2) : P4 désigné, (1,2) et (0,2) mises en évidence |
+| `22-v13-ancrage-p3-diagonale-survol.png` | touche 0 : P3 couché face au nord-est, survolé : (2,5) et (1,6) mises en évidence (P3 est derrière le mur de la ferme, rendu translucide) |
+
+Les captures viennent du passage sous Xvfb de la copie de travail du client, dont le code ne diffère de l'arbre publié que par des commentaires.
+
+### 20.11 Limites et points à décider
+
+- **Huit comportements validés** : le dépôt ne les énumère pas (« huit résultats satisfaisants sur neuf ») ; les essais du §18, du §19.6 et du README sont retrouvés par le contrôle fumée et les tests ; la correspondance un à un relève de la validation du propriétaire.
+- **Rotation d'un couché** : plus libre côté tête (rayon de 335,4 mm), plus contrainte côté pieds (1 677,05 mm), conséquence du pivot sur la tête (étude, §2.4) ; aucun scénario du client n'exerce de refus. À juger à l'essai.
+- **Ordre de dessin** d'un couché à cheval sur deux cases : il suit la profondeur du centre du volume et peut être imparfait près d'un voisin, comme pour les autres grands volumes.
+- **Lisibilité** des boîtes et du curseur sur deux cases : jugement du propriétaire.
+- **Non vérifié** : écran, souris et clavier réels (entrées simulées par le contrôle fumée).

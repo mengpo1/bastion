@@ -358,7 +358,7 @@ internal static class BattleWalk
     {
         IEnumerable<(GridPosition, Direction, UnitBody)> known = state.ViewOf(Side.Player).Units
             .Where(other => other.Id != walker.Id && other.Condition.IsConscious())
-            .Select(other => (other.Position, other.Orientation, new UnitBody(other.WidthMm, other.DepthMm, other.HeightMm)));
+            .Select(other => (other.Position, other.Orientation, new UnitBody(other.WidthMm, other.DepthMm, other.HeightMm, other.ForwardOffsetMm)));
         return Model(state, walker, known);
     }
 

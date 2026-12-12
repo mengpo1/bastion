@@ -530,14 +530,19 @@ public class BattleHiddenAcceptanceTests
 
     /// <summary>
     /// PA1-43 (version avec des corps) ; M6-C13 « pour un corps, à la première portion où il est touché ». Pas diagonal
-    /// par le passage N : Tapis, dans la case du passage, est recouvert dans la première branche ; Natte, dans la case
-    /// d'arrivée, dans la seconde. Tapis disparaît à la fin du pas, Natte reste recouverte donc visible.
+    /// par le passage N : Tapis, étendu dans la case du passage, est recouvert dans la première branche ; Natte, dans la
+    /// case d'arrivée, dans la seconde. Tapis disparaît à la fin du pas, Natte reste recouverte donc visible. Corps ancrés
+    /// par la tête (décision du propriétaire du 12 décembre 2026) : face au nord, un corps va de 150 mm au nord du centre
+    /// de sa case à 1 650 mm au sud. Tapis a sa tête en (1,1) et ses pieds dans la case du passage (y de 1 350 à 3 150) :
+    /// tête en (1,2), il recouvrirait la case de départ (1,3) et serait connu par contact dès la création. Natte, tête en
+    /// (2,2) (x de 2 700 à 3 300, y de 2 850 à 4 650), reste hors d'atteinte au départ et dans la première branche.
     /// </summary>
     [Fact]
     public void PA1_43_DiagonalStep_BodiesMetInTheFirstOrSecondBranch_AreRestitutedByPortion()
     {
-        BattleUnitSetup tapis = Corpse("Tapis", 1, 2, N);
+        BattleUnitSetup tapis = Corpse("Tapis", 1, 1, N);
         BattleUnitSetup natte = Corpse("Natte", 2, 2, N);
+        Assert.Equal(OracleRelation.Separated, ExactOracles.ClipRelation(Shape(At(1, 3), 600, 600, NE), Shape(tapis)));
         Assert.True(MeetsUnit(Leg(600, 600, NE, At(1, 3), At(1, 2), Shape(tapis)).Closed, afterStart: true));
         Assert.False(MeetsUnit(Leg(600, 600, NE, At(1, 3), At(1, 2), Shape(natte)).Closed, afterStart: false));
         Assert.True(MeetsUnit(Leg(600, 600, NE, At(1, 2), At(2, 2), Shape(natte)).Open, afterStart: false));

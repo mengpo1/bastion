@@ -35,7 +35,10 @@ namespace Bastion.Client;
 /// (phase 1), une dernière partie contrôle les corps peints et ciblés à leur volume, les trois états couchés, et le bandeau
 /// d'événements, hors du plateau à plusieurs tailles de fenêtre, avec son journal (<see cref="BodiesAndEventsAsync"/>).
 /// Depuis le LOT-1T v1.1 (phase 2), une dernière partie contrôle l'œil et la tête du couché, et le mode « orienter vers une
-/// case » (<see cref="OrientAndEyeAsync"/>).
+/// case » (<see cref="OrientAndEyeAsync"/>). Depuis l'ancrage du couché par la tête (décision du propriétaire du 12 décembre
+/// 2026), les contrôles du couché attendent le corps 750 mm derrière le centre de sa case et l'œil en son centre, et
+/// contrôlent ses deux cases, au cadre de sélection et au survol ; une dernière partie contrôle la création et le chargement
+/// des touches 0 et 5 à 9 avec des couchés ancrés (<see cref="AnchorAsync"/>).
 /// </remarks>
 internal static class BattleSmokeTest
 {
@@ -295,6 +298,10 @@ internal static class BattleSmokeTest
         // événement par ligne ; après tous les contrôles antérieurs, inchangés et dans le même ordre.
         await LyingOverhangAsync(tree, Check, Settle, lying);
         await LinesAsync(tree, Check, Settle);
+
+        // Ancrage du couché (décision du propriétaire du 12 décembre 2026) : touches 0 et 5 à 9 créées et chargées sans
+        // erreur, unités couchées ancrées par la tête ; après tous les contrôles antérieurs, inchangés et dans le même ordre.
+        await AnchorAsync(tree, Check, Settle);
         return failures;
 
         void CheckSuspended(int key, BattleProgress expected, string when)
@@ -1009,11 +1016,16 @@ internal static class BattleSmokeTest
         // Corps : le volume de H3 retient le pointeur comme toute silhouette (règle M2, deuxième niveau) ; un point de ce
         // volume situé au-dessus d'une autre case que celle du corps vise et survole la case du corps. Contrôle adapté au
         // LOT-1T v1.1 (§3) : le corps n'est plus une dalle de 0,08 case, il est peint et ciblé à la hauteur de son volume
-        // dans la vue ; le point est donc pris dans ce volume (même intention, même attendu).
+        // dans la vue ; le point est donc pris dans ce volume (même intention, même attendu). Adapté à l'ancrage du couché
+        // (décision du propriétaire du 12 décembre 2026), même intention : le corps s'étend désormais sur sa case arrière,
+        // (0,3), où se tient P2, dont la silhouette de soldat du Joueur prime à juste titre ; le point est donc pris hors de
+        // la silhouette de toute autre unité dessinée, de plus de 3 px.
         BattleState beforeSlab = scene.State;
         KnownUnit corpse = beforeSlab.ViewOf(Side.Player).Units.Single(unit => unit.Id == new UnitId("H3"));
+        Vector2[][] besideCorpse = [.. scene.DrawnUnits.Where(unit => unit.Id != corpse.Id).Select(unit => StandingHull(scene, unit))];
         Vector2? slabPoint = PointOnVolume(scene, corpse, corpse.HeightMm,
-            point => scene.Projection.CellAt(point) != corpse.Position && scene.View.Map.Contains(scene.Projection.CellAt(point)));
+            point => scene.Projection.CellAt(point) != corpse.Position && scene.View.Map.Contains(scene.Projection.CellAt(point))
+                && besideCorpse.All(hull => InsideBy(hull, point) < -3f));
         GridPosition? slabCell = slabPoint is Vector2 onSlab ? scene.Projection.CellAt(onSlab) : null;
         if (slabPoint is Vector2 hoveredSlab)
         {
@@ -3378,9 +3390,9 @@ internal static class BattleSmokeTest
             && h2Hover == "H2 — Hostile\nconsciente apte, debout\nSource : vue",
             $"objectif 1 : P2, puis (3,10) : relecture du pas 1 sans découverte, puis du pas 2, où H2 apparaît en (15,10), marquée « ! » (« Pas 2 : H2 repérée (vue). ») ; destination atteinte, sans interruption ; P2 en (3,10), 52 TU, 96 d'énergie ; bandeau « {laneHeadline} {laneDetails} » ; survol de H2 : « {h2Hover.Replace('\n', ' ')} » ({lane.Message})");
 
-        // Objectifs 2, 3 et 8 : P1 longe la ferme vers (11,1) ; N1 et le corps C1, désormais en (14,1), ensemble au pas 1,
-        // sans interrompre (gabarit couché de 1 800 mm) ; H1 au pas 7, en (8,1), qui interrompt la marche ; H4, couché
-        // derrière le muret, jamais montré.
+        // Objectifs 2, 3 et 8 : P1 longe la ferme vers (11,1) ; N1 et le corps C1 (tête en (15,1), corps sur (14,1) depuis
+        // l'ancrage du couché), ensemble au pas 1, sans interrompre (gabarit couché de 1 800 mm) ; H1 au pas 7, en (8,1),
+        // qui interrompt la marche ; H4, couché derrière le muret, jamais montré.
         await Restart("observation-objectif-2-r");
         bool p1Picked = await Pick(p1, "observation-objectif-2-p1");
         (WalkResult skirt, List<(string Shown, string Marked, string Events)> skirtFrames) = await WalkTo(p1, new GridPosition(11, 1), "observation-objectif-3-interruption");
@@ -3486,11 +3498,17 @@ internal static class BattleSmokeTest
     /// la vue ne pouvait pas voir, est signalé. Touche 0 : P3 se couche, puis pivote d'un huitième à la fois, par
     /// l'interface (touche X et bouton « pivoter à droite », en alternance), dans les huit orientations, chaque effet
     /// comparé au moteur ; à chaque orientation, forme et emprise peintes, cadre de sélection, champ de vision (parti de
-    /// l'aplomb de l'œil, 450 mm devant le centre de la case depuis le LOT-1T v1.1, §4, au lieu du centre de la case,
-    /// attendu d'abord sur l'axe de la case, M7-C02 ; rien n'est recalculé ici), ciblage par un
+    /// l'aplomb de l'œil du moteur, M7-C02 : au centre de la case depuis l'ancrage du couché, après 450 mm devant ce centre
+    /// au LOT-1T v1.1, §4, puis 750 mm aux dernières observations ; rien n'est recalculé ici), ciblage par un
     /// point du grand axe et par un point en travers, hors du corps, là où l'ancienne emprise l'aurait couvert. Puis C1,
     /// corps, et H4, Hostile couché au pied du muret, sont rendus visibles par deux marches de P1 choisies et jouées contre
     /// le moteur. Enfin, le relevé de toutes les unités couchées peintes à chaque image du contrôle, touches 0 et 5 à 9.
+    /// Adapté à l'ancrage du couché (décision du propriétaire du 12 décembre 2026 ; gabarit de 1 800 mm), même intention :
+    /// emprise, cadre et points de ciblage sont attendus autour du centre du volume, écrit en clair 750 mm derrière le
+    /// centre de la case, et l'œil au centre de la case. S'y ajoute, à chaque orientation, un contrôle de l'ancrage : centre
+    /// du volume du moteur (<see cref="BattleRules.BodyCenter"/>) égal à cet attendu et emprise peinte autour de lui, cases
+    /// du couché (<see cref="BattleRules.UnitCells"/> : sa case, puis la case arrière), mises en évidence par le cadre de
+    /// sélection, puis par le curseur quand P3 est survolé (étude de l'ancrage, §2.8).
     /// </summary>
     private static async Task LyingAsync(SceneTree tree, Action<bool, string> check, Func<string, Task> settle, LyingSurvey survey)
     {
@@ -3566,7 +3584,11 @@ internal static class BattleSmokeTest
             }
 
             KnownUnit lying = scene.View.Units.Single(unit => unit.Id == p3);
-            Vector2 center = scene.Projection.CellCenterMm(lying.Position);
+            Vector2 cellCenter = scene.Projection.CellCenterMm(lying.Position);
+
+            // Adapté à l'ancrage du couché (même intention) : l'emprise, le cadre et les points de ciblage sont attendus
+            // autour du centre du volume, écrit en clair 750 mm derrière le centre de la case, le long de la face.
+            Vector2 center = LyingSurvey.AnchoredCenter(cellCenter, facing);
             Vector2 forward = Heading(facing);
             var right = new Vector2(-forward.Y, forward.X);
 
@@ -3581,10 +3603,25 @@ internal static class BattleSmokeTest
             Vector2[]? box = scene.SelectionFootprint;
             bool boxed = scene.SelectionBoxed == p3 && LyingSurvey.SameCorners(box,
                 LyingSurvey.Corners(center, facing, (LyingSurvey.LengthMm / 2f) + SelectionMarginMm, (LyingSurvey.WidthMm / 2f) + SelectionMarginMm));
+
+            // Ancrage du couché (décision du propriétaire du 12 décembre 2026 ; étude de l'ancrage, §2.1, §2.2 et §2.8), au
+            // même dessin, pointeur hors du plateau : pose du moteur (BodyCenter) égale au centre attendu en clair, emprise
+            // peinte autour d'elle ; cases du couché (UnitCells) : sa case, puis la case arrière, voisine opposée à la face,
+            // sur le plateau ; le cadre de sélection met en évidence ces deux cases, le curseur aucune.
+            Vector2 engineCenter = BodyCenterOf(scene, lying);
+            GridPosition rear = lying.Position.Step(Opposite(facing));
+            GridPosition[] cells = [.. BattleRules.UnitCells(lying)];
+            GridPosition[] selectionCells = [.. scene.SelectionCells];
+            GridPosition[] idleCells = [.. scene.CursorCells];
+            bool anchored = engineCenter.DistanceTo(center) < 0.5f
+                && LyingSurvey.SameCorners(foot, LyingSurvey.Corners(engineCenter, facing, LyingSurvey.LengthMm / 2f, LyingSurvey.WidthMm / 2f))
+                && cells.SequenceEqual([lying.Position, rear]) && map.Contains(rear) && SameCells(selectionCells, cells) && idleCells.Length == 0;
+
             // Adapté au LOT-1T v1.1 (§4) : l'œil couché n'est plus sur l'axe de la case mais à 450 mm devant son centre,
             // dans le sens de la face ; le sommet du secteur, attendu au centre de la case, est attendu à l'aplomb de cet
-            // œil, écrit en clair (même intention : le secteur part des yeux du soldat, sans rien recalculer).
-            Vector2 eyeGround = center + (forward * LyingSurvey.EyeForwardMm);
+            // œil, écrit en clair (même intention : le secteur part des yeux du soldat, sans rien recalculer). Depuis
+            // l'ancrage du couché, cet œil est de nouveau au centre de la case (750 mm devant le centre du volume).
+            Vector2 eyeGround = cellCenter + (forward * LyingSurvey.EyeForwardMm);
             bool sector = scene.FieldOfViewDrawn is { } fov && fov.Unit == p3 && Faces(fov.Axis, facing)
                 && scene.FieldOfViewApexMm is Vector2 apex && apex.DistanceTo(eyeGround) < 0.5f;
 
@@ -3594,7 +3631,7 @@ internal static class BattleSmokeTest
             Vector2[] hull = ScreenHull([.. corners.Select(corner => scene.Projection.Project(corner)),
                 .. corners.Select(corner => scene.Projection.Project(corner, LyingSurvey.HeightMm))]);
 
-            // Ciblage le long du grand axe : 500 mm devant le centre, à mi-hauteur ; il vise P3 au survol et au clic.
+            // Ciblage le long du grand axe : 500 mm devant le centre du volume, à mi-hauteur ; il vise P3 au survol et au clic.
             Vector2 along = scene.Projection.Project(center + (forward * 500f), LyingSurvey.HeightMm / 2f);
             GridPosition alongGround = scene.Projection.CellAt(along);
             KnownUnit? alongUnit = scene.TargetAt(along, TargetingMode.Normal).Unit;
@@ -3602,6 +3639,9 @@ internal static class BattleSmokeTest
             Move(root, along);
             await settle($"couche-p3-{facing}-survol-axe");
             GridPosition? alongHovered = scene.Hovered;
+            GridPosition[] hoverCells = [.. scene.CursorCells];
+            bool hoverPainted = CursorPaintedOn(scene, cells);
+            int hoverMarks = scene.CursorMarks.Count;
             bool alongHover = alongHovered == lying.Position && scene.HoverDetailText.StartsWith("P3 — Joueur\n", StringComparison.Ordinal);
             BattleState beforeAlong = scene.State;
             string selected = BattleRules.CheckSelection(beforeAlong, p3).Message;
@@ -3609,12 +3649,12 @@ internal static class BattleSmokeTest
             await settle($"couche-p3-{facing}-clic-axe");
             bool alongClick = scene.LastClickCell == lying.Position && scene.Selected == p3 && scene.LastResult == selected
                 && ReferenceEquals(scene.State, beforeAlong);
-            string alongText = $"point du grand axe à 500 mm devant le centre, à 250 mm de haut (sol {alongGround}) : cible {alongUnit?.Id.Value ?? "sol"}, survol {alongHovered?.ToString() ?? "aucun"}, clic {scene.LastClickCell?.ToString() ?? "aucun"} « {scene.LastResult} »";
+            string alongText = $"point du grand axe à 500 mm devant le centre du volume, à 250 mm de haut (sol {alongGround}) : cible {alongUnit?.Id.Value ?? "sol"}, survol {alongHovered?.ToString() ?? "aucun"}, clic {scene.LastClickCell?.ToString() ?? "aucun"} « {scene.LastResult} »";
             bool alongOk = InsideBy(hull, along) > 1f && alongUnit?.Id == p3 && alongHover && alongClick;
 
-            // Ciblage en travers : un point à plus de 300 mm du grand axe, dans l'emprise qu'aurait l'ancienne donnée
-            // (1 200 de large), hors de la silhouette attendue de plus de 3 px ; de préférence au-dessus d'une autre case du
-            // sol, pour que le survol et le clic le distinguent. Il ne désigne pas P3.
+            // Ciblage en travers : un point à plus de 300 mm du grand axe (de part et d'autre du centre du volume), dans
+            // l'emprise qu'aurait l'ancienne donnée (1 200 de large), hors de la silhouette attendue de plus de 3 px ; de
+            // préférence au-dessus d'une autre case du sol, pour que le survol et le clic le distinguent. Il ne désigne pas P3.
             var candidates = (from side in new[] { 1f, -1f }
                               from offset in new[] { 450f, 550f }
                               from height in new[] { 0f, 100f, 200f, 300f, 400f, 500f }
@@ -3646,7 +3686,11 @@ internal static class BattleSmokeTest
             }
 
             check(turnedSame && shaped && data && footed && boxed && sector && alongOk && acrossOk,
-                $"emprise couchée, P3 face {facing} (mesure {eighth} sur 8) : {turned} ; vue {Data(p3)} ; forme peinte {Shape(shape)} ; emprise peinte, sommets relatifs au centre {LyingSurvey.Offsets(foot, center)} ; cadre de sélection {LyingSurvey.Offsets(box, center)} ; attendus : {LyingSurvey.WidthMm:0} × {LyingSurvey.LengthMm:0} × {LyingSurvey.HeightMm:0}, face {Heading(facing)}, sommets ± {LyingSurvey.LengthMm / 2f:0}·avant ± {LyingSurvey.WidthMm / 2f:0}·droite, cadre ± {(LyingSurvey.LengthMm / 2f) + SelectionMarginMm:0}·avant ± {(LyingSurvey.WidthMm / 2f) + SelectionMarginMm:0}·droite (marge de {SelectionMarginMm:0} mm) ; champ de vision : axe {scene.FieldOfViewDrawn?.Axis.ToString() ?? "aucun"}, sommet à {(scene.FieldOfViewApexMm is Vector2 top ? top.DistanceTo(center).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) : "—")} mm du centre de la case et à {(scene.FieldOfViewApexMm is Vector2 summit ? summit.DistanceTo(eyeGround).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) : "—")} mm de l'aplomb de l'œil attendu, {LyingSurvey.EyeForwardMm:0} mm devant le centre ({sector}) ; ciblage : {alongText} ; {acrossText}");
+                $"emprise couchée, P3 face {facing} (mesure {eighth} sur 8) : {turned} ; vue {Data(p3)} ; forme peinte {Shape(shape)} ; emprise peinte, sommets relatifs au centre du volume attendu ({LyingSurvey.Offsets([center], cellCenter)} du centre de la case) {LyingSurvey.Offsets(foot, center)} ; cadre de sélection {LyingSurvey.Offsets(box, center)} ; attendus : {LyingSurvey.WidthMm:0} × {LyingSurvey.LengthMm:0} × {LyingSurvey.HeightMm:0}, face {Heading(facing)}, centre du volume {LyingSurvey.BackMm:0} mm derrière le centre de la case, sommets ± {LyingSurvey.LengthMm / 2f:0}·avant ± {LyingSurvey.WidthMm / 2f:0}·droite, cadre ± {(LyingSurvey.LengthMm / 2f) + SelectionMarginMm:0}·avant ± {(LyingSurvey.WidthMm / 2f) + SelectionMarginMm:0}·droite (marge de {SelectionMarginMm:0} mm) ; champ de vision : axe {scene.FieldOfViewDrawn?.Axis.ToString() ?? "aucun"}, sommet à {(scene.FieldOfViewApexMm is Vector2 top ? top.DistanceTo(cellCenter).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) : "—")} mm du centre de la case et à {(scene.FieldOfViewApexMm is Vector2 summit ? summit.DistanceTo(eyeGround).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) : "—")} mm de l'aplomb de l'œil attendu, au centre de la case ({sector}) ; ciblage : {alongText} ; {acrossText}");
+
+            // Ajouté pour l'ancrage du couché : pose du moteur et deux cases, sélectionné puis survolé (étude, §2.8).
+            check(anchored && alongHover && hoverCells.SequenceEqual(cells) && hoverPainted,
+                $"ancrage du couché, P3 face {facing} (touche 0, mesure {eighth} sur 8) : décalage de la vue {lying.ForwardOffsetMm} mm (attendu {-LyingSurvey.BackMm:0}) ; centre du volume du moteur (BodyCenter) {LyingSurvey.Offsets([engineCenter], cellCenter)} du centre de la case, attendu {LyingSurvey.Offsets([center], cellCenter)} ; emprise peinte relative à ce centre {LyingSurvey.Offsets(foot, engineCenter)} ; cases du couché {CellsText(cells)} (attendues {lying.Position} puis la case arrière {rear}, sur le plateau : {map.Contains(rear)}) ; sélectionné, pointeur hors du plateau : cadre sur {CellsText(selectionCells)} (attendu : ces deux cases, dans l'ordre où elles sont peintes), curseur sur {CellsText(idleCells)} (attendu : aucune case) ; survolé au point du grand axe : survol {alongHovered?.ToString() ?? "aucun"}, cases mises en évidence {CellsText(hoverCells)}, voile, encre et contour sur chacune ({hoverPainted}, {hoverMarks} marques)");
         }
 
         check(IsAt(scene, p3, start.Position, first, 44, 100),
@@ -3654,12 +3698,15 @@ internal static class BattleSmokeTest
 
         // C1, corps, et H4, couchée au pied du muret, peints en touche 0 : P1 longe la ferme vers (11,1) (objectif 2 : C1
         // repérée au pas 2, H1 au pas 7, qui interrompt la marche en (8,1)) ; puis P1 marche vers une case de sa zone, parmi
-        // les plus proches de H4 (sa case exclue : on ne vise pas l'emplacement d'une unité cachée), dont la marche la lui fait
-        // voir selon le moteur ; case choisie et marche jouée contre le moteur (aucune règle ici).
+        // les plus proches de H4 (ses cases exclues : on ne vise pas l'emplacement d'une unité cachée), dont la marche la lui
+        // fait voir selon le moteur ; case choisie et marche jouée contre le moteur (aucune règle ici). Adapté à l'ancrage du
+        // couché : la case de H4 est lue dans l'état (elle n'est plus écrite ici), et sa case arrière est exclue aussi.
         var p1 = new UnitId("P1");
         var h4 = new UnitId("H4");
         var c1 = new UnitId("C1");
-        var h4Cell = new GridPosition(15, 3);
+        KnownUnit h4Self = scene.State.ViewOf(Side.Hostile).Units.Single(unit => unit.Id == h4);
+        GridPosition h4Cell = h4Self.Position;
+        IReadOnlyList<GridPosition> h4Cells = BattleRules.UnitCells(h4Self);
         PressKey(root, Key.R, Key.R);
         await settle("couche-touche-r");
         Click(root, Aim(scene, scene.View.Units.Single(unit => unit.Id == p1).Position));
@@ -3690,11 +3737,11 @@ internal static class BattleSmokeTest
         BattleState afterSkirt = scene.State;
         int Chebyshev(GridPosition cell) => Math.Max(Math.Abs(cell.Column - h4Cell.Column), Math.Abs(cell.Row - h4Cell.Row));
         GridPosition? reveal = scene.Selected == p1 && scene.Zone is { Accepted: true } zone
-            ? zone.Cells.Where(cell => cell != h4Cell).OrderBy(Chebyshev).ThenBy(cell => cell.Row).ThenBy(cell => cell.Column).Take(16).Cast<GridPosition?>()
+            ? zone.Cells.Where(cell => !h4Cells.Contains(cell)).OrderBy(Chebyshev).ThenBy(cell => cell.Row).ThenBy(cell => cell.Column).Take(16).Cast<GridPosition?>()
                 .FirstOrDefault(cell => BattleRules.OrderWalk(afterSkirt, p1, cell!.Value).State.ViewOf(Side.Player).Units.Any(unit => unit.Id == h4))
             : null;
         bool h4Drawn = false;
-        string revealText = "aucune case parmi les 16 plus proches de H4 dans la zone de P1, sa case exclue";
+        string revealText = "aucune case parmi les 16 plus proches de H4 dans la zone de P1, ses cases exclues";
         if (reveal is GridPosition target)
         {
             (WalkResult toward, bool towardSame) = await Walk(target, "couche-p1-h4");
@@ -3721,7 +3768,7 @@ internal static class BattleSmokeTest
             IReadOnlyDictionary<string, int> seen = survey.SeenAt(key);
             IReadOnlyList<string> faults = survey.FaultsAt(key);
             check(ids.All(seen.ContainsKey) && faults.Count == 0,
-                $"unités couchées peintes, touche {key} ({BattleScenarios.Title(key)}), relevées à chaque image de tout le contrôle : {(seen.Count == 0 ? "aucune" : string.Join(", ", seen.Select(pair => $"{pair.Key} ×{pair.Value}")))} ; attendues au moins {string.Join(", ", ids)} ; chacune, corps compris, peinte {LyingSurvey.WidthMm:0} × {LyingSurvey.LengthMm:0} (largeur × profondeur, la longueur dans le sens de la face), face = son orientation, sommets de l'emprise peinte = centre ± {LyingSurvey.LengthMm / 2f:0}·avant ± {LyingSurvey.WidthMm / 2f:0}·droite, hauteur peinte et de ciblage {LyingSurvey.HeightMm:0} mm (corps compris, LOT-1T v1.1 §3), figure selon l'état (couché volontaire : nez, sans marque ; inconscient : sans nez, « z » ; mort : sans nez, croix), vue {LyingSurvey.WidthMm:0} × {LyingSurvey.LengthMm:0} × {LyingSurvey.HeightMm:0} ; figures relevées : {string.Join(", ", survey.StylesAt(key))} ; écarts : {faults.Count}"
+                $"unités couchées peintes, touche {key} ({BattleScenarios.Title(key)}), relevées à chaque image de tout le contrôle : {(seen.Count == 0 ? "aucune" : string.Join(", ", seen.Select(pair => $"{pair.Key} ×{pair.Value}")))} ; attendues au moins {string.Join(", ", ids)} ; chacune, corps compris, peinte {LyingSurvey.WidthMm:0} × {LyingSurvey.LengthMm:0} (largeur × profondeur, la longueur dans le sens de la face), face = son orientation, sommets de l'emprise peinte = centre du volume ± {LyingSurvey.LengthMm / 2f:0}·avant ± {LyingSurvey.WidthMm / 2f:0}·droite, ce centre {LyingSurvey.BackMm:0} mm derrière le centre de la case et égal à celui du moteur (ancrage du couché), hauteur peinte et de ciblage {LyingSurvey.HeightMm:0} mm (corps compris, LOT-1T v1.1 §3), figure selon l'état (couché volontaire : nez, sans marque ; inconscient : sans nez, « z » ; mort : sans nez, croix), vue {LyingSurvey.WidthMm:0} × {LyingSurvey.LengthMm:0} × {LyingSurvey.HeightMm:0} ; figures relevées : {string.Join(", ", survey.StylesAt(key))} ; écarts : {faults.Count}"
                 + (faults.Count > 0 ? $" ({string.Join(" ; ", faults.Take(3))})" : string.Empty));
         }
 
@@ -3804,7 +3851,8 @@ internal static class BattleSmokeTest
         // Ciblage à son volume : pour chaque corps, un point de la silhouette attendue (boîte de l'emprise peinte, du sol à
         // 500 mm), à plus de 3 px au-dessus de l'ancienne dalle de 120 mm, au-dessus d'une autre case du sol que celle du
         // corps et hors de la silhouette de toute autre unité dessinée, vise la case du corps (règle et survol) ; un point à
-        // plus de 3 px au-dessus du sommet du volume, au droit du centre de sa case, ne la vise plus.
+        // plus de 3 px au-dessus du sommet du volume, au droit du centre du volume (celui du moteur, 750 mm derrière le
+        // centre de la case depuis l'ancrage du couché ; le centre de la case auparavant, même intention), ne la vise plus.
         var bodyTexts = new List<string>();
         bool bodiesTargeted = true;
         foreach (string id in new[] { "H4", "P5", "N2" })
@@ -3826,7 +3874,7 @@ internal static class BattleSmokeTest
             bool Clear(Vector2 point) => others.All(hull => InsideBy(hull, point) < -1f);
             Vector2? high = PointOnVolume(scene, body, LyingSurvey.HeightMm, point => InsideBy(volume, point) > 1f && InsideBy(slab, point) < -3f
                 && scene.Projection.CellAt(point) != body.Position && Clear(point));
-            Vector2 centerMm = scene.Projection.CellCenterMm(body.Position);
+            Vector2 centerMm = BodyCenterOf(scene, body);
             Vector2? over = null;
             for (float z = LyingSurvey.HeightMm; z <= 4000f && over is null; z += 10f)
             {
@@ -4039,12 +4087,13 @@ internal static class BattleSmokeTest
     /// nouveau une marche ; le clic droit, F, le bouton et R annulent le mode, Ctrl+F ne l'ouvre pas, F sans sélection non
     /// plus. Puis P3 couché : huit cases désignées, une par orientation (touche F et bouton en alternance ; soldats du Joueur,
     /// qui ne sont pas sélectionnés, et case d'une unité cachée, qui ne montre rien, comprises), chacune comparée au moteur,
-    /// orientation et coût (1 TU) écrits en clair, et, à chaque orientation, œil du moteur à 450 mm devant le centre et à
-    /// 350 mm, sommet du secteur à son aplomb et tête peinte centrée sur lui (rayon 150 mm) ; un demi-tour (4 TU) et un
-    /// quart de tour (2 TU) ; refus sans coût : sa propre case, TU insuffisantes. Aucune situation simple de rotation
-    /// bloquée n'existe à la touche 0 : le balayage d'un soldat reste dans sa case (couché, rayon √(600² + 300²) ≈ 671 mm,
-    /// moins que les 700 mm de la face intérieure d'un mur de 100 mm ; les autres volumes restent dans leur case) ; ce refus
-    /// est couvert par les tests du moteur. Non-fuite à chaque point de contrôle de la touche 0. Touche 8 : le moteur refuse
+    /// orientation et coût (1 TU) écrits en clair, et, à chaque orientation, œil du moteur au centre de la case (ancrage
+    /// du couché, décision du propriétaire du 12 décembre 2026 ; 450 puis 750 mm devant lui auparavant) et à 350 mm, sommet
+    /// du secteur à son aplomb et tête peinte centrée sur lui (rayon 150 mm) ; un demi-tour (4 TU) et un quart de tour
+    /// (2 TU) ; refus sans coût : sa propre case, TU insuffisantes. Aucune rotation bloquée n'est contrôlée ici : rien ne
+    /// gêne P3 couché en (2,5) à la touche 0 (le moteur accepte chaque rotation essayée, bien que le couché ancré balaie
+    /// désormais autour du centre de sa case un rayon de √(1 650² + 300²) ≈ 1 677 mm, au-delà de sa case) ; ce refus est
+    /// couvert par les tests du moteur. Non-fuite à chaque point de contrôle de la touche 0. Touche 8 : le moteur refuse
     /// la commande (unité sans profil), comme pour Z et X. Enfin, la tête de toute unité couchée peinte pendant tout le
     /// contrôle, touches 0 et 5 à 9 (<see cref="LyingSurvey"/>).
     /// </summary>
@@ -4351,6 +4400,7 @@ internal static class BattleSmokeTest
             (UnitActionResult turned, bool same) = await Act(state => BattleRules.RotateToward(state, p3, cell), () => Click(root, point),
                 $"v11b-couche-orienter-{index + 1}-{facing}");
             KnownUnit lying = UnitOf(p3);
+            // Adapté à l'ancrage du couché (même intention) : l'œil attendu en clair est au centre de la case (0 mm devant lui).
             Vector2 center = scene.Projection.CellCenterMm(lying.Position);
             Vector2 expectedEye = center + (Heading(facing) * LyingSurvey.EyeForwardMm);
             Vector3? eye = EyeOf(p3);
@@ -4361,7 +4411,7 @@ internal static class BattleSmokeTest
                 && scene.FieldOfViewApexMm is Vector2 apex && apex.DistanceTo(new Vector2(seen.X, seen.Y)) < 0.5f && FieldOfViewFaces(scene, facing)
                 && figure is { } drawn && drawn.HeadMm.DistanceTo(seen) < 0.5f && Mathf.Abs(drawn.HeadRadiusMm - LyingSurvey.HeadRadiusMm) < 0.5f;
             check(lyingDown && previewed && same && designated && rotated && eyed,
-                $"P3 couché, mode ouvert par {(byKey ? "la touche F" : "le bouton")}, case {cell} désignée ({what}) : aperçu « {previewText} » au survol, avant le clic, flèche {facing} ({previewed}) ; « {turned.Message} », même résultat que le moteur ({same}) ; P3 face {lying.Orientation}, coût {(turned.Cost is { } cost ? CostText(cost) : "aucun")}, {lying.Resources?.Tu} TU, toujours en {lying.Position} et sélectionné, aucune marche ({designated && rotated}) ; attendus en clair : face {facing}, 1 TU ; œil du moteur {Relative(eye, center)}, sommet du secteur {Apex(center)}, tête {(figure is { } painted ? $"{Relative(painted.HeadMm, center)}, rayon {painted.HeadRadiusMm:0}" : "absente")} ; attendus : œil {LyingSurvey.EyeForwardMm:0} mm devant le centre, ({expectedEye.X - center.X:0},{expectedEye.Y - center.Y:0}) à {LyingSurvey.EyeHeightMm:0} mm, sommet du secteur à son aplomb, tête centrée sur lui, rayon {LyingSurvey.HeadRadiusMm:0} ({eyed})");
+                $"P3 couché, mode ouvert par {(byKey ? "la touche F" : "le bouton")}, case {cell} désignée ({what}) : aperçu « {previewText} » au survol, avant le clic, flèche {facing} ({previewed}) ; « {turned.Message} », même résultat que le moteur ({same}) ; P3 face {lying.Orientation}, coût {(turned.Cost is { } cost ? CostText(cost) : "aucun")}, {lying.Resources?.Tu} TU, toujours en {lying.Position} et sélectionné, aucune marche ({designated && rotated}) ; attendus en clair : face {facing}, 1 TU ; œil du moteur {Relative(eye, center)}, sommet du secteur {Apex(center)}, tête {(figure is { } painted ? $"{Relative(painted.HeadMm, center)}, rayon {painted.HeadRadiusMm:0}" : "absente")} ; attendus : œil au centre de la case (ancrage du couché), ({expectedEye.X - center.X:0},{expectedEye.Y - center.Y:0}) à {LyingSurvey.EyeHeightMm:0} mm, sommet du secteur à son aplomb, tête centrée sur lui, rayon {LyingSurvey.HeadRadiusMm:0} ({eyed})");
         }
 
         // Demi-tour (de N vers S, quatre huitièmes) et quart de tour (de S vers E, deux huitièmes) : coût proportionnel.
@@ -4459,7 +4509,7 @@ internal static class BattleSmokeTest
         int[] keys = [BattleScenarios.Main, BattleScenarios.PlayerUnitsUnfit, BattleScenarios.AllUnitsUnfit, BattleScenarios.Walk, BattleScenarios.Hidden, BattleScenarios.Observation];
         bool headsOk = keys.All(key => survey.HeadsAt(key).Heads > 0 && survey.HeadFaultsAt(key).Count == 0) && survey.HeadsAt(BattleScenarios.Observation).WithEye > 0;
         check(headsOk,
-            $"tête des unités couchées peintes, à chaque image de tout le contrôle : {string.Join(", ", keys.Select(key => $"touche {key} : {survey.HeadsAt(key).Heads} relevés dont {survey.HeadsAt(key).WithEye} avec l'œil du moteur, {survey.HeadFaultsAt(key).Count} écarts"))} ; attendue en clair centrée {LyingSurvey.EyeForwardMm:0} mm devant le centre de la case, à {LyingSurvey.EyeHeightMm:0} mm, rayon {LyingSurvey.HeadRadiusMm:0}, et sur l'œil du moteur quand la vue le donne (soldats du Joueur de la touche 0)"
+            $"tête des unités couchées peintes, à chaque image de tout le contrôle : {string.Join(", ", keys.Select(key => $"touche {key} : {survey.HeadsAt(key).Heads} relevés dont {survey.HeadsAt(key).WithEye} avec l'œil du moteur, {survey.HeadFaultsAt(key).Count} écarts"))} ; attendue en clair centrée au centre de la case (ancrage du couché), à {LyingSurvey.EyeHeightMm:0} mm, rayon {LyingSurvey.HeadRadiusMm:0}, et sur l'œil du moteur quand la vue le donne (soldats du Joueur de la touche 0)"
             + (headsOk ? string.Empty : $" ({string.Join(" ; ", keys.SelectMany(survey.HeadFaultsAt).Take(3))})"));
 
         // Forme, emprise, hauteur et figure de toute unité couchée peinte (relevé de LyingSurvey), réaffirmées ici : LyingAsync
@@ -4467,7 +4517,7 @@ internal static class BattleSmokeTest
         // les huit orientations, corps de la touche 8) sont ainsi vérifiées aussi (relecture indépendante du LOT-1T v1.1, M1).
         bool lyingOk = keys.All(key => survey.SeenAt(key).Count > 0 && survey.FaultsAt(key).Count == 0);
         check(lyingOk,
-            $"forme, emprise, hauteur et figure des unités couchées peintes, à chaque image jusqu'à la fin du contrôle (parties du LOT-1T v1.1 comprises) : {string.Join(", ", keys.Select(key => $"touche {key} : {survey.SeenAt(key).Values.Sum()} relevés, {survey.FaultsAt(key).Count} écarts"))} ; attendues comme dans LyingAsync (emprise {LyingSurvey.WidthMm:0} × {LyingSurvey.LengthMm:0} dans le sens de la face, hauteur peinte et de ciblage {LyingSurvey.HeightMm:0} mm, figure selon l'état)"
+            $"forme, emprise, hauteur et figure des unités couchées peintes, à chaque image jusqu'à la fin du contrôle (parties du LOT-1T v1.1 comprises) : {string.Join(", ", keys.Select(key => $"touche {key} : {survey.SeenAt(key).Values.Sum()} relevés, {survey.FaultsAt(key).Count} écarts"))} ; attendues comme dans LyingAsync (emprise {LyingSurvey.WidthMm:0} × {LyingSurvey.LengthMm:0} dans le sens de la face, autour du centre du volume du moteur, {LyingSurvey.BackMm:0} mm derrière le centre de la case, hauteur peinte et de ciblage {LyingSurvey.HeightMm:0} mm, figure selon l'état)"
             + (lyingOk ? string.Empty : $" ({string.Join(" ; ", keys.SelectMany(survey.FaultsAt).Take(3))})"));
 
         Move(root, away);
@@ -4566,7 +4616,10 @@ internal static class BattleSmokeTest
     /// ciblé, à la hauteur de son volume, comme toute unité couchée : l'attendu de hauteur devient 500 mm pour tous (même
     /// intention, comparer le dessin aux valeurs du propriétaire). S'y ajoute la figure peinte de chaque état, attendue en
     /// clair : couché volontaire (nez, aucune marque), inconscient (sans nez, « z »), mort (sans nez, croix), hauteurs
-    /// peinte et de ciblage de 500 mm ; les styles relevés sont rendus par touche.
+    /// peinte et de ciblage de 500 mm ; les styles relevés sont rendus par touche. Adapté à l'ancrage du couché (décision
+    /// du propriétaire du 12 décembre 2026), même intention : l'emprise est attendue autour du centre du volume, écrit en
+    /// clair 750 mm derrière le centre de la case, le long de la face, et égal à celui du moteur
+    /// (<see cref="BattleRules.BodyCenter"/>) ; la vue doit donner ce décalage ; la tête est attendue au centre de la case.
     /// </summary>
     private sealed class LyingSurvey
     {
@@ -4574,11 +4627,16 @@ internal static class BattleSmokeTest
         internal const float LengthMm = 1800f;
         internal const float HeightMm = 500f;
 
-        // Œil et tête du couché (LOT-1T v1.1, §4), écrits en clair : yeux à 350 mm, 450 mm devant le centre, sans décalage
-        // latéral (données du scénario de la touche 0) ; tête peinte de 150 mm de rayon centrée sur eux, et au même
-        // endroit sans œil connu (autre camp, touches 5 à 9), ce qui garde la tête dans le volume (450 + 150 = 600,
-        // 350 + 150 = 500).
-        internal const float EyeForwardMm = 750f;
+        // Ancrage par la tête (décision du propriétaire du 12 décembre 2026), écrit en clair : la case de l'unité est celle
+        // de sa tête ; le centre du volume est 750 mm derrière le centre de la case, le long de la face, et le corps s'étend
+        // sur la case voisine opposée à la face (case arrière) ; conscient, inconscient ou mort.
+        internal const float BackMm = 750f;
+
+        // Œil et tête du couché (LOT-1T v1.1, §4, puis ancrage), écrits en clair : yeux à 350 mm, au centre de la case (0 mm
+        // devant lui, soit 750 mm devant le centre du volume), sans décalage latéral (données du scénario de la touche 0) ;
+        // tête peinte de 150 mm de rayon centrée sur eux, et au même endroit sans œil connu (autre camp, touches 5 à 9), ce
+        // qui garde la tête dans le volume (750 + 150 = 900, le bout avant du corps ; 350 + 150 = 500, son sommet).
+        internal const float EyeForwardMm = 0f;
         internal const float EyeHeightMm = 350f;
         internal const float HeadRadiusMm = 150f;
 
@@ -4611,9 +4669,16 @@ internal static class BattleSmokeTest
 
         internal static bool Near(float measured, float expected) => Mathf.Abs(measured - expected) < 0.5f;
 
-        /// <summary>Dimensions d'une unité couchée dans la vue : celles du propriétaire, au millimètre.</summary>
+        /// <summary>
+        /// Dimensions et décalage d'une unité couchée dans la vue : ceux du propriétaire, au millimètre (volume ancré par la
+        /// tête, centre 750 mm en arrière, <see cref="KnownUnit.ForwardOffsetMm"/> = −750).
+        /// </summary>
         internal static bool DataMatches(KnownUnit unit) =>
-            unit.Posture == Posture.Prone && unit.WidthMm == (int)WidthMm && unit.DepthMm == (int)LengthMm && unit.HeightMm == (int)HeightMm;
+            unit.Posture == Posture.Prone && unit.WidthMm == (int)WidthMm && unit.DepthMm == (int)LengthMm && unit.HeightMm == (int)HeightMm
+            && unit.ForwardOffsetMm == -(int)BackMm;
+
+        /// <summary>Centre attendu du volume d'une unité couchée, écrit en clair : 750 mm derrière le centre de sa case, le long de la face.</summary>
+        internal static Vector2 AnchoredCenter(Vector2 cellCenter, Direction facing) => cellCenter - (Heading(facing) * BackMm);
 
         /// <summary>Sommets attendus d'une emprise : centre ± <paramref name="along"/>·avant ± <paramref name="across"/>·droite.</summary>
         internal static Vector2[] Corners(Vector2 center, Direction facing, float along, float across)
@@ -4644,7 +4709,9 @@ internal static class BattleSmokeTest
                 }
 
                 seen[unit.Id.Value] = seen.GetValueOrDefault(unit.Id.Value) + 1;
-                Vector2 center = scene.Projection.CellCenterMm(unit.Position);
+                Vector2 cellCenter = scene.Projection.CellCenterMm(unit.Position);
+                Vector2 center = AnchoredCenter(cellCenter, unit.Orientation);
+                Vector2 engineCenter = BodyCenterOf(scene, unit);
                 Vector2[]? foot = scene.DrawnFootprintOf(unit.Id);
                 (float WidthMm, float DepthMm, float HeightMm, Vector2 Forward)? shape = scene.DrawnShapeOf(unit.Id);
                 PaintedFigure? figure = scene.DrawnFigureOf(unit.Id);
@@ -4659,8 +4726,8 @@ internal static class BattleSmokeTest
                     styles.Add($"{unit.Id} : {styled.Style}");
                 }
 
-                bool good = DataMatches(unit) && shape is { } painted && Near(painted.WidthMm, WidthMm) && Near(painted.DepthMm, LengthMm)
-                    && Near(painted.HeightMm, HeightMm) && Faces(painted.Forward, unit.Orientation)
+                bool good = DataMatches(unit) && engineCenter.DistanceTo(center) < 0.5f && shape is { } painted && Near(painted.WidthMm, WidthMm)
+                    && Near(painted.DepthMm, LengthMm) && Near(painted.HeightMm, HeightMm) && Faces(painted.Forward, unit.Orientation)
                     && SameCorners(foot, Corners(center, unit.Orientation, LengthMm / 2f, WidthMm / 2f))
                     && figure is { } drawnFigure && drawnFigure.Style == style && drawnFigure.Nose == nose && drawnFigure.Mark == mark
                     && Near(drawnFigure.TopMm, HeightMm) && Near(drawnFigure.TargetTopMm, HeightMm);
@@ -4671,22 +4738,24 @@ internal static class BattleSmokeTest
                         _faults[scene.Scenario] = faults = [];
                     }
 
-                    faults.Add($"{when} : {unit.Id} ({BattleRules.Label(unit.Condition)}) face {unit.Orientation}, vue {unit.WidthMm} × {unit.DepthMm} × {unit.HeightMm}, peinte "
+                    faults.Add($"{when} : {unit.Id} ({BattleRules.Label(unit.Condition)}) face {unit.Orientation}, vue {unit.WidthMm} × {unit.DepthMm} × {unit.HeightMm}, décalage {unit.ForwardOffsetMm}, peinte "
                         + (shape is { } drawn ? $"{drawn.WidthMm:0} × {drawn.DepthMm:0} × {drawn.HeightMm:0}, face {drawn.Forward}" : "sans forme")
-                        + $", sommets {Offsets(foot, center)}, figure "
+                        + $", centre du volume du moteur {Offsets([engineCenter], cellCenter)} du centre de la case (attendu {Offsets([center], cellCenter)})"
+                        + $", sommets relatifs au centre attendu {Offsets(foot, center)}, figure "
                         + (figure is { } seenFigure ? $"{seenFigure.Style}, nez {seenFigure.Nose}, marque {seenFigure.Mark}, sommet {seenFigure.TopMm:0}, ciblage {seenFigure.TargetTopMm:0}" : "aucune")
                         + $" (attendue {style}, nez {nose}, marque {mark})");
                 }
 
-                SampleHead(scene, unit, center, figure, when);
+                SampleHead(scene, unit, cellCenter, figure, when);
             }
         }
 
         /// <summary>
-        /// Tête peinte d'une unité couchée (LOT-1T v1.1, phase 2), relevée à part : centre attendu en clair à 450 mm devant
-        /// le centre de la case, dans le sens de la face, à 350 mm de haut, rayon 150 mm ; quand le moteur donne l'œil de
-        /// l'unité (<see cref="BattleRules.ObservationPoint"/>, unité du Joueur dotée d'un profil), centre égal aussi à cet
-        /// œil, ramené au repère du plateau (centre de la case (c, l) en ((c + ½)·W, (l + ½)·W) au lieu de (c·W, l·W)).
+        /// Tête peinte d'une unité couchée (LOT-1T v1.1, phase 2), relevée à part : centre attendu en clair au centre de la
+        /// case (ancrage du couché ; 750 mm devant lui avant l'ancrage), à 350 mm de haut, rayon 150 mm ; quand le moteur
+        /// donne l'œil de l'unité (<see cref="BattleRules.ObservationPoint"/>, unité du Joueur dotée d'un profil), centre
+        /// égal aussi à cet œil, ramené au repère du plateau (centre de la case (c, l) en ((c + ½)·W, (l + ½)·W) au lieu de
+        /// (c·W, l·W)).
         /// </summary>
         private void SampleHead(BattleScene scene, KnownUnit unit, Vector2 center, PaintedFigure? figure, string when)
         {
@@ -4708,7 +4777,7 @@ internal static class BattleSmokeTest
                 }
 
                 faults.Add($"{when} : {unit.Id} face {unit.Orientation}, tête peinte "
-                    + (figure is { } painted ? $"({painted.HeadMm.X - center.X:0},{painted.HeadMm.Y - center.Y:0}) du centre, à {painted.HeadMm.Z:0} mm, rayon {painted.HeadRadiusMm:0}" : "absente")
+                    + (figure is { } painted ? $"({painted.HeadMm.X - center.X:0},{painted.HeadMm.Y - center.Y:0}) du centre de la case, à {painted.HeadMm.Z:0} mm, rayon {painted.HeadRadiusMm:0}" : "absente")
                     + $", attendue ({expected.X - center.X:0},{expected.Y - center.Y:0}) à {EyeHeightMm:0} mm, rayon {HeadRadiusMm:0}"
                     + (eye is Vector3 known ? $", œil du moteur ({known.X - center.X:0},{known.Y - center.Y:0}) à {known.Z:0} mm" : ", œil non donné par la vue"));
             }
@@ -4719,14 +4788,19 @@ internal static class BattleSmokeTest
     /// Concordance du dessin, du volume physique, du cadre de sélection et du ciblage pour le gabarit couché de 1 800 mm,
     /// partie qui déborde sur les cases voisines comprise (mandat du LOT-1T, dernières observations, §1), après tous les
     /// contrôles antérieurs, inchangés et dans le même ordre. Unités couchées réelles : touche 5, P4 (E), P5 (NE), H4 (N) et
-    /// N2 (SE) ; touche 0, P3 couché puis tourné dans les huit orientations, comme <see cref="LyingAsync"/>. Pour chacune :
-    /// (a) emprise peinte et cadre de sélection comparés aux sommets attendus en clair (centre ± 900 mm devant ± 300 mm à
-    /// droite, marge de 90 mm pour le cadre), avec la part qui sort de la case (au moins un sommet) ; (b) pointeur posé sur
-    /// la partie du corps qui déborde dans une case voisine, pieds (arrière) puis tête (avant) : mode « unités », la règle
-    /// et le survol désignent l'unité, et le clic vise sa case ; mode « terrain » (règle, puis survol, Alt tenue), la case
-    /// voisine ; (c) tête centrée sur l'œil du moteur, 750 mm devant le centre, à 350 mm, quand la vue le donne (P3), et au
-    /// même endroit pour les autres, dont la vue ne donne pas l'œil. Rien n'est recalculé ici : les attendus sont écrits en
-    /// clair d'après le gabarit du propriétaire.
+    /// N2 (SE) ; touche 0, P3 couché puis tourné dans les huit orientations, comme <see cref="LyingAsync"/>. Adapté à
+    /// l'ancrage du couché (décision du propriétaire du 12 décembre 2026 ; étude de l'ancrage, §2.8), même intention : le
+    /// corps ne déborde plus que vers l'arrière, la tête restant dans la case. Pour chacune : (a) emprise peinte et cadre
+    /// de sélection comparés aux sommets attendus en clair (centre du volume, 750 mm derrière le centre de la case, ± 900 mm
+    /// devant ± 300 mm à droite, marge de 90 mm pour le cadre), les deux sommets arrière hors de la case, les deux avant
+    /// dedans ; cases du couché (<see cref="BattleRules.UnitCells"/> : sa case, puis la case arrière), et, sélectionné, le
+    /// cadre sur ces deux cases ; (b) pointeur sur les jambes, au-dessus de la case arrière : mode « unités », la règle et
+    /// le survol désignent l'unité, le curseur met en évidence ses deux cases, et le clic vise sa case ; mode « terrain »
+    /// (règle, puis survol, Alt tenue), la case arrière, seule ; (c) tête centrée sur l'œil du moteur, au centre de la case,
+    /// à 350 mm, quand la vue le donne (P3), et au même endroit pour les autres, dont la vue ne donne pas l'œil ; (d) partie
+    /// vide de la case arrière, au sol, hors de toute silhouette : la règle et le survol désignent la case arrière, que le
+    /// curseur met seule en évidence. Rien n'est recalculé ici : les attendus sont écrits en clair d'après le gabarit du
+    /// propriétaire.
     /// </summary>
     private static async Task LyingOverhangAsync(SceneTree tree, Action<bool, string> check, Func<string, Task> settle, LyingSurvey survey)
     {
@@ -4743,30 +4817,38 @@ internal static class BattleSmokeTest
         Vector2 away = scene.BoardArea.Position + new Vector2(4f, 4f);
         const float HeadForwardMm = LyingSurvey.EyeForwardMm;
 
-        // Sonde d'une unité couchée : (a), (b) et (c) pour l'orientation courante de la vue.
-        async Task<(bool Ok, string Text)> Probe(UnitId id, string capture, bool expectEye)
+        // Sonde d'une unité couchée : (a), (b), (c) et (d) pour l'orientation courante de la vue ; rend aussi si les jambes
+        // n'ont pas pu être visées, recouvertes par d'autres unités (non testé, dit tel).
+        async Task<(bool Ok, bool Untested, string Text)> Probe(UnitId id, string capture, bool expectEye)
         {
             KnownUnit unit = scene.View.Units.Single(known => known.Id == id);
             float cellWidth = scene.Projection.CellWidthMm;
-            Vector2 center = scene.Projection.CellCenterMm(unit.Position);
+            Vector2 cellCenter = scene.Projection.CellCenterMm(unit.Position);
             Direction facing = unit.Orientation;
+            Vector2 center = LyingSurvey.AnchoredCenter(cellCenter, facing);
             Vector2 forward = Heading(facing);
             var right = new Vector2(-forward.Y, forward.X);
+            GridPosition rear = unit.Position.Step(Opposite(facing));
+            GridPosition[] cells = [unit.Position, rear];
             Vector2[] expectedFoot = LyingSurvey.Corners(center, facing, LyingSurvey.LengthMm / 2f, LyingSurvey.WidthMm / 2f);
-            bool OutsideCell(Vector2 point) => Mathf.Abs(point.X - center.X) > (cellWidth / 2f) + 0.5f || Mathf.Abs(point.Y - center.Y) > (cellWidth / 2f) + 0.5f;
+            bool OutsideCell(Vector2 point) => Mathf.Abs(point.X - cellCenter.X) > (cellWidth / 2f) + 0.5f || Mathf.Abs(point.Y - cellCenter.Y) > (cellWidth / 2f) + 0.5f;
 
-            // (a) emprise peinte et cadre de sélection, avec la part qui sort de la case.
+            // (a) emprise peinte et cadre de sélection, avec la part qui sort de la case : les pieds (sommets 0 et 1 de
+            // Corners) dehors, la tête (sommets 2 et 3) dedans ; cases du couché, et, sélectionné, le cadre sur les deux.
             Vector2[]? foot = scene.DrawnFootprintOf(id);
             int outside = expectedFoot.Count(OutsideCell);
-            bool footed = LyingSurvey.SameCorners(foot, expectedFoot) && outside >= 1 && foot is not null && foot.Count(OutsideCell) == outside;
+            bool anchored = OutsideCell(expectedFoot[0]) && OutsideCell(expectedFoot[1]) && !OutsideCell(expectedFoot[2]) && !OutsideCell(expectedFoot[3]);
+            bool footed = LyingSurvey.SameCorners(foot, expectedFoot) && anchored && foot is not null && foot.Count(OutsideCell) == outside
+                && BattleRules.UnitCells(unit).SequenceEqual(cells) && scene.View.Map.Contains(rear);
             Vector2[]? box = scene.SelectionFootprint;
             bool selected = scene.SelectionBoxed == id;
+            GridPosition[] selectionCells = [.. scene.SelectionCells];
             Vector2[] expectedBox = LyingSurvey.Corners(center, facing, (LyingSurvey.LengthMm / 2f) + SelectionMarginMm, (LyingSurvey.WidthMm / 2f) + SelectionMarginMm);
-            bool boxed = !selected || (LyingSurvey.SameCorners(box, expectedBox) && box is not null && box.Count(OutsideCell) >= outside);
+            bool boxed = !selected || (LyingSurvey.SameCorners(box, expectedBox) && box is not null && box.Count(OutsideCell) >= outside && SameCells(selectionCells, cells));
 
-            // (c) tête sur l'œil du moteur (750 mm devant le centre, 350 mm de haut), ou, sans œil donné, au même endroit.
+            // (c) tête sur l'œil du moteur (au centre de la case, 350 mm de haut), ou, sans œil donné, au même endroit.
             PaintedFigure? figure = scene.DrawnFigureOf(id);
-            Vector2 headGround = center + (forward * HeadForwardMm);
+            Vector2 headGround = cellCenter + (forward * HeadForwardMm);
             var expectedHead = new Vector3(headGround.X, headGround.Y, LyingSurvey.EyeHeightMm);
             Vector3? eye = BattleRules.ObservationPoint(unit, (int)cellWidth) is { } point
                 ? new Vector3((float)point.XMm + (cellWidth / 2f), (float)point.YMm + (cellWidth / 2f), (float)point.HeightMm)
@@ -4775,74 +4857,109 @@ internal static class BattleSmokeTest
                 && (eye is null ? !expectEye : expectEye && eye is Vector3 known && known.DistanceTo(expectedHead) < 0.5f && drawn.HeadMm.DistanceTo(known) < 0.5f)
                 && (!selected || scene.FieldOfViewApexMm is not Vector2 apex || !expectEye || apex.DistanceTo(headGround) < 0.5f);
 
-            // (b) pieds (arrière) et tête (avant), en un point du corps qui sort de la case, sur une case voisine du plateau.
+            // (b) jambes : un point du volume (800 à 1 640 mm derrière le centre de la case, jusqu'à 250 mm de côté, 0 à
+            // 350 mm de haut) au-dessus de la case arrière, au sol comme à l'écran, dans la silhouette du couché et hors des
+            // autres.
             Vector2[] ownHull = StandingHull(scene, unit);
             Vector2[][] otherHulls = [.. scene.DrawnUnits.Where(other => other.Id != id).Select(other => StandingHull(scene, other))];
             var parts = new List<string>();
             bool targeted = true;
-            int untested = 0;
-            foreach ((string part, float sign) in new[] { ("pieds", -1f), ("tête", 1f) })
+            bool untested = false;
+            var every = (from behind in Enumerable.Range(0, 43).Select(step => 800f + (step * 20f))
+                         from across in new[] { 0f, 100f, -100f, 200f, -200f, 250f, -250f }
+                         from height in new[] { 350f, 250f, 150f, 50f, 0f }
+                         let world = cellCenter - (forward * behind) + (right * across)
+                         let ground = new GridPosition((int)Mathf.Floor(world.X / cellWidth), (int)Mathf.Floor(world.Y / cellWidth))
+                         let screen = scene.Projection.Project(world, height)
+                         select (Screen: screen, Ground: ground, Behind: behind, Across: across, Height: height)).ToList();
+            var legs = every.Where(c => c.Ground == rear && scene.BoardArea.HasPoint(c.Screen) && scene.Projection.CellAt(c.Screen) == rear
+                && InsideBy(ownHull, c.Screen) > 0.75f).ToList();
+            int covered = legs.Count;
+            legs = [.. legs.Where(c => otherHulls.All(hull => InsideBy(hull, c.Screen) < -3f)).OrderByDescending(c => InsideBy(ownHull, c.Screen))];
+            if (legs.Count == 0 && covered > 0)
             {
-                var every = (from along in Enumerable.Range(0, 25).Select(step => 650f + (step * 10f))
-                             from across in new[] { 0f, 100f, -100f, 200f, -200f }.Concat(Enumerable.Range(0, 8).SelectMany(step => new[] { 220f + (step * 10f), -220f - (step * 10f) }))
-                             from height in new[] { 350f, 250f, 150f, 50f, 0f }
-                             let world = center + (forward * sign * along) + (right * across)
-                             let neighbour = new GridPosition((int)Mathf.Floor(world.X / cellWidth), (int)Mathf.Floor(world.Y / cellWidth))
-                             let screen = scene.Projection.Project(world, height)
-                             select (Screen: screen, Neighbour: neighbour, Along: along, Across: across, Height: height)).ToList();
-                var candidates = every.Where(c => c.Neighbour != unit.Position && scene.View.Map.Contains(c.Neighbour) && scene.BoardArea.HasPoint(c.Screen)
-                    && scene.Projection.CellAt(c.Screen) == c.Neighbour && InsideBy(ownHull, c.Screen) > 0.75f).ToList();
-                var covered = candidates.Count;
-                candidates = [.. candidates.Where(c => otherHulls.All(hull => InsideBy(hull, c.Screen) < -3f)).OrderByDescending(c => InsideBy(ownHull, c.Screen))];
-                if (candidates.Count == 0 && covered > 0)
-                {
-                    // Seules d'autres silhouettes recouvrent la partie qui déborde : la règle y vise légitimement l'unité
-                    // dessinée devant ; cette extrémité n'est pas testée (dite telle), l'autre l'est.
-                    untested++;
-                    parts.Add($"{part} : partie recouverte par d'autres unités (non testé)");
-                    continue;
-                }
-
-                if (candidates.Count == 0)
-                {
-                    targeted = false;
-                    parts.Add($"{part} : aucun point du corps hors de la case, sur une case voisine du plateau, hors des autres unités (sur {every.Count} essayés : hors case {every.Count(c => c.Neighbour != unit.Position)}, sur la carte {every.Count(c => c.Neighbour != unit.Position && scene.View.Map.Contains(c.Neighbour))}, dans la zone du plateau {every.Count(c => scene.BoardArea.HasPoint(c.Screen))}, même case au sol {every.Count(c => scene.Projection.CellAt(c.Screen) == c.Neighbour)}, dans le volume {every.Count(c => InsideBy(ownHull, c.Screen) > 0.75f)}, retenus avant les autres unités {covered})");
-                    continue;
-                }
-
-                (Vector2 pointer, GridPosition next, float distance, float side, float altitude) = candidates[0];
+                // Seules d'autres silhouettes recouvrent les jambes : la règle y vise légitimement l'unité dessinée devant ;
+                // elles ne sont pas testées ici (dit tel).
+                untested = true;
+                parts.Add("jambes : partie au-dessus de la case arrière recouverte par d'autres unités (non testé)");
+            }
+            else if (legs.Count == 0)
+            {
+                targeted = false;
+                parts.Add($"jambes : aucun point du corps au-dessus de la case arrière {rear}, hors des autres unités (sur {every.Count} essayés : au-dessus de la case arrière au sol {every.Count(c => c.Ground == rear)}, dans la zone du plateau {every.Count(c => scene.BoardArea.HasPoint(c.Screen))}, même case à l'écran {every.Count(c => scene.Projection.CellAt(c.Screen) == rear)}, dans le volume {every.Count(c => InsideBy(ownHull, c.Screen) > 0.75f)})");
+            }
+            else
+            {
+                (Vector2 pointer, _, float behind, float side, float altitude) = legs[0];
                 (GridPosition? ruleCell, KnownUnit? ruleUnit) = scene.TargetAt(pointer, TargetingMode.Normal);
                 (GridPosition? terrainCell, KnownUnit? terrainUnit) = scene.TargetAt(pointer, TargetingMode.Terrain);
-                bool byRule = ruleUnit?.Id == id && ruleCell == unit.Position && terrainUnit is null && terrainCell == next;
+                bool byRule = ruleUnit?.Id == id && ruleCell == unit.Position && terrainUnit is null && terrainCell == rear;
 
                 Move(root, away);
                 Move(root, pointer);
-                await settle($"{capture}-{part}-survol");
-                bool unitHover = scene.Targeting == TargetingMode.Normal && scene.Hovered == unit.Position && Names(scene.HoverDetailText, id.Value);
+                await settle($"{capture}-jambes-survol");
+                GridPosition? hovered = scene.Hovered;
+                bool unitHover = scene.Targeting == TargetingMode.Normal && hovered == unit.Position && Names(scene.HoverDetailText, id.Value);
+                GridPosition[] hoverCells = [.. scene.CursorCells];
+                bool bothLit = hoverCells.SequenceEqual(cells) && CursorPaintedOn(scene, cells);
                 BattleState beforeClick = scene.State;
                 Click(root, pointer);
-                await settle($"{capture}-{part}-clic");
+                await settle($"{capture}-jambes-clic");
                 bool unitClick = scene.LastClickCell == unit.Position && ReferenceEquals(scene.State, beforeClick);
                 Move(root, away);
                 PushAlt(root, pressed: true);
                 MoveAlt(root, away, alt: true);
                 MoveAlt(root, pointer, alt: true);
-                await settle($"{capture}-{part}-terrain");
-                bool terrainHover = scene.Targeting == TargetingMode.Terrain && scene.Hovered == next && !Names(scene.HoverDetailText, id.Value);
+                await settle($"{capture}-jambes-terrain");
+                bool terrainHover = scene.Targeting == TargetingMode.Terrain && scene.Hovered == rear && !Names(scene.HoverDetailText, id.Value);
+                GridPosition[] terrainCells = [.. scene.CursorCells];
+                bool rearLit = terrainCells.SequenceEqual([rear]) && CursorPaintedOn(scene, [rear]);
                 PushAlt(root, pressed: false);
                 MoveAlt(root, away, alt: false);
-                await settle($"{capture}-{part}-alt-relachee");
-                bool ok = byRule && unitHover && unitClick && terrainHover && scene.Targeting == TargetingMode.Normal;
+                await settle($"{capture}-jambes-alt-relachee");
+                bool ok = byRule && unitHover && bothLit && unitClick && terrainHover && rearLit && scene.Targeting == TargetingMode.Normal;
                 targeted &= ok;
-                parts.Add($"{part} à {distance:0} mm du centre, {side:0} mm de côté, {altitude:0} mm de haut, au-dessus de {next} : unités, règle {ruleUnit?.Id.Value ?? "sol"}/{ruleCell?.ToString() ?? "aucune"} ({byRule}), survol {(unitHover ? "l'unité" : scene.Hovered?.ToString() ?? "aucun")}, clic {scene.LastClickCell?.ToString() ?? "aucun"} ({unitClick}) ; terrain, survol {terrainHover}");
+                parts.Add($"jambes à {behind:0} mm derrière le centre de la case, {side:0} mm de côté, {altitude:0} mm de haut, au-dessus de la case arrière {rear} : unités, règle {ruleUnit?.Id.Value ?? "sol"}/{ruleCell?.ToString() ?? "aucune"} ({byRule}), survol {(unitHover ? "l'unité" : hovered?.ToString() ?? "aucun")}, cases mises en évidence {CellsText(hoverCells)} ({bothLit}), clic {scene.LastClickCell?.ToString() ?? "aucun"} ({unitClick}) ; terrain, survol {terrainHover}, cases mises en évidence {CellsText(terrainCells)} ({rearLit})");
             }
 
-            string text = $"{id} face {facing} : emprise peinte {LyingSurvey.Offsets(foot, center)}, dont {outside} sommet(s) hors de la case ({footed}) ; cadre {(selected ? LyingSurvey.Offsets(box, center) : "non sélectionnée")} ({boxed}) ; tête {(figure is { } head ? $"({head.HeadMm.X - center.X:0},{head.HeadMm.Y - center.Y:0}) à {head.HeadMm.Z:0} mm" : "absente")}, attendue ({headGround.X - center.X:0},{headGround.Y - center.Y:0}) à {LyingSurvey.EyeHeightMm:0} mm, œil du moteur {(eye is Vector3 seen ? $"({seen.X - center.X:0},{seen.Y - center.Y:0}) à {seen.Z:0}" : "non donné")} ({headed}) ; {string.Join(" ; ", parts)}";
-            return (footed && boxed && headed && targeted && untested < 2, text);
+            // (d) partie vide de la case arrière : un point de son sol hors de toute silhouette, la sienne comprise, de plus
+            // de 3 px (le plus dégagé) ; la règle et le survol y désignent la case arrière, que le curseur met seule en évidence.
+            Vector2 rearCenter = scene.Projection.CellCenterMm(rear);
+            Vector2[][] allHulls = [ownHull, .. otherHulls];
+            var empty = (from dx in Enumerable.Range(-7, 15)
+                         from dy in Enumerable.Range(-7, 15)
+                         let world = rearCenter + new Vector2(dx * 100f, dy * 100f)
+                         let screen = scene.Projection.Project(world)
+                         where scene.BoardArea.HasPoint(screen) && scene.Projection.CellAt(screen) == rear
+                         let clearance = -allHulls.Max(hull => InsideBy(hull, screen))
+                         where clearance > 3f
+                         orderby clearance descending
+                         select (Screen: screen, World: world, Clearance: clearance)).ToList();
+            bool emptyOk = false;
+            if (empty.Count == 0)
+            {
+                parts.Add($"partie vide de la case arrière {rear} : aucun point de son sol hors de toute silhouette de plus de 3 px");
+            }
+            else
+            {
+                (Vector2 spot, Vector2 ground, float clearance) = empty[0];
+                (GridPosition? emptyCell, KnownUnit? emptyUnit) = scene.TargetAt(spot, TargetingMode.Normal);
+                Move(root, away);
+                Move(root, spot);
+                await settle($"{capture}-case-arriere-vide");
+                GridPosition? emptyHovered = scene.Hovered;
+                GridPosition[] emptyCells = [.. scene.CursorCells];
+                emptyOk = emptyCell == rear && emptyUnit is null && emptyHovered == rear && emptyCells.SequenceEqual([rear]) && CursorPaintedOn(scene, [rear]);
+                Move(root, away);
+                parts.Add($"partie vide de la case arrière {rear}, au sol ({ground.X - rearCenter.X:0},{ground.Y - rearCenter.Y:0}) de son centre, à plus de {clearance:0.0} px de toute silhouette : règle {emptyUnit?.Id.Value ?? "sol"}/{emptyCell?.ToString() ?? "aucune"}, survol {emptyHovered?.ToString() ?? "aucun"}, cases mises en évidence {CellsText(emptyCells)} ({emptyOk})");
+            }
+
+            string text = $"{id} face {facing} : emprise peinte, relative au centre du volume attendu ({LyingSurvey.Offsets([center], cellCenter)} du centre de la case), {LyingSurvey.Offsets(foot, center)}, dont {outside} sommet(s) hors de la case, les pieds ({footed}) ; cases du couché {CellsText([.. BattleRules.UnitCells(unit)])} ; cadre {(selected ? $"{LyingSurvey.Offsets(box, center)}, sur les cases {CellsText(selectionCells)}" : "non sélectionnée")} ({boxed}) ; tête {(figure is { } head ? $"({head.HeadMm.X - cellCenter.X:0},{head.HeadMm.Y - cellCenter.Y:0}) du centre de la case à {head.HeadMm.Z:0} mm" : "absente")}, attendue ({headGround.X - cellCenter.X:0},{headGround.Y - cellCenter.Y:0}) à {LyingSurvey.EyeHeightMm:0} mm, œil du moteur {(eye is Vector3 seen ? $"({seen.X - cellCenter.X:0},{seen.Y - cellCenter.Y:0}) à {seen.Z:0}" : "non donné")} ({headed}) ; {string.Join(" ; ", parts)}";
+            return (footed && boxed && headed && targeted && emptyOk, untested, text);
         }
 
         // Touche 5 : quatre unités couchées réelles. P4 est sélectionné d'abord, s'il peut l'être, pour comparer son cadre.
-        var probes = new List<(bool Ok, string Text)>();
+        var probes = new List<(bool Ok, bool Untested, string Text)>();
         foreach ((string unit, Direction face) in new[] { ("P4", Direction.E), ("P5", Direction.NE), ("H4", Direction.N), ("N2", Direction.SE) })
         {
             var id = new UnitId(unit);
@@ -4854,12 +4971,12 @@ internal static class BattleSmokeTest
                 await settle($"debord-{unit}-selection");
             }
 
-            (bool ok, string text) = await Probe(id, $"debord-{unit}", expectEye: false);
-            probes.Add((ok && lying.Orientation == face && LyingSurvey.DataMatches(lying), text));
+            (bool ok, bool untested, string text) = await Probe(id, $"debord-{unit}", expectEye: false);
+            probes.Add((ok && lying.Orientation == face && LyingSurvey.DataMatches(lying), untested, text));
         }
 
-        check(probes.All(probe => probe.Ok),
-            $"débord de l'emprise couchée (touche 5, P4 E, P5 NE, H4 N, N2 SE ; gabarit {LyingSurvey.WidthMm:0} × {LyingSurvey.LengthMm:0} × {LyingSurvey.HeightMm:0}) : emprise peinte et cadre de sélection d'après le moteur, partie hors de la case comprise ; pieds et tête sur une case voisine désignent l'unité en mode unités (règle, survol, clic) et la case voisine en mode terrain ; tête à {LyingSurvey.EyeForwardMm:0} mm devant le centre : {string.Join(" || ", probes.Select(probe => probe.Text))}");
+        check(probes.All(probe => probe.Ok) && probes.Count(probe => probe.Untested) <= 1,
+            $"débord de l'emprise couchée (touche 5, P4 E, P5 NE, H4 N, N2 SE ; gabarit {LyingSurvey.WidthMm:0} × {LyingSurvey.LengthMm:0} × {LyingSurvey.HeightMm:0}, ancré par la tête) : emprise peinte et cadre de sélection d'après le moteur, pieds hors de la case et tête dedans ; jambes au-dessus de la case arrière : l'unité en mode unités (règle, survol, clic ; ses deux cases mises en évidence), la case arrière seule en mode terrain ; partie vide de la case arrière : la case ; tête au centre de la case ; jambes non testées, recouvertes par d'autres unités : {probes.Count(probe => probe.Untested)} (au plus 1) : {string.Join(" || ", probes.Select(probe => probe.Text))}");
 
         // Touche 0 : P3 se couche, puis pivote d'un huitième à la fois dans les huit orientations (touche X).
         PressKey(root, (Key)'à', Key.Key0);
@@ -4872,20 +4989,20 @@ internal static class BattleSmokeTest
         Move(root, away);
         PressKey(root, Key.C, Key.C);
         await settle("debord-p3-couche");
-        var eights = new List<(bool Ok, string Text)>();
+        var eights = new List<(bool Ok, bool Untested, string Text)>();
         for (int eighth = 0; eighth < 8; eighth++)
         {
             KnownUnit lying = scene.View.Units.Single(unit => unit.Id == p3);
-            (bool ok, string text) = await Probe(p3, $"debord-p3-{eighth}", expectEye: true);
+            (bool ok, bool untested, string text) = await Probe(p3, $"debord-p3-{eighth}", expectEye: true);
             eights.Add((ok && scene.Selected == p3 && lying.Posture == Posture.Prone && LyingSurvey.DataMatches(lying)
-                && lying.Orientation == (Direction)eighth, text));
+                && lying.Orientation == (Direction)eighth, untested, text));
             Move(root, away);
             PressKey(root, Key.X, Key.X);
             await settle($"debord-p3-pivot-{eighth + 1}");
         }
 
-        check(eights.Count == 8 && eights.All(probe => probe.Ok),
-            $"débord de l'emprise couchée (touche 0, P3 couché sélectionné, huit orientations de N à NW) : emprise et cadre de sélection d'après le moteur, partie hors de la case comprise ; pieds et tête désignent P3 en mode unités et la case voisine en mode terrain ; tête et sommet du champ de vision sur l'œil du moteur, {LyingSurvey.EyeForwardMm:0} mm devant le centre, à {LyingSurvey.EyeHeightMm:0} mm : {string.Join(" || ", eights.Select(probe => probe.Text))}");
+        check(eights.Count == 8 && eights.All(probe => probe.Ok && !probe.Untested),
+            $"débord de l'emprise couchée (touche 0, P3 couché sélectionné, huit orientations de N à NW) : emprise et cadre de sélection d'après le moteur, pieds hors de la case et tête dedans, cadre sur les deux cases ; jambes au-dessus de la case arrière : P3 en mode unités (deux cases mises en évidence), la case arrière seule en mode terrain ; partie vide de la case arrière : la case ; tête et sommet du champ de vision sur l'œil du moteur, au centre de la case, à {LyingSurvey.EyeHeightMm:0} mm : {string.Join(" || ", eights.Select(probe => probe.Text))}");
 
         // Relevé de toutes les unités couchées peintes, à chaque image (LyingSurvey), réaffirmé après cette partie.
         int[] keys = [BattleScenarios.Main, BattleScenarios.Observation];
@@ -5053,6 +5170,88 @@ internal static class BattleSmokeTest
         await settle("lignes-touche-echap");
         check(tree.CurrentScene is PrototypeScene { Scenario: 1 },
             $"touche Échap après les contrôles d'un événement par ligne : retour au prototype ({tree.CurrentScene?.Name ?? "aucune scène"})");
+    }
+
+    /// <summary>
+    /// Ancrage du couché (décision du propriétaire du 12 décembre 2026 ; étude de l'ancrage, §2.1, §2.7 et §2.8), après tous
+    /// les contrôles antérieurs, inchangés et dans le même ordre. Pour chaque touche, 0 et 5 à 9 : le scénario est créé par le
+    /// moteur sans erreur ; chaque unité couchée des données, consciente ou non, corps compris, porte le décalage de
+    /// −750 mm, et, dans la vue de son camp, ses cases (<see cref="BattleRules.UnitCells"/>) sont sa case puis la case
+    /// voisine opposée à sa face, toutes deux sur la carte ; la touche est ensuite chargée par la scène, sans erreur, et
+    /// chaque unité couchée que le Joueur connaît au chargement est peinte autour du centre du volume du moteur, égal à
+    /// l'attendu écrit en clair (750 mm derrière le centre de la case, le long de la face). Les attendus (−750 mm, case
+    /// arrière) sont écrits en clair ; rien n'est recalculé ici.
+    /// </summary>
+    private static async Task AnchorAsync(SceneTree tree, Action<bool, string> check, Func<string, Task> settle)
+    {
+        Viewport root = tree.Root;
+        var watch = Stopwatch.StartNew();
+        PressKey(root, Key.Key5, Key.Key5);
+        await settle("ancrage-touche-5");
+        if (tree.CurrentScene is not BattleScene scene)
+        {
+            check(false, $"ancrage du couché, touche 5 : scène de bataille attendue ({tree.CurrentScene?.Name ?? "aucune scène"})");
+            return;
+        }
+
+        Vector2 away = scene.BoardArea.Position + new Vector2(4f, 4f);
+        foreach ((int key, Key label, Key physical) in new[]
+        {
+            (BattleScenarios.Main, Key.Key5, Key.Key5), (BattleScenarios.PlayerUnitsUnfit, Key.Key6, Key.Key6),
+            (BattleScenarios.AllUnitsUnfit, Key.Key7, Key.Key7), (BattleScenarios.Walk, Key.Key8, Key.Key8),
+            (BattleScenarios.Hidden, Key.Key9, Key.Key9), (BattleScenarios.Observation, (Key)'à', Key.Key0),
+        })
+        {
+            // Données et création, par le moteur.
+            BattleScenario scenario = BattleScenarios.For(key);
+            BattleCreation creation = BattleRules.Create(scenario);
+            BattleUnitSetup[] proneData = [.. scenario.Units.Where(unit => unit.Posture == Posture.Prone)];
+            bool dataOffsets = proneData.All(unit => unit.Body.ForwardOffsetMm == -(int)LyingSurvey.BackMm);
+            var created = new List<string>();
+            bool createdOk = true;
+            foreach (SideView own in creation.State is BattleState state ? Enum.GetValues<Side>().Select(state.ViewOf) : [])
+            {
+                foreach (KnownUnit unit in own.Units.Where(unit => unit.Side == own.Observer && unit.Posture == Posture.Prone))
+                {
+                    GridPosition rear = unit.Position.Step(Opposite(unit.Orientation));
+                    GridPosition[] cells = [.. BattleRules.UnitCells(unit)];
+                    bool ok = unit.ForwardOffsetMm == -(int)LyingSurvey.BackMm && cells.SequenceEqual([unit.Position, rear]) && cells.All(own.Map.Contains);
+                    createdOk &= ok;
+                    created.Add($"{unit.Id} ({BattleRules.Label(unit.Condition)}) en {unit.Position} face {unit.Orientation}, décalage {unit.ForwardOffsetMm}, cases {CellsText(cells)}{(ok ? string.Empty : " (ÉCART)")}");
+                }
+            }
+
+            // Chargement par la scène, puis unités couchées peintes au chargement, autour du centre du volume du moteur.
+            Move(root, away);
+            PressKey(root, label, physical);
+            await settle($"ancrage-touche-{key}");
+            bool loaded = tree.CurrentScene == scene && scene.Scenario == key;
+            var painted = new List<string>();
+            bool paintedOk = true;
+            KnownUnit[] known = [.. scene.View.Units.Where(unit => unit.Posture == Posture.Prone)];
+            foreach (KnownUnit unit in known)
+            {
+                Vector2 cellCenter = scene.Projection.CellCenterMm(unit.Position);
+                Vector2 expected = LyingSurvey.AnchoredCenter(cellCenter, unit.Orientation);
+                Vector2 engine = BodyCenterOf(scene, unit);
+                Vector2[]? foot = scene.DrawnFootprintOf(unit.Id);
+                bool ok = scene.DrawnUnits.Any(drawn => drawn.Id == unit.Id) && engine.DistanceTo(expected) < 0.5f
+                    && LyingSurvey.SameCorners(foot, LyingSurvey.Corners(engine, unit.Orientation, LyingSurvey.LengthMm / 2f, LyingSurvey.WidthMm / 2f));
+                paintedOk &= ok;
+                painted.Add($"{unit.Id} face {unit.Orientation}, centre du volume du moteur {LyingSurvey.Offsets([engine], cellCenter)} du centre de la case (attendu {LyingSurvey.Offsets([expected], cellCenter)}), emprise peinte relative à ce centre {LyingSurvey.Offsets(foot, engine)}{(ok ? string.Empty : " (ÉCART)")}");
+            }
+
+            check(creation.Succeeded && creation.Errors.Count == 0 && proneData.Length > 0 && dataOffsets && created.Count == proneData.Length && createdOk
+                && loaded && paintedOk,
+                $"ancrage du couché, touche {key} ({BattleScenarios.Title(key)}) : créée par le moteur sans erreur ({creation.Succeeded}{string.Concat(creation.Errors.Select(error => " ; " + error.Message))}) ; unités couchées des données : {proneData.Length}, décalage {string.Join(", ", proneData.Select(unit => $"{unit.Id} {unit.Body.ForwardOffsetMm}"))} (attendu {-LyingSurvey.BackMm:0} mm) ; dans la vue de leur camp : {(created.Count == 0 ? "aucune" : string.Join(" ; ", created))} (attendues : sa case, puis la case voisine opposée à sa face, sur la carte) ; chargée par la scène ({loaded}) ; unités couchées connues du Joueur au chargement : {(painted.Count == 0 ? "aucune" : string.Join(" ; ", painted))}");
+        }
+
+        Move(root, away);
+        PressKey(root, Key.Escape, Key.Escape);
+        await settle("ancrage-touche-echap");
+        check(tree.CurrentScene is PrototypeScene { Scenario: 1 },
+            $"touche Échap après les contrôles de l'ancrage du couché : retour au prototype ({tree.CurrentScene?.Name ?? "aucune scène"})");
+        GD.Print($"SMOKE INFO : contrôles de l'ancrage du couché, durée totale {watch.Elapsed.TotalSeconds:0.0} s");
     }
 
     /// <summary>Coût d'une action tel que la rangée d'actions l'écrit, attendu en clair : « 4 TU », l'énergie si elle n'est pas nulle.</summary>
@@ -5239,10 +5438,18 @@ internal static class BattleSmokeTest
     /// (<see cref="CursorOutlinePixels"/> px) ; chacune sur le losange au sol de la case, calculé ici par la projection de
     /// ses quatre coins, à 0,5 px près.
     /// </summary>
-    private static bool CursorPainted(BattleScene scene, GridPosition cell)
+    private static bool CursorPainted(BattleScene scene, GridPosition cell) => CursorPaintedOn(scene, [cell]);
+
+    /// <summary>
+    /// Le curseur réellement peint au sol met-il en évidence exactement ces cases, dans cet ordre (ancrage du couché : la
+    /// case ciblée, puis la case arrière du couché qu'elle désigne) ? Trois marques par case, comme
+    /// <see cref="CursorPainted"/> pour une seule : les voiles de toutes les cases d'abord, puis leurs contours d'encre,
+    /// puis leurs contours de la teinte du curseur, chacune sur le losange au sol de sa case, à 0,5 px près.
+    /// </summary>
+    private static bool CursorPaintedOn(BattleScene scene, IReadOnlyList<GridPosition> cells)
     {
         float width = scene.Projection.CellWidthMm;
-        Vector2[] diamond =
+        Vector2[] Diamond(GridPosition cell) =>
         [
             .. new Vector2[]
             {
@@ -5250,14 +5457,30 @@ internal static class BattleSmokeTest
                 new((cell.Column + 1) * width, (cell.Row + 1) * width), new(cell.Column * width, (cell.Row + 1) * width),
             }.Select(corner => scene.Projection.Project(corner)),
         ];
-        bool onDiamond((Vector2[] Polygon, Color Color, float Width) mark) =>
-            mark.Polygon.Length == diamond.Length && diamond.All(corner => mark.Polygon.Any(point => point.DistanceTo(corner) <= 0.5f));
-        return scene.CursorMarks is [var veil, var ink, var outline]
-            && veil.Width == 0f && veil.Color == (CursorYellow with { A = CursorVeilOpacity })
-            && ink.Width == CursorInkPixels && ink.Color == CursorInk
-            && outline.Width == CursorOutlinePixels && outline.Color == CursorYellow
-            && scene.CursorMarks.All(onDiamond);
+        bool OnDiamond((Vector2[] Polygon, Color Color, float Width) mark, GridPosition cell)
+        {
+            Vector2[] diamond = Diamond(cell);
+            return mark.Polygon.Length == diamond.Length && diamond.All(corner => mark.Polygon.Any(point => point.DistanceTo(corner) <= 0.5f));
+        }
+
+        IReadOnlyList<(Vector2[] Polygon, Color Color, float Width)> marks = scene.CursorMarks;
+        int count = cells.Count;
+        return count > 0 && marks.Count == 3 * count && Enumerable.Range(0, count).All(index =>
+            marks[index].Width == 0f && marks[index].Color == (CursorYellow with { A = CursorVeilOpacity }) && OnDiamond(marks[index], cells[index])
+            && marks[count + index].Width == CursorInkPixels && marks[count + index].Color == CursorInk && OnDiamond(marks[count + index], cells[index])
+            && marks[(2 * count) + index].Width == CursorOutlinePixels && marks[(2 * count) + index].Color == CursorYellow
+            && OnDiamond(marks[(2 * count) + index], cells[index]));
     }
+
+    /// <summary>
+    /// Mêmes cases, dans un ordre quelconque : les boîtes du cadre de sélection sont relevées dans l'ordre où elles sont
+    /// peintes, de l'arrière vers l'avant, qui dépend de l'orientation et de la rotation de la vue.
+    /// </summary>
+    private static bool SameCells(IReadOnlyCollection<GridPosition> painted, IReadOnlyCollection<GridPosition> expected) =>
+        painted.Count == expected.Count && expected.All(painted.Contains);
+
+    /// <summary>Cases, dans l'ordre, par exemple « (2,5) (2,6) », ou « aucune ».</summary>
+    private static string CellsText(IReadOnlyCollection<GridPosition> cells) => cells.Count == 0 ? "aucune" : string.Join(" ", cells);
 
     /// <summary>
     /// Niveau d'une cible dans la règle à trois niveaux (décision M2, option B), recalculé ici à partir de la règle écrite,
@@ -5336,13 +5559,13 @@ internal static class BattleSmokeTest
     private sealed record Rim(Vector2 Outside, Vector2 Inside, float Sign, GridPosition? Cell, KnownUnit? Holder);
 
     /// <summary>
-    /// Bord de la silhouette de <paramref name="unit"/>, cherché horizontalement depuis son axe, de 0,2 à 0,8 de sa hauteur,
-    /// des deux côtés : le premier dont la cible de la règle, la même du bord à 8 px au-delà, satisfait
-    /// <paramref name="accepts"/> (case, unité qui la retient).
+    /// Bord de la silhouette de <paramref name="unit"/>, cherché horizontalement depuis son axe (au centre de son volume,
+    /// <see cref="BodyCenterOf"/>), de 0,2 à 0,8 de sa hauteur, des deux côtés : le premier dont la cible de la règle, la
+    /// même du bord à 8 px au-delà, satisfait <paramref name="accepts"/> (case, unité qui la retient).
     /// </summary>
     private static Rim? RimOf(BattleScene scene, KnownUnit unit, Func<GridPosition?, KnownUnit?, bool> accepts)
     {
-        Vector2 ground = scene.Projection.CellCenterMm(unit.Position);
+        Vector2 ground = BodyCenterOf(scene, unit);
         foreach (float share in new[] { 0.2f, 0.35f, 0.5f, 0.65f, 0.8f })
         {
             Vector2 torso = scene.Projection.Project(ground, unit.HeightMm * share);
@@ -5386,20 +5609,36 @@ internal static class BattleSmokeTest
     }
 
     /// <summary>
-    /// Silhouette d'un soldat debout à l'écran, recalculée ici à partir de sa fiche (emprise orientée, largeur et
-    /// profondeur, du sol à sa hauteur), sans passer par le plateau : enveloppe convexe des huit coins de sa boîte.
+    /// Silhouette d'une unité à l'écran (d'abord écrite pour un soldat debout), recalculée ici à partir de sa fiche
+    /// (emprise orientée, largeur et profondeur, autour du centre de son volume que le moteur donne, du sol à sa hauteur),
+    /// sans passer par le plateau : enveloppe convexe des huit coins de sa boîte.
     /// </summary>
     private static Vector2[] StandingHull(BattleScene scene, KnownUnit unit)
     {
         float angle = (int)unit.Orientation * Mathf.Pi / 4f;
         var forward = new Vector2(Mathf.Sin(angle), -Mathf.Cos(angle));
         var right = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
-        Vector2 center = scene.Projection.CellCenterMm(unit.Position);
+        Vector2 center = BodyCenterOf(scene, unit);
         Vector2 lateral = right * unit.WidthMm / 2f;
         Vector2 longitudinal = forward * unit.DepthMm / 2f;
         Vector2[] foot = [center - lateral - longitudinal, center + lateral - longitudinal, center + lateral + longitudinal, center - lateral + longitudinal];
         return ScreenHull([.. foot.Select(corner => scene.Projection.Project(corner)), .. foot.Select(corner => scene.Projection.Project(corner, unit.HeightMm))]);
     }
+
+    /// <summary>
+    /// Centre du volume d'une unité au sol, tel que le moteur le donne (<see cref="BattleRules.BodyCenter"/>), ramené au
+    /// repère du plateau (centre de la case (c, l) en ((c + ½)·W, (l + ½)·W) au lieu de (c·W, l·W)), sans passer par le
+    /// plateau : le centre de sa case debout et à genou, 750 mm derrière lui couchée (ancrage du couché).
+    /// </summary>
+    private static Vector2 BodyCenterOf(BattleScene scene, KnownUnit unit)
+    {
+        int width = scene.View.Map.CellWidthMm;
+        GroundPoint center = BattleRules.BodyCenter(unit, width);
+        return new Vector2((float)center.XMm + (width / 2f), (float)center.YMm + (width / 2f));
+    }
+
+    /// <summary>Orientation opposée, écrite en clair : quatre huitièmes plus loin (la case arrière d'un couché est dans ce sens).</summary>
+    private static Direction Opposite(Direction facing) => (Direction)(((int)facing + 4) % 8);
 
     /// <summary>Distance du point au bord de l'enveloppe convexe <paramref name="hull"/>, positive à l'intérieur.</summary>
     private static float InsideBy(Vector2[] hull, Vector2 point)
@@ -6145,8 +6384,9 @@ internal static class BattleSmokeTest
     }
 
     /// <summary>
-    /// Point de l'écran pris dans le volume dessiné d'une unité, donc sur sa silhouette : emprise orientée du moteur, comme
-    /// le plateau la dessine, du sol à <paramref name="topMm"/>, à moins de <paramref name="below"/> de cette hauteur.
+    /// Point de l'écran pris dans le volume dessiné d'une unité, donc sur sa silhouette : emprise orientée du moteur, autour
+    /// du centre de son volume (<see cref="BodyCenterOf"/>), comme le plateau la dessine, du sol à <paramref name="topMm"/>,
+    /// à moins de <paramref name="below"/> de cette hauteur.
     /// Parmi les points essayés qui satisfont <paramref name="keep"/>, celui qui est le plus près du centre de la case du
     /// sol sous lui (à z = 0) ; <c>null</c> s'il n'y en a aucun.
     /// </summary>
@@ -6155,7 +6395,7 @@ internal static class BattleSmokeTest
         float angle = (int)unit.Orientation * Mathf.Pi / 4f;
         var forward = new Vector2(Mathf.Sin(angle), -Mathf.Cos(angle));
         var right = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
-        Vector2 center = scene.Projection.CellCenterMm(unit.Position);
+        Vector2 center = BodyCenterOf(scene, unit);
         float[] shares = [-0.49f, -0.4f, -0.3f, -0.2f, -0.1f, 0f, 0.1f, 0.2f, 0.3f, 0.4f, 0.49f];
         float[] heights = [0.1f, 0.3f, 0.5f, 0.7f, 0.9f];
         Vector2[] points =
@@ -6169,8 +6409,11 @@ internal static class BattleSmokeTest
         return points.Length > 0 ? points[0] : null;
     }
 
-    /// <summary>Profondeur, dans la vue courante, du centre au sol de la case d'une unité (plus grande devant).</summary>
-    private static float DepthOf(BattleScene scene, KnownUnit unit) => scene.Projection.Depth(scene.Projection.CellCenterMm(unit.Position));
+    /// <summary>
+    /// Profondeur, dans la vue courante, du centre au sol du volume d'une unité (plus grande devant), par laquelle le
+    /// plateau la trie : le centre de sa case, sauf pour un couché ancré (<see cref="BodyCenterOf"/>).
+    /// </summary>
+    private static float DepthOf(BattleScene scene, KnownUnit unit) => scene.Projection.Depth(BodyCenterOf(scene, unit));
 
     private static IEnumerable<GridPosition> AllCells(BattleScene scene) =>
         from row in Enumerable.Range(0, scene.View.Map.Rows)

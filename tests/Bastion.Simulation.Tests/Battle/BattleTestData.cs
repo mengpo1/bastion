@@ -19,9 +19,11 @@ internal static class BattleTestData
 
     /// <summary>
     /// Unité couchée (corps compris) : 600 × 1 800 × 500 mm, longue dans le sens de son orientation (A8) ; gabarit humain
-    /// couché des dernières observations du LOT-1T (§1), qui dépasse de sa case.
+    /// couché des dernières observations du LOT-1T (§1), ancré par la tête (décision du propriétaire du 12 décembre 2026) :
+    /// centre du volume 750 mm derrière le centre de la case, le long de sa face ; le corps s'étend de 150 mm devant ce
+    /// centre à 1 650 mm derrière, et dépasse ainsi de 900 mm dans la case de derrière.
     /// </summary>
-    public static readonly UnitBody Prone = new(600m, 1800m, 500m);
+    public static readonly UnitBody Prone = new(600m, 1800m, 500m, -750m);
 
     public static readonly UnitBody Wide = new(2400m, 600m, 1800m);
 

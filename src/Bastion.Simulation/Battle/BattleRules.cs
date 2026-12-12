@@ -208,6 +208,39 @@ public static class BattleRules
         return new ObservationPoint(Display(eye.X), Display(eye.Y), Display(eye.Z));
     }
 
+    /// <summary>
+    /// Centre du volume d'une unité connue (A1, ancrage), pour le dessin de son corps, de son emprise et de son cadre :
+    /// centre de sa case, décalé de <see cref="KnownUnit.ForwardOffsetMm"/> le long de sa face, calculé exactement puis
+    /// converti en <see cref="double"/>. C'est le centre de l'emprise que les règles emploient.
+    /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="unit"/> est nulle.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Largeur de case nulle ou négative, ou orientation inconnue.</exception>
+    public static GroundPoint BodyCenter(KnownUnit unit, int cellWidthMm)
+    {
+        ArgumentNullException.ThrowIfNull(unit);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(cellWidthMm);
+        Vec center = UnitFootprints.Center(unit.Position, cellWidthMm) + UnitFootprints.Offset(unit.Orientation, unit.ForwardOffsetMm, 0);
+        return new GroundPoint(Display(center.X), Display(center.Y));
+    }
+
+    /// <summary>
+    /// Cases d'une unité connue, pour la lecture et la désignation seulement (étude de l'ancrage, §1 et §5) : sa case de
+    /// référence, puis, si son volume est décalé, la case voisine du côté du décalage le long de sa face, c'est-à-dire la
+    /// case arrière d'un couché. Elles se déduisent de la case, de l'orientation et du décalage ; rien ne les enregistre, et
+    /// aucune règle ne les lit : collisions, contacts, vue et occupation restent jugés sur le volume réel.
+    /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="unit"/> est nulle.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Orientation inconnue.</exception>
+    public static IReadOnlyList<GridPosition> UnitCells(KnownUnit unit)
+    {
+        ArgumentNullException.ThrowIfNull(unit);
+        (int columns, int rows) = unit.Orientation.Offset();
+        int sign = Math.Sign(unit.ForwardOffsetMm);
+        return sign == 0
+            ? [unit.Position]
+            : [unit.Position, new GridPosition(unit.Position.Column + (sign * columns), unit.Position.Row + (sign * rows))];
+    }
+
     /// <summary>Message d'une commande refusée, en français.</summary>
     public static string RefusalMessage(BattleCommandRefusal refusal) => refusal switch
     {

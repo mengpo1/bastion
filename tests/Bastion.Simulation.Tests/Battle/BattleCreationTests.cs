@@ -184,7 +184,7 @@ public class BattleCreationTests
             Unit("Z", (Side)5, UnitCondition.ConsciousFit, 4, 0),
             Unit("A2", Side.Hostile, UnitCondition.ConsciousUnfit, 2, 1),
             Unit("D", Side.Neutral, UnitCondition.ConsciousFit, 3, 0),
-            Unit(string.Empty, Side.Player, UnitCondition.Dead, 1, 1, posture: Posture.Prone, body: Prone), // (1,1) : gabarit couché de 1 800 mm, en (1,0) il toucherait le mur de (0,0)
+            Unit(string.Empty, Side.Player, UnitCondition.Dead, 1, 1, posture: Posture.Prone, body: Prone), // (1,1) : gabarit couché de 1 800 mm ancré par la tête, face au nord, de y = 1 350 à 3 150 : dans la carte, loin du mur de (0,0)
             Unit("O", Side.Neutral, UnitCondition.ConsciousFit, 7, 7),
             Unit("A1", Side.Player, UnitCondition.ConsciousFit, 2, 1),
             Unit("D", Side.Hostile, UnitCondition.ConsciousFit, 2, 0),
@@ -293,7 +293,6 @@ public class BattleCreationTests
     {
         var w602 = new UnitBody(602m, 600m, 1800m);
         var square1600 = new UnitBody(1600m, 1600m, 1800m);
-        var w1200 = new UnitBody(1200m, 600m, 1800m);
 
         // 2 400 mm (1 200 de chaque côté, dépasse sa case) contre 600 mm : 1 200 + 300 = 1 500, contact.
         AssertAdmitted(Pair(Wide, At(1, 1), Standing, At(2, 1)), "2 400 N contre 600 N, voisines est-ouest");
@@ -308,15 +307,26 @@ public class BattleCreationTests
         AssertOverlapRefused(Pair(square1600, At(1, 1), square1600, At(2, 1)), "1 600 voisines est-ouest");
         AssertOverlapRefused(Pair(square1600, At(1, 1), square1600, At(2, 2)), "1 600 voisines en diagonale");
 
-        // T1K-53 : couchée consciente inapte, 600 × 1 800 orientée E, longue dans le sens de son orientation (900 mm à
-        // l'est du centre), contre une emprise debout de 1 200 mm (600 mm) : contact ; contre 1 202 mm : 1 mm de
+        // T1K-53 : couchée consciente inapte, 600 × 1 800 orientée E, longue dans le sens de son orientation et ancrée par
+        // la tête (décision du propriétaire du 12 décembre 2026) : son corps va de 150 mm à l'est du centre de sa case
+        // (900 − 750) à 1 650 mm à l'ouest (900 + 750). Devant la tête, une emprise debout de 2 700 mm (1 350 mm de chaque
+        // côté) dans la case voisine : 150 + 1 350 = 1 500, contact ; de 2 702 mm : 1 mm de chevauchement. Derrière les
+        // pieds, la même emprise deux cases plus à l'ouest : 1 650 + 1 350 = 3 000, contact ; de 2 702 mm : 1 mm de
         // chevauchement.
+        var w2700 = new UnitBody(2700m, 600m, 1800m);
+        var w2702 = new UnitBody(2702m, 600m, 1800m);
         AssertAdmitted(
-            Pair(Prone, At(1, 1), w1200, At(2, 1), Direction.E, westCondition: UnitCondition.ConsciousUnfit, westPosture: Posture.Prone),
-            "couchée 1 800 E contre debout 1 200 N");
+            Pair(Prone, At(1, 1), w2700, At(2, 1), Direction.E, westCondition: UnitCondition.ConsciousUnfit, westPosture: Posture.Prone),
+            "couchée 1 800 E contre debout 2 700 N, devant la tête");
         AssertOverlapRefused(
-            Pair(Prone, At(1, 1), new UnitBody(1202m, 600m, 1800m), At(2, 1), Direction.E, westCondition: UnitCondition.ConsciousUnfit, westPosture: Posture.Prone),
-            "couchée 1 800 E contre debout 1 202 N");
+            Pair(Prone, At(1, 1), w2702, At(2, 1), Direction.E, westCondition: UnitCondition.ConsciousUnfit, westPosture: Posture.Prone),
+            "couchée 1 800 E contre debout 2 702 N, devant la tête");
+        AssertAdmitted(
+            Pair(w2700, At(1, 1), Prone, At(3, 1), Direction.N, Direction.E, eastPosture: Posture.Prone),
+            "debout 2 700 N contre couchée 1 800 E, derrière les pieds");
+        AssertOverlapRefused(
+            Pair(w2702, At(1, 1), Prone, At(3, 1), Direction.N, Direction.E, eastPosture: Posture.Prone),
+            "debout 2 702 N contre couchée 1 800 E, derrière les pieds");
 
         // Agenouillée sur la case d'une couchée consciente : chevauchement.
         AssertOverlapRefused(
@@ -326,21 +336,25 @@ public class BattleCreationTests
 
     /// <summary>
     /// §9 : un couché orienté NE est admis seul, puis refusé contre un mur. Gabarit couché de 1 800 mm (dernières
-    /// observations du LOT-1T) : ses coins extrêmes sont à (900 + 300)/√2 = 600√2 ≈ 848,53 mm du centre en x, au-delà de
-    /// la face de tout mur d'arête d'une case de 1 500 mm (750 − e/2) ; le seuil se lit donc sur une carte à cases de
-    /// 1 800 mm, où un mur d'épaisseur e a sa face à 900 − e/2 : chevauchement si et seulement si
-    /// e &gt; 1 800 − 1 200√2 ≈ 102,94 mm. Le disque circonscrit (rayon √(900² + 300²) ≈ 948,68 mm) refuserait déjà le mur
-    /// standard (face à 850 mm) : le volume réel décide.
+    /// observations du LOT-1T), ancré par la tête (décision du propriétaire du 12 décembre 2026) : sur une carte à cases
+    /// de 1 800 mm, pivot au centre de la case (1,1), centre du volume 750 mm en arrière le long de la face. Avec
+    /// h = √2/2, avant (h ; −h) et droite (h ; h), les sommets sont, depuis le pivot, (−750h ± 900h ± 300h ;
+    /// 750h ∓ 900h ± 300h) : (225√2 ; 75√2), (−75√2 ; −225√2), (−975√2 ; 675√2) et (−675√2 ; 975√2). Côté tête, le sommet
+    /// le plus à l'est est à 225√2 ≈ 318,20 mm du pivot : un mur d'épaisseur e sur l'arête est, de face à 900 − e/2, ne
+    /// chevauche que si e &gt; 1 800 − 450√2 ≈ 1 163,60 mm (admis à 1 163, refusé à 1 164). Côté pieds, le corps franchit
+    /// l'arête ouest (x = −900 depuis le pivot) pour y de 900 − 300√2 ≈ 475,74 à 900 + 300√2 : le mur standard y est
+    /// refusé. Le disque balayé autour du pivot (rayon √(1 650² + 300²) ≈ 1 677,05 mm) atteindrait tout mur de la case :
+    /// le volume réel décide.
     /// </summary>
     [Fact]
     public void ProneFacingNorthEast_IsAdmittedAlone_ThenRefusedAgainstAWall()
     {
-        BattleCreation Alone(WallType? eastWall)
+        BattleCreation Alone(WallType? wall, Direction side = Direction.E)
         {
             var map = new TacticalMapBuilder(3, 3, 1800m);
-            if (eastWall is not null)
+            if (wall is not null)
             {
-                map.AddWall(At(1, 1), Direction.E, eastWall);
+                map.AddWall(At(1, 1), side, wall);
             }
 
             return BattleRules.Create(Scenario(
@@ -349,11 +363,13 @@ public class BattleCreationTests
         }
 
         AssertAdmitted(Alone(null), "couché NE sans mur");
-        AssertAdmitted(Alone(WallType.Standard), "couché NE, mur standard de 100 mm");
-        AssertAdmitted(Alone(new WallType("mur de 102 mm", 102m)), "couché NE, mur de 102 mm");
-        BattleCreation refused = Alone(new WallType("mur de 103 mm", 103m));
-        Assert.Null(refused.State);
-        Assert.Equal([(BattleSetupErrorCode.FootprintOverlapsFixedObstacle, "P")], Signature(refused.Errors));
+        AssertAdmitted(Alone(WallType.Standard), "couché NE, mur standard de 100 mm à l'est");
+        AssertAdmitted(Alone(new WallType("mur de 1 163 mm", 1163m)), "couché NE, mur de 1 163 mm à l'est");
+        foreach (BattleCreation refused in new[] { Alone(new WallType("mur de 1 164 mm", 1164m)), Alone(WallType.Standard, Direction.W) })
+        {
+            Assert.Null(refused.State);
+            Assert.Equal([(BattleSetupErrorCode.FootprintOverlapsFixedObstacle, "P")], Signature(refused.Errors));
+        }
     }
 
     // ------------------------------------------------------------------------------------------------
@@ -483,7 +499,7 @@ public class BattleCreationTests
         Assert.Empty(empty.ViewOf(Side.Player).Units);
 
         BattleState unfit = Created(Scenario(
-            OpenMap(4, 1), // gabarit couché de 1 800 mm : corps orientés à l'est, et une colonne de plus pour que le corps de N tienne
+            OpenMap(4, 1), // gabarit couché de 1 800 mm ancré par la tête : corps orientés à l'est, étendus vers l'ouest (H jusqu'à x = −150, dans la carte)
             [
                 Unit("P", Side.Player, UnitCondition.ConsciousUnfit, 0, 0),
                 Unit("H", Side.Hostile, UnitCondition.Unconscious, 1, 0, Direction.E, Posture.Prone, Prone),

@@ -247,7 +247,8 @@ public sealed class BattleState
             unit.Body.HeightMm,
             resources,
             new ValueList<KnowledgeBasis>(bases),
-            profile);
+            profile,
+            unit.Body.ForwardOffsetMm);
 
     /// <summary>Sources actives de la connaissance d'une unité d'un autre camp, dans l'ordre de <see cref="KnowledgeBasis"/>.</summary>
     private List<KnowledgeBasis> BasesOf(Side observer, BattleUnit unit)

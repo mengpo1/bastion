@@ -109,8 +109,8 @@ public class ObservationAcceptanceTests
 
     /// <summary>
     /// Objectifs 2, 3 et 8. P1 longe le flanc nord de la ferme vers (11,1) (dix pas vers l'est, 40 TU). Pas 0 : N1, Neutre,
-    /// et le corps C1, en (14,1) (gabarit couché de 1 800 mm : hors de la colonne 15, au bord de la carte), apparaissent
-    /// ensemble ; ni l'un ni l'autre n'interrompt (M7-C08). Pas 6, en (8,1), à l'angle
+    /// et le corps C1, en (15,1) (gabarit couché de 1 800 mm ancré par la tête, face à l'est : de x = 20 850 à 22 650, dans
+    /// la carte), apparaissent ensemble ; ni l'un ni l'autre n'interrompt (M7-C08). Pas 6, en (8,1), à l'angle
     /// nord-est de la ferme : H1, caché jusque-là derrière le bâtiment, apparaît (objectif 2) ; la marche s'arrête après ce
     /// pas, acquis et payé ; les trois pas suivants ne sont pas tentés (objectif 3). H4, couché derrière le muret, reste
     /// caché pendant toute la marche (objectif 8 : le corps se découvre quand la vue le permet, pas l'ennemi couché).
@@ -141,7 +141,7 @@ public class ObservationAcceptanceTests
         AssertSides(oracle, walk.State, "C1[Sight] H1[Sight] N1[Sight]");
         Assert.Equal("C1[Sight] H1[Sight] N1[Sight]", Known(walk.State));
         KnownUnit corpse = walk.State.ViewOf(Side.Player).Units.Single(unit => unit.Id.Value == "C1");
-        Assert.Equal((UnitCondition.Dead, Posture.Prone, At(14, 1)), (corpse.Condition, corpse.Posture, corpse.Position));
+        Assert.Equal((UnitCondition.Dead, Posture.Prone, At(15, 1)), (corpse.Condition, corpse.Posture, corpse.Position));
         AssertOwn(walk.State, "P1", At(8, 1), E, Posture.Standing, 32, 86);
         Assert.Contains("H1", interruption.Message);
         Assert.Contains("H1", walk.Message);
@@ -349,8 +349,9 @@ public class ObservationAcceptanceTests
     }
 
     /// <summary>
-    /// Hauteur et postures, caisse de 1 300 mm (contrat §2) : observateur et cible. La caisse est en (3,1), à deux cases de P :
-    /// couché (gabarit de 1 800 mm), P déborde de 150 mm sur la case voisine (2,1), qui doit rester libre. P, agenouillé
+    /// Hauteur et postures, caisse de 1 300 mm (contrat §2) : observateur et cible. La caisse est en (3,1), à deux cases de P ;
+    /// couché face à l'est (gabarit de 1 800 mm ancré par la tête), P ne dépasse que de 150 mm devant le centre de sa case et
+    /// s'étend vers l'ouest jusqu'à x = −150, dans la case (0,1). P, agenouillé
     /// derrière la caisse (yeux 1 050), ne voit pas H debout à 16,5 m et H ne le voit pas ; debout (yeux 1 650, dessus 1 800), ils se voient ;
     /// agenouillé puis couché, de nouveau aucun ne voit l'autre.
     /// </summary>
@@ -374,15 +375,16 @@ public class ObservationAcceptanceTests
         Assert.Equal(new StepCost(4, 0), prone.Cost);
         AssertSides(oracle, prone.State, "", "");
         AssertOwn(prone.State, "P", At(1, 1), E, Posture.Prone, 48, 100);
-        // Couché : 600 mm de large, 1 800 mm de long dans le sens de son orientation (décision du 12 décembre 2026).
+        // Couché : 600 mm de large, 1 800 mm de long dans le sens de son orientation, ancré par la tête (centre du volume
+        // décalé de −750 mm le long de la face) (décisions du 12 décembre 2026).
         KnownUnit lying = Own(prone.State, "P");
-        Assert.Equal((600, 1800, 500), (lying.WidthMm, lying.DepthMm, lying.HeightMm));
+        Assert.Equal((600, 1800, 500, -750), (lying.WidthMm, lying.DepthMm, lying.HeightMm, lying.ForwardOffsetMm));
     }
 
     /// <summary>
-    /// Hauteur et postures, muret de 1 000 mm (contrat §2). Muret à deux cases de P, en (3,1) : le gabarit couché de 1 800 mm
-    /// déborde de 150 mm sur la case voisine (2,1), qui doit rester libre, d'où un muret une case plus loin qu'à 1 200 mm.
-    /// Debout ou agenouillé (yeux 1 050, « tout juste
+    /// Hauteur et postures, muret de 1 000 mm (contrat §2). Muret à deux cases de P, en (3,1) ; couché face à l'est, le
+    /// gabarit de 1 800 mm ancré par la tête ne dépasse que de 150 mm devant le centre de la case de P, l'œil au-dessus de ce
+    /// centre. Debout ou agenouillé (yeux 1 050, « tout juste
     /// par-dessus »), P voit H debout à 16,5 m et H le voit ; couché (yeux 350, dessus 500), aucun ne voit l'autre. Cible
     /// couchée : derrière le même muret, H couché est caché à P agenouillé, qui reste vu de H.
     /// </summary>
@@ -492,7 +494,12 @@ public class ObservationAcceptanceTests
 
     /// <summary>
     /// Corps (M7-C06, M7-C08, M7-C09) : un mort et un inconscient Hostiles sont découverts à distance, quand la portée de P
-    /// (5 000 mm) les atteint, au pas 2 ; un Neutre conscient au pas 3. Aucun n'interrompt la marche, qui va à son terme.
+    /// (5 000 mm) les atteint, au pas 1 ; un Neutre conscient au pas 3. Aucun n'interrompt la marche, qui va à son terme.
+    /// Couchés face à l'est en (6,0) et (6,2), ancrés par la tête, les corps s'étendent de x = 7 350 à 9 150 : leurs points
+    /// les plus proches de P sont les coins des pieds, (7 350 ; 300 ou 2 700 ; 500). Au pas 1, l'œil de P est en
+    /// (3 000 ; 1 500 ; 1 650) : √(4 350² + 1 200² + 1 150²) ≈ 4 657 mm ≤ 5 000 ; au pas 0, en x = 1 500 : ≈ 6 082 mm, hors
+    /// de portée. N, debout en (7,1), a son coin le plus proche en (10 200 ; 1 200 ou 1 800 ; 1 800) : au pas 3, en
+    /// x = 6 000, √(4 200² + 300² + 150²) ≈ 4 213 mm ; au pas 2, en x = 4 500, ≈ 5 710 mm.
     /// </summary>
     [Fact]
     public void Corpses_UnconsciousAndNeutral_AreDiscoveredAtDistance_WithoutInterruptingTheWalk()
@@ -513,7 +520,7 @@ public class ObservationAcceptanceTests
         Assert.Equal(Enumerable.Repeat(E, 5), walk.Order!.Path!.Steps);
         Assert.Null(walk.Interruption);
         Assert.Equal(5, walk.Steps.Count);
-        Assert.Equal(["", "", "CI CM", "N", ""], walk.Steps.Select(step => Ids(step.Sighted)));
+        Assert.Equal(["", "CI CM", "", "N", ""], walk.Steps.Select(step => Ids(step.Sighted)));
         Assert.All(walk.Steps, step => Assert.Empty(StepDifferences(oracle, state, step, "P")));
         AssertSides(oracle, walk.State, "CI[Sight] CM[Sight] N[Sight]");
         SideView view = walk.State.ViewOf(Side.Player);
@@ -523,8 +530,8 @@ public class ObservationAcceptanceTests
     }
 
     /// <summary>
-    /// Morts et inconscients sans contribution, mais découvrables (M7-C09). PM, mort, en (1,2) (gabarit couché de 1 800 mm : en
-    /// colonne 0, il déborderait de la carte), a un profil et H dans son champ ;
+    /// Morts et inconscients sans contribution, mais découvrables (M7-C09). PM, mort, en (1,2) (gabarit couché de 1 800 mm
+    /// ancré par la tête : en colonne 0, face à l'est, ses pieds sortiraient de la carte), a un profil et H dans son champ ;
     /// PI, inconsciente, touche H : le Joueur ne connaît pas H. H, conscient, touche PI : le camp Hostile la connaît par
     /// contact. Jumeau où PM et PI sont conscients : le Joueur connaît H par vue et par contact.
     /// </summary>
@@ -564,7 +571,7 @@ public class ObservationAcceptanceTests
             Member("P", Side.Player, 1, 1, N, body: LongBody),
             Member("H", Side.Hostile, 2, 1, N, body: LongBody),
             Member("N", Side.Neutral, 3, 1, N, body: LongBody),
-            Member("C", Side.Neutral, 6, 1, N, null, Posture.Prone, UnitCondition.Dead, Resources(0, 0), new UnitBody(600m, 1800m, 500m)),
+            Member("C", Side.Neutral, 6, 1, N, null, Posture.Prone, UnitCondition.Dead, Resources(0, 0), new UnitBody(600m, 1800m, 500m, -750m)),
             Member("P2", Side.Player, 6, 1, N),
         ]);
         BattleCreation creation = BattleRules.Create(scenario);
@@ -610,8 +617,9 @@ public class ObservationAcceptanceTests
     /// <summary>
     /// Composition des sources (M7-C09) et obstruction par un changement de posture refusé (M7-C03, point 4). D est déclaré ;
     /// K touche P par un coin (contact au repos) ; G, caché, n'est pas touché par P debout mais occupe la place de P couché :
-    /// P, orientée W, s'étendrait couchée de 600 mm de part et d'autre de son centre dans le sens de son orientation, donc
-    /// jusqu'à x = 2 100 mm (G : x ≥ 2 000 mm) ; G, D et K sont derrière elle. Couché : refusé faute de place, sans coût, G
+    /// P, orientée W, s'étendrait couchée de sa tête, 150 mm devant le centre de sa case (x = 1 350), à ses pieds, 1 650 mm
+    /// derrière (corps ancré par la tête), donc jusqu'à x = 3 150 mm (G : x ≥ 2 000 mm) ; G, D et K sont derrière elle.
+    /// Couché : refusé faute de place, sans coût, G
     /// révélé par obstruction. Tourné vers l'est (demi-tour horaire) : D, G et K sont vus en plus de leurs autres sources,
     /// aucun n'est « repéré » (tous déjà connus). Tourné au nord : chaque source perdue laisse les autres. Un pas de marche
     /// vers le nord met fin à l'obstruction (premier pas accepté du révélateur) et au contact : G et K disparaissent sans
@@ -761,8 +769,8 @@ public class ObservationAcceptanceTests
 
         // Ajouté après la relecture indépendante : l'ordre « ressources avant la place » n'était gardé ni pour les TU d'une
         // rotation ni pour l'énergie d'une posture. R (profil long, demi-diagonale 761 mm) pivoterait de N vers E à travers
-        // H, cachée (x ≥ 2 200 mm) ; S, orientée W et couchée (1 800 mm de long dans le sens de son orientation, jusqu'à
-        // x = 2 400 mm), chevaucherait G, cachée (x ≥ 2 000 mm), qu'elle ne voit pas (G est derrière elle). Faute de TU ou
+        // H, cachée (x ≥ 2 200 mm) ; S, orientée W et couchée (1 800 mm de long dans le sens de son orientation, ancrée par
+        // la tête, pieds en x = 3 150 mm), chevaucherait G, cachée (x ≥ 2 000 mm), qu'elle ne voit pas (G est derrière elle). Faute de TU ou
         // d'énergie : refus sans révélation ; témoins avec les ressources : Blocked, unité révélée par obstruction.
         UnitProfile deep = Custom(standing: new UnitBody(600m, 1400m, 1800m));
         BattleUnitSetup hiddenH = Member("H", Side.Hostile, 2, 1, N, body: new UnitBody(1600m, 600m, 1800m));
@@ -795,7 +803,9 @@ public class ObservationAcceptanceTests
     /// Place d'un changement de posture (M7-C03, point 4) : bloqué par une case infranchissable (profil dont le volume couché
     /// fait 1 600 mm de long ; sans le bloc, accepté) ou par une unité consciente connue (rien à révéler) ; ni un mort ni un
     /// inconscient ne bloquent, et le corps recouvert est alors connu par contact. P est orientée W : couchée, elle s'étend
-    /// dans le sens de son orientation, donc aussi vers l'est, où sont le bloc et les unités.
+    /// le long de son orientation, donc aussi vers l'est, où sont le bloc et les unités (de part et d'autre de son centre pour
+    /// le volume d'essai centré de 1 600 mm, vers l'arrière depuis la tête, jusqu'à x = 3 150, pour le gabarit ancré du
+    /// fantassin).
     /// </summary>
     [Fact]
     public void PostureSpace_BlockedByFixedObstacleOrKnownUnit_NotByCorpses()

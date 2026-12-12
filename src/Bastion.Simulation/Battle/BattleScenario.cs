@@ -13,7 +13,9 @@ public sealed record UnitResources(int MaxTu, int TuRecovery, int MaxEnergy, int
 /// <summary>
 /// Unité d'un scénario (M6-C01) : identifiant, camp, état tactique, posture, case, orientation, emprise effective de
 /// son type dans sa posture (QO-11, Q1.2 : le moteur ne choisit aucune valeur par défaut) et ressources. L'unité est
-/// centrée sur sa case (1P-Q2) ; les huit orientations sont admises pour toute posture et tout état (1P-Q3).
+/// ancrée sur sa case (1P-Q2, A1) : le centre de son volume est celui de la case, décalé de
+/// <see cref="UnitBody.ForwardOffsetMm"/> le long de sa face (couché : tête sur la case, corps vers l'arrière) ; les huit
+/// orientations sont admises pour toute posture et tout état (1P-Q3).
 /// </summary>
 /// <param name="Profile">
 /// Profil de son type (MEC-0007) : volumes et yeux par posture, champ de vision, portée, coûts de rotation et de

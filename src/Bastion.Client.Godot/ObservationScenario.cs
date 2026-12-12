@@ -19,7 +19,7 @@ namespace Bastion.Client;
 /// <code>
 ///        0  1  2  3  4  5  6  7  8  9 10 11 12 13 14 15
 ///    0   .  .  .  .  .  .  .  .  .  .  .  .  .  . N1  .     potager (lignes 0-1, colonnes 12-15)
-///    1   . P1  .  .  .  .  .  .  .  .  .  .  .  . C1  .
+///    1   . P1  .  .  .  .  .  .  .  .  .  .  .  .  . C1
 ///    2   .  .  .  .  .  .  #  #  #  .  .  .  m  m  m  m     m : muret du potager, 1 000 mm
 ///    3   .  .  .  .  .  .  #  #  #  .  .  .  .  . H4  .     # : ferme, blocs pleins de 3 000 mm
 ///    4   .  .  .  .  .  .  #  #  #  .  .  . H1  .  .  .
@@ -38,9 +38,11 @@ namespace Bastion.Client;
 /// face à l'est derrière la caisse (2,7) ; P2 (1,10) debout face à l'est, dans le chemin. H1 (12,4) sentinelle derrière la
 /// ferme, face au sud ; H2 (15,10) au bout du chemin, face à l'ouest ; H3 (12,7) dans la cour, face à l'ouest ; H4 (14,3)
 /// couché au pied du muret, face à l'ouest. N1 (14,0), civil conscient dans le potager, face au sud (profil « civil »,
-/// mêmes valeurs que le fantassin). C1 (14,1), Hostile mort, couché dans le potager, face à l'est. Couchés, C1 et H4
-/// mesurent 1 800 mm de la tête aux pieds : ils dépassent de leur case de 150 mm à l'est et à l'ouest (dernières
-/// observations du LOT-1T, où ils quittent la colonne 15, au bord de la carte, pour la colonne 14).
+/// mêmes valeurs que le fantassin). C1 (15,1), Hostile mort, couché dans le potager, face à l'est. Couchés, C1 et H4
+/// mesurent 1 800 mm de la tête aux pieds et sont ancrés par la tête (décision du propriétaire du 12 décembre 2026) :
+/// leur case est celle de la tête, et le corps s'étend sur la case arrière, (14,1) pour C1 et (15,3) pour H4, sans la
+/// réserver. C1 revient ainsi en colonne 15, que les dernières observations du LOT-1T lui avaient fait quitter quand
+/// son corps était centré : ancré en (14,1), il aurait les pieds à 17,85 m de P1, qui le verrait dès la création.
 /// </para>
 /// <para>
 /// À la création, le Joueur ne voit personne : H1 est derrière la ferme, H2 hors de portée (14 cases, 21 m), H3 hors du
@@ -82,15 +84,18 @@ internal static class ObservationScenario
     /// <summary>
     /// Largeur × profondeur × hauteur (A8) : debout 600 × 600 × 1 800, yeux 1 650 ; agenouillé 600 × 600 × 1 200, yeux
     /// 1 050 ; couché 600 × 1 800 × 500, le corps dans le sens de l'orientation (proposition expérimentale confirmée par
-    /// le propriétaire le 12 décembre 2026, dernières observations du LOT-1T, §1), yeux 350, 750 mm devant le centre
-    /// (§2) ; champ 90° ; portée 18 000 mm ; 1 TU par
-    /// huitième de tour ; debout ↔ agenouillé 4 TU, agenouillé ↔ couché 4 TU, debout ↔ couché 8 TU, sans énergie.
+    /// le propriétaire le 12 décembre 2026, dernières observations du LOT-1T, §1), ancré par la tête : centre du volume
+    /// 750 mm derrière le centre de la case (décision du propriétaire du 12 décembre 2026) ; yeux 350, 750 mm devant le
+    /// centre du volume (§2), donc au centre de la case ; champ 90° ; portée 18 000 mm ; 1 TU par huitième de tour ;
+    /// debout ↔ agenouillé 4 TU, agenouillé ↔ couché 4 TU, debout ↔ couché 8 TU, sans énergie.
     /// </summary>
     /// <remarks>
-    /// Debout et agenouillé, les yeux restent sur l'axe du centre. Couché, le volume de 1 800 mm représente le corps de la
-    /// tête aux pieds, la tête du côté de la face : les yeux sont à environ 150 mm en arrière de l'avant du volume (dessus
-    /// du crâne), soit 750 mm devant le centre, sans décalage latéral, et le client dessine la tête à cet endroit. Le corps
-    /// n'est pas raccourci pour tenir dans sa case : orienté selon un axe, il en dépasse de 150 mm devant et derrière.
+    /// Debout et agenouillé, les yeux restent sur l'axe du centre. Couché, le volume de 1 800 mm représente le corps de
+    /// la tête aux pieds, la tête du côté de la face : les yeux sont à environ 150 mm en arrière de l'avant du volume
+    /// (dessus du crâne), soit 750 mm devant le centre du volume, sans décalage latéral. Le volume étant ancré 750 mm
+    /// en arrière, les yeux tombent au centre de la case, à la verticale des yeux debout et agenouillé, et le client
+    /// dessine la tête à cet endroit. Orienté selon un axe, le corps ne dépasse pas devant sa case : il en couvre
+    /// 900 mm et autant de la case arrière, qu'il ne réserve pas (collisions, contacts et vue suivent le volume réel).
     /// Valeurs expérimentales, cohérentes avec cette morphologie, et non des constantes universelles.
     /// </remarks>
     public static UnitProfile Profile(string typeName) =>
@@ -98,7 +103,7 @@ internal static class ObservationScenario
             typeName,
             new PostureShape(new UnitBody(600m, 600m, 1800m), 1650),
             new PostureShape(new UnitBody(600m, 600m, 1200m), 1050),
-            new PostureShape(new UnitBody(600m, 1800m, 500m), 350, 750),
+            new PostureShape(new UnitBody(600m, 1800m, 500m, -750m), 350, 750),
             FieldOfViewDegrees: 90,
             ViewRangeMm: 18000,
             RotationTuPerEighth: 1,
@@ -155,7 +160,7 @@ internal static class ObservationScenario
         Unit("H3", Side.Hostile, 12, 7, Direction.W),
         Unit("H4", Side.Hostile, 14, 3, Direction.W, Posture.Prone),
         Unit("N1", Side.Neutral, 14, 0, Direction.S, profile: Civilian),
-        Unit("C1", Side.Hostile, 14, 1, Direction.E, Posture.Prone, UnitCondition.Dead),
+        Unit("C1", Side.Hostile, 15, 1, Direction.E, Posture.Prone, UnitCondition.Dead),
     ];
 
     /// <summary>

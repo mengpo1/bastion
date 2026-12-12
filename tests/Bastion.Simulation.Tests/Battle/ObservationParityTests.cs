@@ -30,12 +30,13 @@ public class ObservationParityTests(ITestOutputHelper output)
     private static readonly int[] Fields = [90, 180, 270, 360];
     private static readonly int[] Ranges = [0, 1500, 3000, 6000, 18000];
     private static readonly UnitBody LongBody = new(1500m, 600m, 1800m);
-    private static readonly UnitBody LyingBody = new(600m, 1800m, 500m);
+    private static readonly UnitBody LyingBody = new(600m, 1800m, 500m, -750m);
 
     /// <summary>
-    /// Positions d'observation (vers la face ; vers la droite) tirées pour les familles « yeux décalés » (M7-C01 complétée,
-    /// M7-C02 modifiée), de signes variés et jusqu'au bord de l'emprise : 2|f| &lt; 600 et 2|l| &lt; 600 debout et
-    /// agenouillé ; 2|f| &lt; 1 800 et 2|l| &lt; 600 couché (la position du fantassin, 750 ; 0, comprise).
+    /// Positions d'observation (vers la face ; vers la droite), comptées depuis le centre du volume, tirées pour les familles
+    /// « yeux décalés » (M7-C01 complétée, M7-C02 modifiée), de signes variés et jusqu'au bord de l'emprise : 2|f| &lt; 600
+    /// et 2|l| &lt; 600 debout et agenouillé ; 2|f| &lt; 1 800 et 2|l| &lt; 600 couché (la position du fantassin, 750 ; 0,
+    /// comprise : l'œil au centre de la case de référence du couché ancré par la tête).
     /// </summary>
     private static readonly (int Forward, int Lateral)[] UprightEyeOffsets = [(0, 0), (299, 0), (-299, 0), (150, -200), (-100, 299)];
     private static readonly (int Forward, int Lateral)[] ProneEyeOffsets = [(750, 0), (899, 0), (-899, 0), (300, 299), (-450, -150), (0, -299)];
@@ -180,16 +181,21 @@ public class ObservationParityTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// Le scénario jouable avec des soldats couchés, dont l'œil est à la tête, 750 mm devant le centre (section 6 de
-    /// MEC-0007), qui pivotent par la rotation directe vers des cases (mandat LOT-1T v1.1, §§ 4 et 5) : moteur et oracle
-    /// concordent pour les trois camps après chaque commande et pour le Joueur après chaque pas ; la position
-    /// d'observation de chaque unité de chaque vue est l'œil de l'oracle, ou absente pour une unité d'un autre camp
-    /// (<see cref="ObservationKit.ObservationPointDifferences"/>). Le parcours est discriminant : dans quatre des états
-    /// atteints, l'oracle aux yeux ramenés au centre (ancienne règle) prévoit d'autres vues. P2, couché en (3,10) face au
-    /// nord-est puis au sud-est, a H2 plein est : sur la limite de son champ vu du centre (comprise), hors du champ vu de
-    /// la tête ; de même C1 pour P1, couché en (4,1) face au sud-est puis au nord-est (gabarit couché de 1 800 mm : en (8,1), au pied de la
-    /// ferme, un corps couché ne peut plus pivoter ; P1 marche donc jusqu'en (4,1) au lieu de (11,1), et ses rotations visent les cases
-    /// voisines de (4,1) dans les mêmes directions qu'avant depuis (8,1)).
+    /// Le scénario jouable avec des soldats couchés, ancrés par la tête (décision du propriétaire du 12 décembre 2026) :
+    /// l'œil est au centre de la case de référence, 750 mm devant le centre du volume (section 6 de MEC-0007). Ils pivotent
+    /// par la rotation directe vers des cases (mandat LOT-1T v1.1, §§ 4 et 5) : moteur et oracle concordent pour les trois
+    /// camps après chaque commande et pour le Joueur après chaque pas ; la position d'observation de chaque unité de chaque
+    /// vue est l'œil de l'oracle, ou absente pour une unité d'un autre camp
+    /// (<see cref="ObservationKit.ObservationPointDifferences"/>). Le parcours est discriminant : dès que P2 est couché, et
+    /// dans tous les états suivants, l'oracle aux yeux ramenés au centre du volume (décalages de l'œil nuls) prévoit
+    /// d'autres vues. P2, couché en (3,10), a H2 (debout en (15,10), face ouest du volume en x = 22 200) plein est. De la
+    /// tête, en (4 500 ; 15 000 ; 350), le coin du dessus (22 200 ; 14 700 ou 15 300 ; 1 800) est à
+    /// √(17 700² + 300² + 1 450²) ≈ 17 762 mm ≤ 18 000, dans le champ face à l'est, au nord-est ou au sud-est (à moins de
+    /// 45° de l'axe) : H2 est vu. Du centre du volume, 750 mm en arrière, chaque point visé de H2 est à plus de 18 000 mm
+    /// (dx ≥ 22 200 − 4 500 + 375√2 ≈ 18 230). P2 reste couché jusqu'au bout, face au nord-est, au sud-est puis à l'est.
+    /// P1 marche jusqu'en (4,1) au lieu de (11,1) (en (8,1), au pied de la ferme, le corps couché de 1 800 mm ne peut pivoter
+    /// ni vers le nord-ouest, ni vers le nord, ni vers le nord-est : l'arrière du corps balaierait la ferme), et ses
+    /// rotations visent les cases voisines de (4,1) dans les mêmes directions qu'avant depuis (8,1).
     /// </summary>
     [Fact]
     public void Scenario_ProneSoldiersRotatingTowardCells_EngineMatchesOracle()
@@ -249,13 +255,13 @@ public class ObservationParityTests(ITestOutputHelper output)
         differences.AddRange(Differences(oracle, BattleRules.EndPlayerPhase(state).State, "fin de phase"));
         output.WriteLine($"{commands.Length} commandes, {differences.Count} écarts ; états sensibles à la position de l'œil : {string.Join(" ; ", sensitive)}.");
         Assert.True(differences.Count == 0, string.Join("\n", differences));
-        Assert.Equal(["P2 vers (5,8)", "P2 vers (5,12)", "P1 vers (5,2)", "P1 vers (5,0)"], sensitive);
+        Assert.Equal(commands.Skip(1).Select(command => command.Label), sensitive);
     }
 
     /// <summary>
     /// 400 batailles tirées au hasard avec des positions d'observation décalées (graines 2 000 à 2 399) : à la création,
     /// moteur et oracle concordent pour les trois camps, et la position d'observation de chaque unité de chaque vue est
-    /// l'œil de l'oracle, ou absente (non-fuite). Le jeu est discriminant : dans 38 batailles (30 au moins exigées),
+    /// l'œil de l'oracle, ou absente (non-fuite). Le jeu est discriminant : dans 39 batailles (30 au moins exigées),
     /// l'oracle aux yeux ramenés au centre prévoit d'autres vues, si bien qu'un moteur qui laisserait l'œil au centre y
     /// divergerait de l'oracle.
     /// </summary>
@@ -289,7 +295,7 @@ public class ObservationParityTests(ITestOutputHelper output)
     /// commande pour les trois camps, et après chaque pas pour le Joueur ; positions d'observation conformes à l'oracle. Une
     /// rotation directe dont la commande est acceptée rend exactement le résultat de la rotation volontaire vers
     /// l'orientation attendue par le test (<see cref="Sector"/>), ou vers l'orientation courante pour sa propre case. Jeu
-    /// discriminant : 61 états atteints (40 au moins exigés) sont sensibles à la position de l'œil.
+    /// discriminant : 53 états atteints (40 au moins exigés) sont sensibles à la position de l'œil.
     /// </summary>
     [Fact]
     public void RandomBattles_WithOffsetEyes_UnderRandomCommands_IncludingRotateToward_EngineMatchesOracle()
@@ -370,8 +376,9 @@ public class ObservationParityTests(ITestOutputHelper output)
 
     /// <summary>
     /// Vrai si l'oracle prévoit, pour au moins un camp, d'autres vues quand toutes les positions d'observation sont
-    /// ramenées sur l'axe du centre de la case (règle antérieure à la modification de M7-C02) : l'état discrimine alors un
-    /// moteur qui laisserait l'œil au centre.
+    /// ramenées sur l'axe du centre du volume (décalages de l'œil nuls : règle antérieure à la modification de M7-C02) :
+    /// l'état discrimine alors un moteur qui laisserait l'œil au centre du volume. Le volume debout ou agenouillé est
+    /// centré sur sa case ; le volume couché ancré par la tête est centré 750 mm en arrière du centre de sa case.
     /// </summary>
     private static bool EyeSensitive(ObservationOracle oracle, BattleState state)
     {
@@ -522,10 +529,11 @@ public class ObservationParityTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// Ajoute l'unité si la bataille reste admise par la création. Gabarit couché de 1 800 mm : un corps couché déborde de
-    /// 150 mm sur la case voisine (et un corps diagonal d'environ 100 mm sur trois), si bien qu'un tirage au bord de la carte,
-    /// contre un mur ou un bloc, ou sur une unité consciente n'est plus valide ; le tirage de la case est alors refait. La
-    /// création ne sert ici que de filtre de validité des données : ce que le test compare reste le moteur à l'oracle.
+    /// Ajoute l'unité si la bataille reste admise par la création. Gabarit couché de 1 800 mm ancré par la tête : le corps
+    /// s'étend sur 900 mm dans la case arrière (et, en diagonale, sur les cases voisines de l'arrière), si bien qu'un tirage
+    /// au bord de la carte, contre un mur ou un bloc, ou sur une unité consciente n'est plus valide ; le tirage de la case
+    /// est alors refait. La création ne sert ici que de filtre de validité des données : ce que le test compare reste le
+    /// moteur à l'oracle.
     /// </summary>
     private static bool TryAdd(TacticalMap map, List<BattleUnitSetup> units, BattleUnitSetup candidate)
     {

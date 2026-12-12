@@ -7,9 +7,15 @@ namespace Bastion.Simulation.Tests.Battle;
 
 /// <summary>
 /// Unité telle que l'oracle d'observation la décrit : état physique seul (camp, état tactique, posture, case,
-/// orientation, volume réel, profil). Construite depuis un <see cref="BattleUnitSetup"/> ou depuis l'unité d'un camp dans
-/// sa propre vue (<see cref="KnownUnit"/> avec <c>Bases = [Own]</c>), jamais depuis l'état interne du moteur.
+/// orientation, volume réel et son ancrage, profil). Construite depuis un <see cref="BattleUnitSetup"/> ou depuis l'unité
+/// d'un camp dans sa propre vue (<see cref="KnownUnit"/> avec <c>Bases = [Own]</c>), jamais depuis l'état interne du
+/// moteur.
 /// </summary>
+/// <param name="ForwardOffsetMm">
+/// Ancrage du volume (décision du propriétaire du 12 décembre 2026, ancrage du couché par la tête) : décalage signé du
+/// centre du volume depuis le centre de la case, le long de la face, en millimètres ; −750 pour le couché ancré par la
+/// tête, 0 pour un volume centré.
+/// </param>
 internal sealed record ObservedUnit(
     UnitId Id,
     Side Side,
@@ -20,25 +26,35 @@ internal sealed record ObservedUnit(
     int WidthMm,
     int DepthMm,
     int HeightMm,
-    UnitProfile? Profile)
+    UnitProfile? Profile,
+    int ForwardOffsetMm = 0)
 {
     public bool IsConscious => Condition is UnitCondition.ConsciousFit or UnitCondition.ConsciousUnfit;
 
     public static ObservedUnit From(BattleUnitSetup setup) =>
         new(setup.Id, setup.Side, setup.Condition, setup.Posture, setup.Position, setup.Orientation,
-            setup.Body.WidthMm, setup.Body.DepthMm, setup.Body.HeightMm, setup.Profile);
+            setup.Body.WidthMm, setup.Body.DepthMm, setup.Body.HeightMm, setup.Profile, setup.Body.ForwardOffsetMm);
 
     public static ObservedUnit From(KnownUnit own) =>
-        new(own.Id, own.Side, own.Condition, own.Posture, own.Position, own.Orientation, own.WidthMm, own.DepthMm, own.HeightMm, own.Profile);
+        new(own.Id, own.Side, own.Condition, own.Posture, own.Position, own.Orientation, own.WidthMm, own.DepthMm, own.HeightMm, own.Profile,
+            own.ForwardOffsetMm);
 
     /// <summary>
-    /// L'unité dans une autre posture : volume du profil pour cette posture (M7-C03, point 5). Exige un profil.
+    /// L'unité dans une autre posture : volume du profil pour cette posture, ancrage compris (M7-C03, point 5). Exige un
+    /// profil.
     /// </summary>
     public ObservedUnit InPosture(Posture posture)
     {
         UnitProfile profile = Profile ?? throw new InvalidOperationException($"{Id} n'a pas de profil.");
         UnitBody body = profile.ShapeOf(posture).Body;
-        return this with { Posture = posture, WidthMm = body.WidthMm, DepthMm = body.DepthMm, HeightMm = body.HeightMm };
+        return this with
+        {
+            Posture = posture,
+            WidthMm = body.WidthMm,
+            DepthMm = body.DepthMm,
+            HeightMm = body.HeightMm,
+            ForwardOffsetMm = body.ForwardOffsetMm,
+        };
     }
 }
 
@@ -78,7 +94,9 @@ internal readonly record struct ExpectedSources(bool Sight, bool Contact);
 /// <c>UnitFootprints</c>, <c>ContactGeometry</c>, <c>Collision</c> ni du code de perception). Il réalise, à partir des seuls
 /// textes du contrat du LOT-1T : M7-C02 (œil, à la position d'observation modifiée par le mandat LOT-1T v1.1, §4, et
 /// points visés), M7-C05 (ligne de vue 3D, frôlement admis, jonctions
-/// bloquantes), M7-C06 (champ, portée, partage dans le camp) et M7-C07 (contact au repos).
+/// bloquantes), M7-C06 (champ, portée, partage dans le camp) et M7-C07 (contact au repos) ; et l'ancrage du couché par la
+/// tête (décision du propriétaire du 12 décembre 2026) : volume décalé le long de la face, décalages de l'œil comptés
+/// depuis le centre du volume (<see cref="BodyCenter"/>).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -153,16 +171,25 @@ internal sealed class ObservationOracle
     public Vec Center(GridPosition cell) => new((Rational)((long)cell.Column * CellMm), (Rational)((long)cell.Row * CellMm));
 
     /// <summary>
-    /// Œil (M7-C02 modifiée par le mandat LOT-1T v1.1, §4 ; annotation du 12 décembre 2026) : position d'observation de la
-    /// posture courante, à la hauteur des yeux du profil, décalée depuis le centre de la case du décalage longitudinal vers
-    /// la face et du décalage latéral vers la droite, dans le repère de l'orientation (<see cref="EyeOffset"/>). Sans
-    /// décalage (debout et agenouillé du fantassin), l'œil reste sur l'axe vertical du centre.
+    /// Centre du volume réel (ancrage du couché par la tête, décision du propriétaire du 12 décembre 2026) : centre de la
+    /// case, décalé de <see cref="ObservedUnit.ForwardOffsetMm"/> le long de la face (<see cref="EyeOffset"/>, sans décalage
+    /// latéral). Couché du gabarit humain : centre de la case − 750·face ; volume centré : centre de la case.
+    /// </summary>
+    public Vec BodyCenter(ObservedUnit unit) => Center(unit.Cell) + EyeOffset(unit.Orientation, unit.ForwardOffsetMm, 0);
+
+    /// <summary>
+    /// Œil (M7-C02 modifiée par le mandat LOT-1T v1.1, §4 ; annotation du 12 décembre 2026 ; ancrage du couché par la tête,
+    /// décision du 12 décembre 2026) : position d'observation de la posture courante, à la hauteur des yeux du profil,
+    /// décalée depuis le centre du volume (<see cref="BodyCenter"/>) du décalage longitudinal vers la face et du décalage
+    /// latéral vers la droite, dans le repère de l'orientation (<see cref="EyeOffset"/>). Sans décalage d'œil ni d'ancrage
+    /// (debout et agenouillé du fantassin), l'œil reste sur l'axe vertical du centre de la case ; couché, le volume est
+    /// 750 mm derrière le centre de la case et l'œil 750 mm devant le centre du volume : il est au centre de la case.
     /// </summary>
     public Point3 Eye(ObservedUnit observer)
     {
         UnitProfile profile = observer.Profile ?? throw new InvalidOperationException($"{observer.Id} n'a pas de profil : pas d'œil.");
         PostureShape shape = profile.ShapeOf(observer.Posture);
-        Vec at = Center(observer.Cell) + EyeOffset(observer.Orientation, shape.EyeForwardMm, shape.EyeLateralMm);
+        Vec at = BodyCenter(observer) + EyeOffset(observer.Orientation, shape.EyeForwardMm, shape.EyeLateralMm);
         return new Point3(at.X, at.Y, (Rational)shape.EyeHeightMm);
     }
 
@@ -179,12 +206,13 @@ internal sealed class ObservationOracle
     }
 
     /// <summary>
-    /// Points visés, dans la posture courante (volume réel) : centre du dessus, centre à mi-hauteur, puis les quatre coins
-    /// du dessus du volume orienté (coins dans ℚ(√2) pour une orientation diagonale).
+    /// Points visés, dans la posture courante (volume réel, ancré) : centre du dessus, centre à mi-hauteur, puis les quatre
+    /// coins du dessus du volume orienté (coins dans ℚ(√2) pour une orientation diagonale). Les centres sont ceux du volume
+    /// (<see cref="BodyCenter"/>), pas ceux de la case.
     /// </summary>
     public (string Name, Point3 Position)[] AimPoints(ObservedUnit target)
     {
-        Vec center = Center(target.Cell);
+        Vec center = BodyCenter(target);
         Surd top = (Rational)target.HeightMm;
         Surd middle = Rational.Of(target.HeightMm, 2);
         Vec[] corners = ExactOracles.FootprintVertices(center, Rational.Of(target.WidthMm, 2), Rational.Of(target.DepthMm, 2), target.Orientation);
@@ -445,8 +473,9 @@ internal sealed class ObservationOracle
     public bool Touch(ObservedUnit first, ObservedUnit second) =>
         ExactOracles.ClipRelation(Footprint(first), Footprint(second)) != OracleRelation.Separated;
 
+    /// <summary>Sommets de l'emprise réelle, autour du centre du volume (<see cref="BodyCenter"/>).</summary>
     public Vec[] Footprint(ObservedUnit unit) =>
-        ExactOracles.FootprintVertices(Center(unit.Cell), Rational.Of(unit.WidthMm, 2), Rational.Of(unit.DepthMm, 2), unit.Orientation);
+        ExactOracles.FootprintVertices(BodyCenter(unit), Rational.Of(unit.WidthMm, 2), Rational.Of(unit.DepthMm, 2), unit.Orientation);
 
     /// <summary>
     /// Sources physiques attendues, pour chaque camp, de chaque unité d'un autre camp : vue (une unité consciente du camp

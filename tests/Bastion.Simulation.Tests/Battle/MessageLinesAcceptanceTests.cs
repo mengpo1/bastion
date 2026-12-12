@@ -27,7 +27,7 @@ public class MessageLinesAcceptanceTests
             "fantassin",
             new PostureShape(new UnitBody(600m, 600m, 1800m), 1650),
             new PostureShape(new UnitBody(600m, 600m, 1200m), 1050),
-            new PostureShape(new UnitBody(600m, 1800m, 500m), 350, 750),
+            new PostureShape(new UnitBody(600m, 1800m, 500m, -750m), 350, 750),
             FieldOfViewDegrees: 90,
             ViewRangeMm: 18000,
             RotationTuPerEighth: 1,
@@ -167,8 +167,9 @@ public class MessageLinesAcceptanceTests
     /// événements.</item>
     /// <item>Pas 3 (x = 4 500) : N2, Neutre debout en (15, 3), coin à 22 200 : dx = 17 700, repéré (au pas 2, dx = 19 200,
     /// hors de portée).</item>
-    /// <item>Pas 4 (x = 6 000) : C1, Hostile mort couché face W en (16, 3), coin à 23 100, dessus à 500 :
-    /// 17 100² + 300² + 1 150² = 293 822 500, repéré (au pas 3, dx = 18 600, hors de portée).</item>
+    /// <item>Pas 4 (x = 6 000) : C1, Hostile mort couché face W en (16, 3), ancré par la tête (de x = 23 850, 150 mm devant
+    /// le centre de sa case, à x = 25 650), coin à 23 850, dessus à 500 : 17 850² + 300² + 1 150² = 320 035 000, repéré (au
+    /// pas 3, dx = 19 350, hors de portée).</item>
     /// </list>
     /// Ni un Neutre ni un corps n'interrompt la marche : quatre pas, cinq lignes, dans l'ordre des pas.
     /// </summary>
@@ -261,13 +262,15 @@ public class MessageLinesAcceptanceTests
     }
 
     /// <summary>
-    /// Refusée faute de place : P debout face E en (2, 2), case infranchissable (3, 2) ; couché, il irait à 900 mm devant
-    /// le centre, au-delà du bord de la case (750) : refus, une seule ligne.
+    /// Refusée faute de place : P debout face E en (2, 2), case infranchissable (1, 2), derrière lui ; couché, ancré par la
+    /// tête, il irait à 1 650 mm derrière le centre (x = 1 350), au-delà du bord de la case (750) : refus, une seule ligne.
+    /// La première rédaction plaçait la case infranchissable devant P, en (3, 2), quand le gabarit couché s'étendait de 900 mm
+    /// de part et d'autre du centre ; ancré par la tête, il ne dépasse plus que de 150 mm devant, sans atteindre (3, 2).
     /// </summary>
     [Fact]
     public void ActionRefusedForLackOfRoom_HasASingleLine()
     {
-        TacticalMap map = new TacticalMapBuilder(6, 6, 1500m).Block(new GridPosition(3, 2)).Build();
+        TacticalMap map = new TacticalMapBuilder(6, 6, 1500m).Block(new GridPosition(1, 2)).Build();
         BattleState state = Start(map, Unit("P", Side.Player, 2, 2, Direction.E));
         UnitActionResult result = BattleRules.ChangePosture(state, new UnitId("P"), Posture.Prone);
         Assert.Equal(ActionRefusal.Blocked, result.ActionRefusal);
@@ -277,8 +280,12 @@ public class MessageLinesAcceptanceTests
 
     /// <summary>
     /// Refusée faute de place, avec révélation : P debout face N en (4, 4) (y ∈ [5 700, 6 300]) ; H, Hostile couché face S
-    /// en (4, 5) (y ∈ [6 600, 8 400]), derrière P, hors de son champ et sans contact (300 mm d'écart) : caché. Couché face
-    /// N, P irait jusqu'à y = 6 900 : chevauchement de 300 mm avec H, refus et révélation par obstruction ; deux lignes.
+    /// en (4, 6), ancré par la tête (y ∈ [7 350, 9 150] : tête 150 mm au sud du centre de sa case, pieds 1 650 mm au nord),
+    /// derrière P, hors de son champ et sans contact (1 050 mm d'écart) : caché. Couché face N, ancré par la tête, P irait
+    /// jusqu'à y = 7 650 (ses pieds, 1 650 mm derrière le centre de sa case) : chevauchement de 300 mm avec H, refus et
+    /// révélation par obstruction ; deux lignes. La première rédaction plaçait H en (4, 5), quand le gabarit couché s'étendait
+    /// de 900 mm de part et d'autre du centre ; ancré par la tête, H y chevaucherait P debout (y ∈ [5 850, 7 650]), ce que la
+    /// création refuse.
     /// </summary>
     [Fact]
     public void ActionRefusedByAHiddenUnit_PutsTheRevelationOnItsOwnLine()
@@ -286,7 +293,7 @@ public class MessageLinesAcceptanceTests
         BattleState state = Start(
             Open(9, 9),
             Unit("P", Side.Player, 4, 4, Direction.N),
-            Unit("H", Side.Hostile, 4, 5, Direction.S, Posture.Prone));
+            Unit("H", Side.Hostile, 4, 6, Direction.S, Posture.Prone));
         Assert.DoesNotContain(state.ViewOf(Side.Player).Units, unit => unit.Id == new UnitId("H"));
         UnitActionResult result = BattleRules.ChangePosture(state, new UnitId("P"), Posture.Prone);
         Assert.Equal(ActionRefusal.Blocked, result.ActionRefusal);

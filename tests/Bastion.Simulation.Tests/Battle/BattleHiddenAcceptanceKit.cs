@@ -31,8 +31,12 @@ internal static class HiddenKit
     /// <summary>600 × 2 200 mm : orienté N, il s'arrête à 400 mm du centre de la case voisine, dans le disque de 424 mm.</summary>
     public static readonly UnitBody Tall = new(600m, 2200m, 1800m);
 
-    /// <summary>Corps couché de 600 × 1 800 × 500 mm, long de 1 800 mm dans le sens de son orientation (A8).</summary>
-    public static readonly UnitBody Lying = new(600m, 1800m, 500m);
+    /// <summary>
+    /// Corps couché de 600 × 1 800 × 500 mm, long de 1 800 mm dans le sens de son orientation (A8), ancré par la tête
+    /// (décision du propriétaire du 12 décembre 2026) : centre du volume 750 mm en arrière du centre de sa case, si bien que
+    /// le corps va de 150 mm devant ce centre à 1 650 mm derrière.
+    /// </summary>
+    public static readonly UnitBody Lying = new(600m, 1800m, 500m, -750m);
 
     /// <summary>
     /// Dalle couchée de 600 × 3 000 × 500 mm (corps), longue dans le sens de son orientation, utilisée orientée SE : même
@@ -297,7 +301,18 @@ internal static class HiddenKit
     public static Vec[] Shape(GridPosition cell, int widthMm, int depthMm, Direction heading) =>
         ExactOracles.FootprintVertices(CenterOf(cell), Rational.Of(widthMm, 2), Rational.Of(depthMm, 2), heading);
 
-    public static Vec[] Shape(BattleUnitSetup unit) => Shape(unit.Position, unit.Body.WidthMm, unit.Body.DepthMm, unit.Orientation);
+    /// <summary>
+    /// Emprise d'une unité du scénario, ancrée sur sa case : centre du volume décalé de <see cref="UnitBody.ForwardOffsetMm"/>
+    /// le long de la face (0 debout ou à genou ; −750 pour le corps couché, ancré par la tête), face obtenue comme pour les
+    /// coins par rotation de l'axe nord.
+    /// </summary>
+    public static Vec[] Shape(BattleUnitSetup unit)
+    {
+        (Surd cos, Surd sin) = ExactOracles.EighthTurns((int)unit.Orientation);
+        Vec shift = ExactOracles.Rotate(new Vec(0, -unit.Body.ForwardOffsetMm), cos, sin);
+        return ExactOracles.FootprintVertices(
+            CenterOf(unit.Position) + shift, Rational.Of(unit.Body.WidthMm, 2), Rational.Of(unit.Body.DepthMm, 2), unit.Orientation);
+    }
 
     /// <summary>
     /// O3 sur la translation d'une case à une case voisine orthogonale, le mobile gardant le cap <paramref name="heading"/> :

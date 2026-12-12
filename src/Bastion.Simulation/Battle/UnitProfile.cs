@@ -20,6 +20,13 @@ public sealed record PostureShape(UnitBody Body, int EyeHeightMm, int EyeForward
 public readonly record struct ObservationPoint(double XMm, double YMm, double HeightMm);
 
 /// <summary>
+/// Point au sol, pour l'affichage seulement : abscisse vers l'est et ordonnée vers le sud, dans le repère de la carte
+/// (centre de la case (c, l) en (c × W, l × W)), en millimètres. Calculé exactement par le moteur puis converti en
+/// <see cref="double"/> ; aucune règle ne le relit.
+/// </summary>
+public readonly record struct GroundPoint(double XMm, double YMm);
+
+/// <summary>
 /// Coûts des six transitions directes de posture (MEC-0007, M7-C03 ; paquet D, D1 et D2), en TU et en énergie, positifs
 /// ou nuls. Données expérimentales configurables par type, et non un équilibrage définitif.
 /// </summary>

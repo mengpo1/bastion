@@ -12,8 +12,9 @@ namespace Bastion.Simulation.Tests.Battle;
 /// M7-C01 (position d'observation configurable par type et posture), M7-C02 modifiée (l'œil est à la position
 /// d'observation de la posture courante, décalé depuis le centre de la case vers la face et vers la droite, dans le repère
 /// de l'orientation), M7-C04 complétée (orientation désignée par une case), M7-C06 (sommet du champ, origine de la portée et
-/// de la ligne de vue : l'œil) et section 6 (fantassin couché : yeux à 350 mm, 750 mm devant le centre ; debout et
-/// agenouillé sur l'axe).
+/// de la ligne de vue : l'œil) et section 6 (fantassin couché : yeux à 350 mm, 750 mm devant le centre du volume ; debout
+/// et agenouillé sur l'axe). Depuis l'ancrage par la tête (décision du propriétaire du 12 décembre 2026), le volume couché
+/// est centré 750 mm derrière le centre de la case : l'œil couché du fantassin est au centre de sa case.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -26,8 +27,9 @@ namespace Bastion.Simulation.Tests.Battle;
 /// </para>
 /// <para>
 /// <b>Jumeau « ancienne règle ».</b> Pour montrer ce que change le déplacement de l'œil (§9, point 5), une même situation est
-/// jouée avec le profil du scénario et avec un jumeau dont l'œil couché est ramené sur l'axe du centre (décalages nuls,
-/// position antérieure à la modification de M7-C02) : la vue change, dans un sens ou dans l'autre.
+/// jouée avec le profil du scénario et avec un jumeau dont l'œil couché est ramené sur l'axe du centre du volume (décalages
+/// nuls, position antérieure à la modification de M7-C02 ; le volume couché étant ancré par la tête, ce centre est 750 mm
+/// derrière celui de la case, et la tête 750 mm devant lui) : la vue change, dans un sens ou dans l'autre.
 /// </para>
 /// <para>
 /// Les tests de développement du moteur (<see cref="ObservationEyeEngineTests"/>) couvrent la validation des décalages, un
@@ -49,10 +51,16 @@ public class ObservationEyeAcceptanceTests
     private const Direction W = Direction.W;
     private const Direction NW = Direction.NW;
 
-    /// <summary>Profil « fantassin » du scénario (section 6) : couché 600 × 1 800 × 500, yeux à 350 mm, 750 mm devant le centre.</summary>
+    /// <summary>
+    /// Profil « fantassin » du scénario (section 6) : couché 600 × 1 800 × 500, ancré par la tête (centre du volume 750 mm
+    /// derrière le centre de la case), yeux à 350 mm, 750 mm devant le centre du volume, donc au centre de la case.
+    /// </summary>
     private static readonly UnitProfile Infantry = ObservationScenario.Infantry;
 
-    private static readonly UnitBody LyingBody = new(600m, 1800m, 500m);
+    /// <summary>
+    /// Gabarit humain couché, 600 × 1 800 × 500, ancré par la tête : de 150 mm devant le centre de sa case à 1 650 mm derrière.
+    /// </summary>
+    private static readonly UnitBody LyingBody = new(600m, 1800m, 500m, -750m);
 
     private static readonly UnitBody DeepBody = new(600m, 1400m, 1800m);
 
@@ -62,10 +70,16 @@ public class ObservationEyeAcceptanceTests
     private static UnitProfile WithProneEye(UnitProfile profile, int forwardMm, int lateralMm) =>
         profile with { Prone = profile.Prone with { EyeForwardMm = forwardMm, EyeLateralMm = lateralMm } };
 
-    /// <summary>Jumeau « ancienne règle » : le même profil, l'œil couché ramené sur l'axe du centre de la case.</summary>
+    /// <summary>
+    /// Jumeau « ancienne règle » : le même profil, l'œil couché ramené sur l'axe du centre du volume, 750 mm derrière le centre
+    /// de la case (le volume couché du profil est ancré par la tête).
+    /// </summary>
     private static UnitProfile Centred(UnitProfile profile) => WithProneEye(profile, 0, 0);
 
-    /// <summary>Corps hostile : mort, sans profil, couché, 600 × 1 800 × 500, la longueur dans le sens de son orientation.</summary>
+    /// <summary>
+    /// Corps hostile : mort, sans profil, couché, 600 × 1 800 × 500, la longueur dans le sens de son orientation, ancré par la
+    /// tête (<see cref="LyingBody"/>).
+    /// </summary>
     private static BattleUnitSetup Corpse(string id, GridPosition cell, Direction heading) =>
         Member(id, Side.Hostile, cell.Column, cell.Row, heading, null, Posture.Prone, UnitCondition.Dead, Resources(0, 0), LyingBody);
 
@@ -114,11 +128,12 @@ public class ObservationEyeAcceptanceTests
     // ================================================================================================
 
     /// <summary>
-    /// Œil couché dans les huit orientations, centre de la case (6,6) en (9 000 ; 9 000). Profil du scénario (yeux à 350 mm,
-    /// 750 mm vers la face, 0 vers la droite) : centre + 750·face ; face N, (9 000 ; 8 250) ; face NE, (9 000 + 375√2 ;
-    /// 9 000 − 375√2) ; face E, (9 750 ; 9 000) ; etc. Profil d'essai à décalages de signes opposés (−250 vers la face,
-    /// 200 vers la droite : œil en arrière et à droite du centre) : centre − 250·face + 200·droite ; face N, (9 200 ; 9 250) ;
-    /// face NE, (9 000 − 25√2 ; 9 000 + 225√2) ; face SE, (9 000 − 225√2 ; 9 000 − 25√2) ; face W, (9 250 ; 8 800) ; etc.
+    /// Œil couché dans les huit orientations, centre de la case (6,6) en (9 000 ; 9 000). Les décalages de l'œil se comptent
+    /// depuis le centre du volume, ancré par la tête : centre de la case − 750·face. Profil du scénario (yeux à 350 mm, 750 mm
+    /// vers la face, 0 vers la droite) : (centre − 750·face) + 750·face = centre de la case, (9 000 ; 9 000), dans les huit
+    /// orientations. Profil d'essai à décalages de signes opposés (−250 vers la face, 200 vers la droite : œil en arrière et à
+    /// droite du centre du volume) : centre − 1 000·face + 200·droite ; face N, (9 200 ; 10 000) ; face NE, (9 000 − 400√2 ;
+    /// 9 000 + 600√2) ; face E, (8 000 ; 9 200) ; face SE, (9 000 − 600√2 ; 9 000 − 400√2) ; face W, (10 000 ; 8 800) ; etc.
     /// Attendus écrits à la main dans les données ; égaux, exactement, à l'œil de l'oracle et à celui du moteur
     /// (<c>Perception.Eye</c>, l'œil même de la perception), et, à 10⁻⁶ mm près, à la position d'observation que la vue du
     /// Joueur rend au client (<see cref="BattleRules.ObservationPoint"/>). Dans la même bataille, un soldat debout en (2,2)
@@ -126,29 +141,29 @@ public class ObservationEyeAcceptanceTests
     /// 1 050 mm (positions antérieures conservées).
     /// </summary>
     [Theory]
-    [InlineData(Direction.N, 750, 0, 9000, 0, 8250, 0)]
-    [InlineData(Direction.NE, 750, 0, 9000, 375, 9000, -375)]
-    [InlineData(Direction.E, 750, 0, 9750, 0, 9000, 0)]
-    [InlineData(Direction.SE, 750, 0, 9000, 375, 9000, 375)]
-    [InlineData(Direction.S, 750, 0, 9000, 0, 9750, 0)]
-    [InlineData(Direction.SW, 750, 0, 9000, -375, 9000, 375)]
-    [InlineData(Direction.W, 750, 0, 8250, 0, 9000, 0)]
-    [InlineData(Direction.NW, 750, 0, 9000, -375, 9000, -375)]
-    [InlineData(Direction.N, -250, 200, 9200, 0, 9250, 0)]
-    [InlineData(Direction.NE, -250, 200, 9000, -25, 9000, 225)]
-    [InlineData(Direction.E, -250, 200, 8750, 0, 9200, 0)]
-    [InlineData(Direction.SE, -250, 200, 9000, -225, 9000, -25)]
-    [InlineData(Direction.S, -250, 200, 8800, 0, 8750, 0)]
-    [InlineData(Direction.SW, -250, 200, 9000, 25, 9000, -225)]
-    [InlineData(Direction.W, -250, 200, 9250, 0, 8800, 0)]
-    [InlineData(Direction.NW, -250, 200, 9000, 225, 9000, 25)]
+    [InlineData(Direction.N, 750, 0, 9000, 0, 9000, 0)]
+    [InlineData(Direction.NE, 750, 0, 9000, 0, 9000, 0)]
+    [InlineData(Direction.E, 750, 0, 9000, 0, 9000, 0)]
+    [InlineData(Direction.SE, 750, 0, 9000, 0, 9000, 0)]
+    [InlineData(Direction.S, 750, 0, 9000, 0, 9000, 0)]
+    [InlineData(Direction.SW, 750, 0, 9000, 0, 9000, 0)]
+    [InlineData(Direction.W, 750, 0, 9000, 0, 9000, 0)]
+    [InlineData(Direction.NW, 750, 0, 9000, 0, 9000, 0)]
+    [InlineData(Direction.N, -250, 200, 9200, 0, 10000, 0)]
+    [InlineData(Direction.NE, -250, 200, 9000, -400, 9000, 600)]
+    [InlineData(Direction.E, -250, 200, 8000, 0, 9200, 0)]
+    [InlineData(Direction.SE, -250, 200, 9000, -600, 9000, -400)]
+    [InlineData(Direction.S, -250, 200, 8800, 0, 8000, 0)]
+    [InlineData(Direction.SW, -250, 200, 9000, 400, 9000, -600)]
+    [InlineData(Direction.W, -250, 200, 10000, 0, 8800, 0)]
+    [InlineData(Direction.NW, -250, 200, 9000, 600, 9000, 400)]
     public void Eye_InTheEightOrientations_HandWritten_EqualsOracleEngineAndPlayerView(
         Direction heading, int forwardMm, int lateralMm, long xRational, long xRoot, long yRational, long yRoot)
     {
         UnitProfile profile = (forwardMm, lateralMm) == (750, 0)
             ? Infantry
             : WithProneEye(Infantry, forwardMm, lateralMm) with { TypeName = "essai" };
-        Assert.Equal((350, 750, 0), (Infantry.Prone.EyeHeightMm, Infantry.Prone.EyeForwardMm, Infantry.Prone.EyeLateralMm));
+        Assert.Equal((350, 750, 0, -750), (Infantry.Prone.EyeHeightMm, Infantry.Prone.EyeForwardMm, Infantry.Prone.EyeLateralMm, Infantry.Prone.Body.ForwardOffsetMm));
 
         TacticalMap map = Open(13, 13);
         var oracle = new ObservationOracle(map);
@@ -183,17 +198,16 @@ public class ObservationEyeAcceptanceTests
 
     /// <summary>
     /// Portée depuis la tête (M7-C06 ; §9, points 3 et 5), dans les huit orientations. P, couché en (6,6), regarde dans
-    /// l'orientation h ; un corps hostile C (mort, sans profil, 600 × 1 800 × 500, couché face h) est à 5 cases le long de h
-    /// (orientation axiale, portée de 6 000 mm) ou à 4 cases en diagonale (portée de 7 200 mm) ; gabarit couché de 1 800 mm :
-    /// à 6 cases, C déborderait de la carte (900 mm de part et d'autre de son centre). Ses points les plus proches
-    /// sont les deux coins arrière du dessus, à 900 mm en deçà de son centre le long de h, à 300 mm de part et d'autre et à
-    /// 500 mm de haut. Depuis la tête (750 mm devant le centre de P, à 350 mm) : axial, √(5 850² + 300² + 150²) ≈ 5 860 mm
-    /// ≤ 6 000 ; diagonal, √((6 000√2 − 1 650)² + 300² + 150²) ≈ 6 844 mm ≤ 7 200 : C est vu. Depuis le centre (jumeau
-    /// « ancienne règle ») : ≈ 6 609 et ≈ 7 593 mm, hors de portée. En axial, le préfiltre de portée doit être élargi du
-    /// décalage de l'œil : sans lui, 2 × 7 500 − (600 + 1 800) = 12 600 &gt; 2 × 6 000 écarterait C à tort. Puis rotation
-    /// directe (§5) : P, tourné d'un quart de tour à droite de h (C hors du champ), désigne la case de C ; il pivote vers h
-    /// (2 huitièmes antihoraires, 2 TU) et C est repéré (vue), la perception étant réévaluée ; le jumeau pivote de même et ne
-    /// voit rien.
+    /// l'orientation h ; un corps hostile C (mort, sans profil, 600 × 1 800 × 500 ancré par la tête, couché face h) est à
+    /// 5 cases le long de h (orientation axiale, portée de 6 000 mm) ou à 4 cases en diagonale (portée de 7 200 mm). Ses
+    /// points les plus proches sont les deux coins arrière du dessus (les pieds), à 1 650 mm en deçà du centre de sa case le
+    /// long de h, à 300 mm de part et d'autre et à 500 mm de haut. Depuis la tête (au centre de la case de P, à 350 mm) :
+    /// axial, √(5 850² + 300² + 150²) ≈ 5 860 mm ≤ 6 000 ; diagonal, √((6 000√2 − 1 650)² + 300² + 150²) ≈ 6 844 mm ≤ 7 200 :
+    /// C est vu. Depuis le centre du volume (jumeau « ancienne règle », 750 mm derrière la tête) : ≈ 6 609 et ≈ 7 593 mm, hors
+    /// de portée. En axial, le préfiltre de portée doit tenir compte de l'ancrage de C : sans lui,
+    /// 2 × 7 500 − (600 + 1 800) = 12 600 &gt; 2 × 6 000 écarterait C à tort. Puis rotation directe (§5) : P, tourné d'un
+    /// quart de tour à droite de h (C hors du champ), désigne la case de C ; il pivote vers h (2 huitièmes antihoraires, 2 TU)
+    /// et C est repéré (vue), la perception étant réévaluée ; le jumeau pivote de même et ne voit rien.
     /// </summary>
     [Theory]
     [InlineData(Direction.N)]
@@ -242,27 +256,34 @@ public class ObservationEyeAcceptanceTests
     // ================================================================================================
 
     /// <summary>
-    /// Champ de 90° (profil du scénario). P, couché face à l'est en (1,1), centre (1 500 ; 1 500), tête en (2 250 ; 1 500).
-    /// T, Hostile sans profil, étroit (400 × 400 × 1 800), est en (3,3), à 3 000 mm à l'est et au sud du centre de P : depuis
-    /// le centre, son centre est exactement sur la limite du champ (45°, comprise) et son coin (4 700 ; 4 300) est dedans
-    /// (3 200 devant, 2 800 de côté) : vu. Depuis la tête, tous ses points sont plus de côté que devant (au mieux 2 050
-    /// devant, 2 800 de côté) : hors du champ, non vu. L'œil avancé resserre le champ : vu → non vu.
+    /// Champ de 90° (profil du scénario). P, couché face à l'est en (1,1), tête au centre de sa case (1 500 ; 1 500), centre
+    /// du volume en (750 ; 1 500). T, Hostile sans profil, de 750 × 750 × 1 800, est en (2,3), centre (3 000 ; 4 500) : depuis
+    /// le centre du volume, son coin (3 375 ; 4 125) est exactement sur la limite du champ (2 625 devant, 2 625 de côté : 45°,
+    /// comprise), ses autres points dehors : vu. Depuis la tête, tous ses points sont plus de côté que devant (au mieux
+    /// 1 875 devant, 2 625 de côté) : hors du champ, non vu. L'œil avancé resserre le champ : vu → non vu. (La première
+    /// rédaction, au corps centré sur la case, plaçait une cible de 400 × 400 en (3,3) ; avec l'ancrage, le centre du volume
+    /// est sur l'arête de la case, et aucune cible centrée sur une case n'a son centre sur la limite de son champ : T est
+    /// rapprochée d'une colonne et élargie pour qu'un coin y tombe.)
     /// </summary>
     [Fact]
     public void Field90_ATargetOnTheLimitFromTheCentre_IsOutsideTheFieldOfTheHead()
     {
         TacticalMap map = Open(6, 6);
         var oracle = new ObservationOracle(map);
-        BattleUnitSetup narrow = Target("T", 3, 3, new UnitBody(400m, 400m, 1800m));
+        BattleUnitSetup narrow = Target("T", 2, 3, new UnitBody(750m, 750m, 1800m));
         AssertSides(oracle, Start(map, [Member("P", Side.Player, 1, 1, E, Infantry, Posture.Prone), narrow]), "");
         AssertSides(oracle, Start(map, [Member("P", Side.Player, 1, 1, E, Centred(Infantry), Posture.Prone), narrow]), "T[Sight]");
     }
 
     /// <summary>
-    /// Champ de 180° (profil d'essai) : une cible juste derrière la tête mais devant le centre. P, couché face à l'est en
-    /// (1,1), tête en x = 2 250. T, debout en (1,3), occupe x ∈ [1 200 ; 1 800] : ses coins est sont 300 mm devant le centre
-    /// (dans le demi-plan du centre : vu par l'ancienne règle) mais 450 mm derrière la tête (hors du demi-plan de la tête :
-    /// non vu). T2, en (2,3), x ∈ [2 700 ; 3 300], est devant les deux : vu. T3, en (0,1), derrière le couché : vu par aucun.
+    /// Champ de 180° (profil d'essai) : une cible juste derrière la tête mais devant le centre du volume. P, couché face à
+    /// l'est en (2,1), tête au centre de sa case, x = 3 000, centre du volume en x = 2 250, pieds en x = 1 350. T, Hostile sans
+    /// profil de 2 100 × 600 × 1 800 en (1,3), occupe x ∈ [450 ; 2 550] : ses coins est sont 300 mm devant le centre du volume
+    /// (dans le demi-plan du centre : vu par l'ancienne règle) mais 450 mm derrière la tête (hors du demi-plan de la tête : non
+    /// vu). T2, debout en (3,3), x ∈ [4 200 ; 4 800], est devant les deux : vu. T3, en (0,1), x ≤ 300, derrière le couché : vu
+    /// par aucun. (La première rédaction plaçait P en (1,1) et T, de 600 mm, en (1,3) ; avec l'ancrage, le centre du volume de
+    /// P en (1,1) serait en x = 750 et aucune cible de 600 mm centrée sur une case n'aurait ses coins est entre lui et la tête :
+    /// P est décalé d'une colonne vers l'est, T2 avec lui, et T élargi.)
     /// </summary>
     [Fact]
     public void Field180_ATargetJustBehindTheHeadButAheadOfTheCentre_IsNotSeen()
@@ -270,25 +291,28 @@ public class ObservationEyeAcceptanceTests
         TacticalMap map = Open(5, 5);
         var oracle = new ObservationOracle(map);
         UnitProfile wide = Infantry with { TypeName = "essai", FieldOfViewDegrees = 180 };
-        BattleUnitSetup[] targets = [Target("T", 1, 3), Target("T2", 2, 3), Target("T3", 0, 1)];
-        AssertSides(oracle, Start(map, [Member("P", Side.Player, 1, 1, E, wide, Posture.Prone), .. targets]), "T2[Sight]");
-        AssertSides(oracle, Start(map, [Member("P", Side.Player, 1, 1, E, Centred(wide), Posture.Prone), .. targets]), "T[Sight] T2[Sight]");
+        BattleUnitSetup[] targets = [Target("T", 1, 3, new UnitBody(2100m, 600m, 1800m)), Target("T2", 3, 3), Target("T3", 0, 1)];
+        AssertSides(oracle, Start(map, [Member("P", Side.Player, 2, 1, E, wide, Posture.Prone), .. targets]), "T2[Sight]");
+        AssertSides(oracle, Start(map, [Member("P", Side.Player, 2, 1, E, Centred(wide), Posture.Prone), .. targets]), "T[Sight] T2[Sight]");
     }
 
     /// <summary>
-    /// Portée depuis l'œil, dans les deux sens (champ de 360°, portée de 9 000 mm, profil d'essai). P, couché face à l'est en
-    /// (6,1), tête en (9 750 ; 1 500 ; 350). TA, debout en (12,1), devant : coin le plus proche (17 700 ; 1 200 ; 1 800) à
-    /// √(7 950² + 300² + 1 450²) ≈ 8 087 mm de la tête, vu ; ≈ 8 825 mm du centre, vu aussi. TB, debout en (0,1), derrière :
-    /// coin (300 ; 1 200 ; 1 800) à √(9 450² + 300² + 1 450²) ≈ 9 565 mm de la tête, hors de portée ; ≈ 8 825 mm du centre,
-    /// vu par l'ancienne règle. À portée depuis le centre, hors de portée depuis la tête : vu → non vu.
+    /// Portée depuis l'œil, dans les deux sens (champ de 360°, portée de 8 500 mm, profil d'essai). P, couché face à l'est en
+    /// (6,1), tête au centre de sa case (9 000 ; 1 500 ; 350), centre du volume en (8 250 ; 1 500). TA, debout en (11,1),
+    /// devant : coin le plus proche (16 200 ; 1 200 ; 1 800) à √(7 200² + 300² + 1 450²) ≈ 7 351 mm de la tête, vu ;
+    /// √(7 950² + 300² + 1 450²) ≈ 8 087 mm du centre du volume, vu aussi. TB, debout en (0,1), derrière : coin
+    /// (300 ; 1 200 ; 1 800) à √(8 700² + 300² + 1 450²) ≈ 8 825 mm de la tête, hors de portée ; ≈ 8 087 mm du centre du
+    /// volume, vu par l'ancienne règle. À portée depuis le centre, hors de portée depuis la tête : vu → non vu. (La première
+    /// rédaction, tête à 750 mm devant le centre de la case, plaçait TA en (12,1) avec une portée de 9 000 mm ; la tête étant
+    /// désormais au centre de la case, TA est rapprochée d'une colonne et la portée ramenée entre 8 087 et 8 825 mm.)
     /// </summary>
     [Fact]
     public void Range_ATargetBehindTheProne_InRangeOfTheCentreButNotOfTheHead()
     {
         TacticalMap map = Open(13, 3);
         var oracle = new ObservationOracle(map);
-        UnitProfile all = Infantry with { TypeName = "essai", FieldOfViewDegrees = 360, ViewRangeMm = 9000 };
-        BattleUnitSetup[] targets = [Target("TA", 12, 1), Target("TB", 0, 1)];
+        UnitProfile all = Infantry with { TypeName = "essai", FieldOfViewDegrees = 360, ViewRangeMm = 8500 };
+        BattleUnitSetup[] targets = [Target("TA", 11, 1), Target("TB", 0, 1)];
         AssertSides(oracle, Start(map, [Member("P", Side.Player, 6, 1, E, all, Posture.Prone), .. targets]), "TA[Sight]");
         AssertSides(oracle, Start(map, [Member("P", Side.Player, 6, 1, E, Centred(all), Posture.Prone), .. targets]), "TA[Sight] TB[Sight]");
     }
@@ -298,19 +322,22 @@ public class ObservationEyeAcceptanceTests
     // ================================================================================================
 
     /// <summary>
-    /// La tête voit par-delà l'angle d'un mur ce que le centre ne voyait pas. O, couché face au nord en (1,7), centre
-    /// (1 500 ; 10 500), tête en (1 500 ; 9 750) ; un mur standard sur l'arête est de sa case occupe x ∈ [2 200 ; 2 300],
-    /// y ∈ [9 750 ; 11 250]. T, debout sans profil en (7,3), a ses points en x ∈ [10 200 ; 10 800], y ∈ [4 200 ; 4 800].
-    /// Champ de 180° (profil d'essai), pour que T soit dans le champ des deux positions de l'œil. Depuis le centre, les lignes
-    /// vers les six points de T coupent la face ouest du mur (x = 2 200) à y ∈ [≈ 9 993 ; ≈ 10 071] : dans le mur, T est
-    /// masqué. Depuis la tête, elles la coupent à y ∈ [≈ 9 303 ; ≈ 9 377], au nord de l'extrémité du mur (9 750) : la tête
-    /// voit T. Sans le mur, les deux voient T. Non vu → vu.
+    /// La tête voit par-delà l'angle d'un mur ce que le centre du volume ne voyait pas. O, couché face au nord en (1,7), tête
+    /// au centre de sa case (1 500 ; 10 500), centre du volume en (1 500 ; 11 250) ; un mur standard sur l'arête est de sa
+    /// case occupe x ∈ [2 200 ; 2 300], y ∈ [9 750 ; 11 250]. T, debout sans profil en (4,3), a ses points en
+    /// x ∈ [5 700 ; 6 300], y ∈ [4 200 ; 4 800]. Champ de 180° (profil d'essai), pour que T soit dans le champ des deux
+    /// positions de l'œil. Depuis le centre du volume, les lignes vers les six points de T coupent la face ouest du mur
+    /// (x = 2 200) à y ∈ [10 075 ; ≈ 10 309] : dans le mur, T est masqué. Depuis la tête, elles la coupent à
+    /// y ∈ [9 450 ; 9 668,75], au nord de l'extrémité du mur (9 750) : la tête voit T. Sans le mur, les deux voient T. Non vu
+    /// → vu. (La première rédaction plaçait T en (7,3), pour une tête à 750 mm devant le centre de la case ; la tête étant
+    /// désormais au centre de la case, au milieu du mur, T est rapprochée pour des lignes plus raides, qui passent au nord de
+    /// l'extrémité du mur depuis la tête et non depuis le centre du volume.)
     /// </summary>
     [Fact]
     public void Wall_TheHeadSeesPastItsEnd_WhatTheCentreDidNotSee()
     {
         UnitProfile wide = Infantry with { TypeName = "essai", FieldOfViewDegrees = 180 };
-        BattleUnitSetup target = Target("T", 7, 3);
+        BattleUnitSetup target = Target("T", 4, 3);
         TacticalMap walled = new TacticalMapBuilder(9, 9, 1500m).AddWall(At(1, 7), E, WallType.Standard).Build();
         var oracle = new ObservationOracle(walled);
         AssertSides(oracle, Start(walled, [Member("O", Side.Player, 1, 7, N, wide, Posture.Prone), target]), "T[Sight]");
@@ -323,11 +350,11 @@ public class ObservationEyeAcceptanceTests
 
     /// <summary>
     /// Muret de 1 000 mm, dans les huit orientations : P, couché en (6,6) face h, la tête près du muret de la deuxième case
-    /// dans la direction h (axial : 1 500 mm de la tête au muret ; gabarit couché de 1 800 mm : le corps déborde de 150 mm sur
-    /// la case voisine, qui doit rester libre, d'où le muret une case plus loin qu'à 1 200 mm), ne voit pas H, debout, à 5 cases
+    /// dans la direction h (axial : 2 250 mm de la tête, au centre de la case de P, au muret ; le gabarit couché, ancré par la
+    /// tête, ne dépasse que de 150 mm devant ce centre et laisse libre la case voisine), ne voit pas H, debout, à 5 cases
     /// au-delà, et H ne le voit pas : l'œil de la tête, à 350 mm, reste sous le muret, et les points visés du couché, à 500 mm,
-    /// sont masqués à H. Le jumeau à l'œil centré ne voit pas
-    /// davantage. Agenouillé (yeux à 1 050 mm, sur l'axe), P voit H par-dessus le muret et H le voit.
+    /// sont masqués à H. Le jumeau à l'œil au centre du volume, 750 mm plus loin du muret, ne voit pas davantage. Agenouillé
+    /// (yeux à 1 050 mm, sur l'axe), P voit H par-dessus le muret et H le voit.
     /// </summary>
     [Theory]
     [InlineData(Direction.N)]
@@ -355,19 +382,25 @@ public class ObservationEyeAcceptanceTests
     // ================================================================================================
 
     /// <summary>
-    /// Se coucher fait découvrir un ennemi que seule la tête atteint. P, debout en (1,1) face à l'est (gabarit couché de
-    /// 1 800 mm : en colonne 0, couché, il déborderait de la carte), portée de 17 500 mm ; H, debout sans profil, en (13,1). Debout (œil (1 500 ; 1 500 ; 1 650)) : coin le plus proche (19 200 ; 1 200 ; 1 800) à
-    /// ≈ 17 703 mm, hors de portée. Agenouillé (œil sur l'axe à 1 050 mm) : ≈ 17 718 mm, rien. Couché (8 TU, sans énergie),
-    /// la tête en (2 250 ; 1 500 ; 350) : √(16 950² + 300² + 1 450²) ≈ 17 015 mm ≤ 17 500 : H est repéré (vue). Le jumeau
-    /// couché à l'œil centré : ≈ 17 762 mm, rien.
+    /// Se coucher fait découvrir un ennemi que seule la tête atteint. Ancrée par la tête, l'unité qui se couche garde l'œil
+    /// au-dessus du centre de sa case, mais le descend à 350 mm, plus près d'une cible basse. P, debout en (1,1) face à l'est
+    /// (gabarit couché ancré par la tête : en colonne 0, couché face à l'est, ses pieds sortiraient de la carte), portée de
+    /// 5 870 mm ; H, Hostile couché sans profil (600 × 1 800 × 500, ancré par la tête) en (5,1) face à l'ouest, x ∈ [7 350 ;
+    /// 9 150] : ses points les plus proches sont les coins avant du dessus, (7 350 ; 1 200 ou 1 800 ; 500). Debout (œil
+    /// (1 500 ; 1 500 ; 1 650)) : √(5 850² + 300² + 1 150²) ≈ 5 970 mm, hors de portée. Agenouillé (œil sur l'axe à 1 050 mm) :
+    /// √(5 850² + 300² + 550²) ≈ 5 883 mm, rien. Couché (8 TU, sans énergie), la tête en (1 500 ; 1 500 ; 350) :
+    /// √(5 850² + 300² + 150²) ≈ 5 860 mm ≤ 5 870 : H est repéré (vue). Le jumeau couché à l'œil au centre du volume, en
+    /// (750 ; 1 500 ; 350) : ≈ 6 609 mm, rien. (La première rédaction, tête à 750 mm devant le centre de la case, visait H
+    /// debout en (13,1) avec une portée de 17 500 mm ; la tête restant désormais au-dessus du centre de la case, seule la
+    /// hauteur de l'œil change en se couchant, d'où une cible basse.)
     /// </summary>
     [Fact]
     public void LyingDown_DiscoversAnEnemyThatOnlyTheHeadReaches()
     {
         TacticalMap map = Open(14, 3);
         var oracle = new ObservationOracle(map);
-        UnitProfile far = Infantry with { TypeName = "essai", ViewRangeMm = 17500 };
-        BattleUnitSetup enemy = Target("H", 13, 1);
+        UnitProfile far = Infantry with { TypeName = "essai", ViewRangeMm = 5870 };
+        BattleUnitSetup enemy = Member("H", Side.Hostile, 5, 1, W, null, Posture.Prone, body: LyingBody);
         BattleState state = Start(map, [Member("P", Side.Player, 1, 1, E, far), enemy]);
         AssertSides(oracle, state, "");
 
@@ -685,10 +718,14 @@ public class ObservationEyeAcceptanceTests
 
     /// <summary>
     /// Jumeaux (technique de <see cref="BattleHiddenNonLeakTests"/>). Carte de 10 × 5 : mur standard sur les arêtes est de la
-    /// colonne 6 ; muret de 1 000 mm en (3,2). P, debout en (2,2) face à l'ouest. Batailles identiques, sauf des Hostiles
-    /// sans profil : X, debout dans la case désignée (8,2), derrière le mur ; Z, couché (600 × 1 800 × 500) en (4,2), sur la
-    /// trajectoire de la vue mais masqué par le muret (après le demi-tour, les lignes de l'œil de P vers le dessus de Z
-    /// sortent du muret à ≈ 866 mm au plus) ; les deux. Commandes : rotation directe vers (8,2) (demi-tour horaire, 4 TU),
+    /// colonne 6 ; muret de 1 000 mm en (3,2) et (3,3). P, debout en (2,2) face à l'ouest. Batailles identiques, sauf des
+    /// Hostiles sans profil : X, debout dans la case désignée (8,2), derrière le mur ; Z, couché (600 × 1 800 × 500, ancré par
+    /// la tête, face au nord : x ∈ [5 700 ; 6 300], y ∈ [2 850 ; 4 650]) en (4,2), sur la trajectoire de la vue mais masqué
+    /// par le muret (après le demi-tour, les lignes de l'œil de P vers les points visés de Z sortent du muret à ≈ 866 mm au
+    /// plus) ; les deux. (Le muret ne couvrait que (3,2) dans la première rédaction, au corps couché centré sur sa case :
+    /// ancré par la tête, Z s'étend jusqu'à y = 4 650, et ses coins sud, que les lignes de l'œil atteignent par-dessus la
+    /// face sud de (3,2) à plus de 1 000 mm, ne sont masqués que par la case (3,3).) Commandes : rotation directe vers (8,2)
+    /// (demi-tour horaire, 4 TU),
     /// vers (4,2), la case de Z (même demi-tour), vers sa propre case, et vers (8,2) avec 3 TU (refusée) : tout ce que le
     /// Joueur reçoit est identique (résultat, message, orientation demandée, coût, vue). Révélation prévue par la règle : Y,
     /// debout en (5,2), sur la trajectoire et non masqué, est repéré (vue) après chacun des deux demi-tours ; le reste du
@@ -697,7 +734,9 @@ public class ObservationEyeAcceptanceTests
     [Fact]
     public void NonLeak_AHiddenUnitInTheDesignatedCellOrOnTheLine_ChangesNothing_ButWhatTheRuleReveals()
     {
-        TacticalMapBuilder builder = new TacticalMapBuilder(10, 5, 1500m).Block(At(3, 2), ObservationScenario.LowWallHeightMm);
+        TacticalMapBuilder builder = new TacticalMapBuilder(10, 5, 1500m)
+            .Block(At(3, 2), ObservationScenario.LowWallHeightMm)
+            .Block(At(3, 3), ObservationScenario.LowWallHeightMm);
         for (int row = 0; row < 5; row++)
         {
             builder.AddWall(At(6, row), E, WallType.Standard);
@@ -754,8 +793,9 @@ public class ObservationEyeAcceptanceTests
 
     /// <summary>
     /// Positions d'observation dans le scénario jouable (M7-C02 modifiée, M7-C10) : P4 se relève (H3 vu), P1 longe la ferme
-    /// (interrompu en (8,1)), puis se couche face à l'est. Sa position d'observation est sa tête, écrite à la main :
-    /// (8 × 1 500 + 750 ; 1 500 ; 350) = (12 750 ; 1 500 ; 350). Dans chaque vue, chaque unité du camp dotée d'un profil a pour
+    /// (interrompu en (8,1)), puis se couche face à l'est. Sa position d'observation est sa tête, au centre de sa case (corps
+    /// ancré par la tête, étendu vers l'ouest), écrite à la main : (8 × 1 500 ; 1 500 ; 350) = (12 000 ; 1 500 ; 350). Dans
+    /// chaque vue, chaque unité du camp dotée d'un profil a pour
     /// position d'observation l'œil de l'oracle ; les unités des autres camps (H1, H3, N1, C1 pour le Joueur ; P1, P3, P4
     /// pour les Hostiles, etc.) n'ont ni profil ni position (<c>null</c>), le civil N1 compris ; perception conforme à
     /// l'oracle à chaque étape.
@@ -774,7 +814,7 @@ public class ObservationEyeAcceptanceTests
         Assert.True(prone.Accepted, prone.Message);
         state = prone.State;
 
-        Assert.Equal(new ObservationPoint(12750, 1500, 350), BattleRules.ObservationPoint(Own(state, "P1"), Cell));
+        Assert.Equal(new ObservationPoint(12000, 1500, 350), BattleRules.ObservationPoint(Own(state, "P1"), Cell));
         AssertMatchesOracle(oracle, state, "P1 couché");
         Assert.Empty(ObservationPointDifferences(oracle, state, "P1 couché"));
         foreach (string other in new[] { "C1", "H1", "H3", "N1" })

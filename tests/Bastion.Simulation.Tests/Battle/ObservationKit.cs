@@ -39,7 +39,9 @@ internal static class ObservationKit
             typeName,
             new PostureShape(standing ?? new UnitBody(600m, 600m, 1800m), standingEye),
             new PostureShape(kneeling ?? new UnitBody(600m, 600m, 1200m), kneelingEye),
-            new PostureShape(prone ?? new UnitBody(600m, 1800m, 500m), proneEye),
+            // Couché par défaut : corps du fantassin, ancré par la tête, œil 750 mm devant le centre du volume, donc au centre
+            // de la case, comme avant l'ancrage ; un corps couché fourni par le test garde l'œil au centre de son volume.
+            new PostureShape(prone ?? new UnitBody(600m, 1800m, 500m, -750m), proneEye, prone is null ? 750 : 0),
             fieldDegrees,
             rangeMm,
             rotationTuPerEighth,

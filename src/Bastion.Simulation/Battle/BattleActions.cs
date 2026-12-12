@@ -44,7 +44,8 @@ internal static class BattleActions
             return request.Without(ActionRefusal.InsufficientEnergy, cost);
         }
 
-        // Place : le volume de la nouvelle posture, centré sur la case, orientation courante, ne chevauche ni un obstacle
+        // Place : le volume de la nouvelle posture, placé depuis la case (ancré par la tête pour un couché, A1), orientation
+        // courante, ne chevauche ni un obstacle
         // fixe (mur, case infranchissable, bord) ni le volume d'une unité consciente, apte ou inapte ; contact admis, corps
         // traversables.
         UnitBody body = profile.ShapeOf(posture).Body;
@@ -109,8 +110,9 @@ internal static class BattleActions
         {
             // Demi-tour : sens choisi sur la vue du Joueur (carte et unités conscientes qu'il connaît), horaire s'il y est
             // libre, sinon antihoraire ; les deux sens bloqués sur la vue : refus, sans rien à révéler (la cause est
-            // connue). Le volume balayé d'un demi-tour est le même dans les deux sens (rectangle centré, symétrie
-            // centrale) ; la règle est néanmoins appliquée telle quelle.
+            // connue). Pour un volume centré sur sa case, la région balayée est la même dans les deux sens (symétrie
+            // centrale) ; pour un volume ancré décalé, celui du couché, chaque sens balaie son propre côté, et le choix
+            // compte.
             List<BattleUnit> known = ConsciousOthers(state, unit).Where(state.IsVisibleToPlayer).ToList();
             RotationSense? chosen = RotationRules.ChooseHalfTurn(
                 IsFree(geometry, actor, orientation, RotationSense.Clockwise, known, width),

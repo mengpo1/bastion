@@ -201,6 +201,12 @@ public partial class BattleScene : Node2D
     /// <summary>Marques du curseur au sol (voile, puis contours) peintes au dernier dessin : polygone, couleur, largeur (0 pour le voile).</summary>
     internal IReadOnlyList<(Vector2[] Polygon, Color Color, float Width)> CursorMarks => _board?.LastCursorMarks ?? [];
 
+    /// <summary>
+    /// Cases mises en évidence par le curseur au dernier dessin : la case ciblée, puis la case arrière d'un couché qu'elle
+    /// désigne (ancrage du couché) ; vide sans case ciblée.
+    /// </summary>
+    internal IReadOnlyList<GridPosition> CursorCells => _board?.LastCursorCells ?? [];
+
     /// <summary>Unité entourée de la boîte de sélection au dernier dessin, ou <c>null</c>.</summary>
     internal UnitId? SelectionBoxed => _board?.LastSelectionBoxed;
 
@@ -366,6 +372,12 @@ public partial class BattleScene : Node2D
 
     /// <summary>Emprise au sol de la boîte de sélection peinte au dernier dessin, en millimètres, ou <c>null</c> sans sélection.</summary>
     internal Vector2[]? SelectionFootprint => _board?.LastSelectionFootprint;
+
+    /// <summary>
+    /// Cases que le cadre de sélection met en évidence au dernier dessin, chacune par une boîte jaune pur : les deux cases
+    /// d'un couché sélectionné (ancrage du couché) ; vide sans sélection ou pour une unité d'une seule case.
+    /// </summary>
+    internal IReadOnlyList<GridPosition> SelectionCells => _board?.LastSelectionCells ?? [];
 
     /// <summary>
     /// Sommet du secteur du champ de vision peint au dernier dessin, au sol, en millimètres, dans le repère du plateau

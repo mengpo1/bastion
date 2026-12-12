@@ -48,6 +48,11 @@ public enum KnowledgeBasis
 /// <paramref name="Bases"/> liste la ou les sources de cette connaissance.
 /// </summary>
 /// <param name="Profile">Profil du type (MEC-0007), donné seulement pour les unités du camp observateur qui en ont un.</param>
+/// <param name="ForwardOffsetMm">
+/// Ancrage du volume (A1) : décalage signé, en millimètres, du centre du volume par rapport au centre de la case, le long
+/// de la face (négatif vers l'arrière) ; −750 pour un couché ancré par la tête, 0 pour un volume centré. Donné pour toute
+/// unité connue, comme les dimensions : il place le volume réel, il ne dit rien du profil.
+/// </param>
 public sealed record KnownUnit(
     UnitId Id,
     Side Side,
@@ -60,7 +65,8 @@ public sealed record KnownUnit(
     int HeightMm,
     UnitResources? Resources,
     IReadOnlyList<KnowledgeBasis> Bases,
-    UnitProfile? Profile = null);
+    UnitProfile? Profile = null,
+    int ForwardOffsetMm = 0);
 
 /// <summary>
 /// Vue d'un camp (M6-C08) : la carte entière, connue de tous (B-7), et les unités que ce camp connaît, dans l'ordre

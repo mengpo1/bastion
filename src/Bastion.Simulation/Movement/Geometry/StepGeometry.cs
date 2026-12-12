@@ -5,12 +5,22 @@ namespace Bastion.Simulation.Movement.Geometry;
 /// carte : murs, cases infranchissables et bords. Repère : origine au centre de la case (0, 0), x vers
 /// l'est, y vers le sud ; le centre de la case (c, l) est en (c × largeur, l × largeur).
 /// </summary>
+/// <remarks>
+/// Ancrage (LOT-1T) : le centre de la case est le pivot de l'unité ; le centre de son volume en est décalé de
+/// o = <see cref="UnitBody.ForwardOffsetMm"/> le long de la face. Les coins sont repérés depuis le pivot, et chaque coin
+/// j tourne à son propre rayon R_j : a² + (b + o)² pour les coins avant, a² + (b − o)² pour les coins arrière. Avec
+/// o = 0, tous valent a² + b², comme avant. Le découpage d'une rotation en poses extrêmes et secteurs de coins vaut pour
+/// tout pivot strictement intérieur (D-2′, <c>docs/reviews/LOT-1T-NOYAU-PIVOT-DECENTRE-DEMONSTRATION.md</c>), que
+/// <see cref="UnitBody"/> garantit.
+/// </remarks>
 internal sealed class StepGeometry
 {
     private readonly int _cellWidth;
     private readonly Rational _halfWidth;
     private readonly Rational _halfDepth;
-    private readonly Rational _radiusSquared;
+    private readonly Rational _forwardOffset;
+    private readonly Rational[] _radiiSquared;
+    private readonly Rational _reachSquared;
     private readonly List<Box> _obstacles;
 
     public StepGeometry(TacticalMap map, UnitBody body)
@@ -18,11 +28,15 @@ internal sealed class StepGeometry
         _cellWidth = map.CellWidthMm;
         _halfWidth = Rational.Of(body.WidthMm, 2);
         _halfDepth = Rational.Of(body.DepthMm, 2);
-        _radiusSquared = _halfWidth * _halfWidth + _halfDepth * _halfDepth;
+        _forwardOffset = body.ForwardOffsetMm;
+        Rational front = _halfWidth * _halfWidth + (_halfDepth + _forwardOffset) * (_halfDepth + _forwardOffset);
+        Rational rear = _halfWidth * _halfWidth + (_halfDepth - _forwardOffset) * (_halfDepth - _forwardOffset);
+        _radiiSquared = [front, rear, rear, front];
+        _reachSquared = front.CompareTo(rear) >= 0 ? front : rear;
         _obstacles = BuildObstacles(map, body);
     }
 
-    /// <summary>Emprise au repos, centrée sur sa case (A1) : libre de tout chevauchement ?</summary>
+    /// <summary>Emprise au repos, ancrée sur sa case (A1, ancrage du LOT-1T) : libre de tout chevauchement ?</summary>
     public bool RestIsFree(GridPosition cell, Direction heading)
     {
         (Rational x, Rational y) = Center(cell);
@@ -31,12 +45,13 @@ internal sealed class StepGeometry
     }
 
     /// <summary>
-    /// Rotation au centre de la case, de <paramref name="from"/> à <paramref name="to"/>, dans le sens
+    /// Rotation autour du centre de la case, de <paramref name="from"/> à <paramref name="to"/>, dans le sens
     /// donné : la surface balayée par l'emprise rectangulaire réelle (A5, A7) est-elle libre ?
     /// </summary>
     /// <remarks>
     /// La rotation est décomposée en huitièmes de tour. Pendant un huitième de tour, la surface balayée
-    /// est l'union exacte des deux emprises extrêmes et des quatre secteurs parcourus par les coins.
+    /// est l'union exacte des deux emprises extrêmes et des quatre secteurs parcourus par les coins, chacun
+    /// à son rayon R_j (D-2′).
     /// </remarks>
     public bool RotationIsFree(GridPosition cell, Direction from, Direction to, RotationSense sense)
     {
@@ -60,7 +75,7 @@ internal sealed class StepGeometry
     }
 
     /// <summary>
-    /// Translation rectiligne du centre, de la case <paramref name="from"/> à la case <paramref name="to"/>
+    /// Translation rectiligne du pivot, de la case <paramref name="from"/> à la case <paramref name="to"/>
     /// voisine orthogonale, l'unité restant orientée selon <paramref name="heading"/> : le volume réel
     /// balayé est-il libre ? Le volume balayé est l'enveloppe convexe des deux emprises extrêmes.
     /// </summary>
@@ -91,7 +106,7 @@ internal sealed class StepGeometry
 
             for (int corner = 0; corner < 4; corner++)
             {
-                if (Collision.SectorOverlapsBox(center, startOffsets[corner], endOffsets[corner], _radiusSquared, box))
+                if (Collision.SectorOverlapsBox(center, startOffsets[corner], endOffsets[corner], _radiiSquared[corner], box))
                 {
                     return false;
                 }
@@ -105,8 +120,8 @@ internal sealed class StepGeometry
         ((long)cell.Column * _cellWidth, (long)cell.Row * _cellWidth);
 
     /// <summary>
-    /// Obstacles qui peuvent être atteints : tout point de l'unité reste à une distance au plus égale
-    /// à sa demi-diagonale d'un point du trajet de son centre, ici inclus dans le pavé indiqué.
+    /// Obstacles qui peuvent être atteints : tout point de l'unité reste à une distance au plus égale au plus
+    /// grand R_j d'un point du trajet de son pivot, ici inclus dans le pavé indiqué.
     /// </summary>
     private IEnumerable<Box> Near(Rational minX, Rational maxX, Rational minY, Rational maxY) =>
         _obstacles.Where(box =>
@@ -115,11 +130,11 @@ internal sealed class StepGeometry
             && !BeyondReach(box.MinY - maxY)
             && !BeyondReach(minY - box.MaxY));
 
-    private bool BeyondReach(Rational gap) => gap.Sign > 0 && (gap * gap).CompareTo(_radiusSquared) >= 0;
+    private bool BeyondReach(Rational gap) => gap.Sign > 0 && (gap * gap).CompareTo(_reachSquared) >= 0;
 
     /// <summary>
-    /// Vecteurs du centre vers les quatre coins de l'emprise orientée. Les coins gardent le même rang
-    /// d'une orientation à l'autre : un coin j décrit un arc pendant une rotation.
+    /// Vecteurs du pivot vers les quatre coins de l'emprise orientée, volume décalé de o le long de la face.
+    /// Les coins gardent le même rang d'une orientation à l'autre : un coin j décrit un arc pendant une rotation.
     /// </summary>
     private Vec[] Offsets(Direction heading)
     {
@@ -128,12 +143,13 @@ internal sealed class StepGeometry
         Surd halfDepth = _halfDepth;
         Vec lateral = right * halfWidth;
         Vec longitudinal = forward * halfDepth;
+        Vec shift = forward * (Surd)_forwardOffset;
         return
         [
-            lateral + longitudinal,
-            lateral - longitudinal,
-            Zero - lateral - longitudinal,
-            Zero - lateral + longitudinal,
+            shift + lateral + longitudinal,
+            shift + lateral - longitudinal,
+            shift - lateral - longitudinal,
+            shift - lateral + longitudinal,
         ];
     }
 
@@ -146,8 +162,6 @@ internal sealed class StepGeometry
         (Vec forward, Vec right) = Frame(heading);
         return [forward, right];
     }
-
-    private static readonly Vec Zero = new(Surd.Zero, Surd.Zero);
 
     /// <summary>
     /// Vecteur de face et vecteur latéral droit de l'orientation (A8 : la profondeur suit la face,
@@ -200,7 +214,8 @@ internal sealed class StepGeometry
                 : new Box(x - half, y + half - halfThickness, x + half, y + half + halfThickness));
         }
 
-        // Bords de la carte : quatre pavés extérieurs, assez larges pour toute partie de l'unité.
+        // Bords de la carte : quatre pavés extérieurs, assez larges pour toute partie de l'unité (le plus grand R_j,
+        // inférieur à largeur / 2 + profondeur puisque |o| < profondeur / 2, ne dépasse jamais la marge).
         Rational margin = (long)body.WidthMm + body.DepthMm + width;
         Rational minX = -half;
         Rational minY = -half;

@@ -116,8 +116,9 @@ internal readonly record struct PaintedFigure(
 /// des faces, tête, boîtes filaires de la sélection et du survol, atténuation des volumes gênants. Tri de profondeur : le
 /// sol de toutes les cases d'abord, puis tous les volumes, triés par la profondeur projetée de leur centre au sol, de
 /// l'arrière vers l'avant. Ce tri par centre est exact pour des volumes contenus dans leur case ; pour une grande
-/// emprise (H1, H2, H3 de la bataille principale) ou un mur long d'une case, il peut se tromper quand deux volumes
-/// voisins se recouvrent à l'écran : limite acceptée par le cadrage. Curseur tactique (correctif ergonomique du lot 1S) :
+/// emprise (H1, H2, H3 de la bataille principale), un couché, étendu sur deux cases, ou un mur long d'une case, il peut
+/// se tromper quand deux volumes voisins se recouvrent à l'écran : limite acceptée par le cadrage. Curseur tactique
+/// (correctif ergonomique du lot 1S) :
 /// la case ciblée reçoit un voile et un contour cerné d'encre sur son losange au sol, une boîte filaire qui entoure
 /// l'unité visée, et ses coordonnées dans un cartouche ; la sélection garde sa seule boîte jaune pur et l'identifiant de
 /// l'unité sélectionnée s'écrit dans ce jaune. Rien de cela ne dépend d'une unité cachée. Le survol garde une tolérance
@@ -129,10 +130,14 @@ internal readonly record struct PaintedFigure(
 /// haut à droite du plateau. Mode « orienter vers une case » (LOT-1T v1.1, §5 ; <see cref="BoardFrame.Orient"/>) : le
 /// curseur de la case survolée (voile, contour, boîte filaire, cartouche) passe de la teinte du curseur à celle du mode
 /// (<see cref="OrientColor"/>), le cartouche ajoute l'orientation visée, et une flèche, tracée au sol et peinte
-/// au-dessus des volumes, part de l'unité dans cette orientation ; la scène ne passe alors pas de zone atteignable. Œil
-/// (LOT-1T v1.1, §4) : le secteur du champ de vision part de la position d'observation que le moteur donne
-/// (<see cref="BattleRules.ObservationPoint"/>), et la tête d'une
-/// unité couchée est peinte centrée sur elle quand la vue la donne.
+/// au-dessus des volumes, part du centre de la case de l'unité dans cette orientation ; la scène ne passe alors pas de
+/// zone atteignable. Œil (LOT-1T v1.1, §4) : le secteur du champ de vision part de la position d'observation que le
+/// moteur donne (<see cref="BattleRules.ObservationPoint"/>), et la tête d'une unité couchée est peinte centrée sur elle
+/// quand la vue la donne. Ancrage du couché (décision du propriétaire du 12 décembre 2026) : le corps, son emprise
+/// peinte, sa silhouette de ciblage, son cadre de sélection et sa profondeur de tri se placent autour du centre du
+/// volume que le moteur donne (<see cref="BattleRules.BodyCenter"/>), 750 mm derrière le centre de la case pour un
+/// couché ; la case de l'unité, celle qui la désigne, reste sa case de référence. Le curseur et le cadre de sélection
+/// mettent en évidence les deux cases d'un couché (<see cref="BattleRules.UnitCells"/>), chacun avec sa présentation.
 /// </remarks>
 internal sealed class BattleBoard
 {
@@ -216,13 +221,15 @@ internal sealed class BattleBoard
     private const float ProneBodyShare = 0.62f;
 
     // Tête d'une unité couchée (LOT-1T v1.1, §4) : 150 mm de rayon, centrée sur l'œil du moteur quand la vue le donne ;
-    // pour le gabarit couché de 600 × 1 800 × 500 (yeux à 350 mm, 750 mm devant le centre ; dernières observations du
-    // LOT-1T), elle reste dans le volume : 750 + 150 = 900, le bout du corps, et 350 + 150 = 500, son sommet. Sans œil connu (autre camp, unité sans profil),
-    // même rayon, au bout du corps du côté de la face et sous son sommet, ce qui coïncide avec l'œil pour ce gabarit.
+    // pour le gabarit couché de 600 × 1 800 × 500, ancré par la tête (décision du 12 décembre 2026 : centre du volume
+    // 750 mm derrière le centre de la case, yeux à 350 mm au centre de la case), elle reste dans le volume : 750 + 150 =
+    // 900, le bout du corps, et 350 + 150 = 500, son sommet. Sans œil connu (autre camp, unité sans profil), même rayon,
+    // au bout du corps du côté de la face, compté depuis le centre du volume, et sous son sommet, ce qui coïncide avec
+    // l'œil pour ce gabarit.
     private const float ProneHeadRadiusMm = 150f;
 
-    // Flèche de l'orientation visée en mode « orienter vers une case » : tracée au sol, du centre de l'unité sur 0,9 case,
-    // pointe de 0,22 case, trait d'au moins 3 px cerné d'encre. Valeurs de présentation, à juger à l'écran.
+    // Flèche de l'orientation visée en mode « orienter vers une case » : tracée au sol, du centre de la case de l'unité
+    // sur 0,9 case, pointe de 0,22 case, trait d'au moins 3 px cerné d'encre. Valeurs de présentation, à juger à l'écran.
     private const float OrientArrowShare = 0.9f;
     private const float OrientArrowHeadShare = 0.22f;
 
@@ -312,6 +319,13 @@ internal sealed class BattleBoard
     /// </summary>
     internal IReadOnlyList<(Vector2[] Polygon, Color Color, float Width)> LastCursorMarks => _cursorMarks;
 
+    /// <summary>
+    /// Cases mises en évidence par le curseur au dernier <see cref="Draw"/> (voile, contour et boîte filaire de chacune),
+    /// la case ciblée d'abord, puis les autres cases des unités qu'elle désigne (<see cref="CursorCells"/> : la case arrière
+    /// d'un couché) ; vide sans case ciblée.
+    /// </summary>
+    internal IReadOnlyList<GridPosition> LastCursorCells { get; private set; } = [];
+
     /// <summary>Couleur de l'identifiant de chaque unité, peint par le dernier <see cref="Draw"/>.</summary>
     internal IReadOnlyDictionary<UnitId, Color> LastLabelColors => _labelColors;
 
@@ -365,6 +379,13 @@ internal sealed class BattleBoard
     internal Vector2[]? LastSelectionFootprint { get; private set; }
 
     /// <summary>
+    /// Cases que le cadre de sélection peint par le dernier <see cref="Draw"/> met en évidence, chacune par une boîte jaune
+    /// pur posée sur la case : les deux cases d'un couché sélectionné (<see cref="BattleRules.UnitCells"/>, ancrage du
+    /// couché) ; vide sans sélection, ou pour une unité d'une seule case, que sa seule boîte entoure.
+    /// </summary>
+    internal IReadOnlyList<GridPosition> LastSelectionCells => _selectionCells;
+
+    /// <summary>
     /// Sommet du secteur du champ de vision peint par le dernier <see cref="Draw"/>, au sol, en millimètres, dans le
     /// repère du plateau : le point d'où partent ses bords, à l'aplomb de l'œil que le moteur donne (LOT-1T v1.1, §4) ;
     /// <c>null</c> s'il n'est pas peint.
@@ -395,6 +416,8 @@ internal sealed class BattleBoard
 
     private readonly List<(Vector2[] Polygon, Color Color, float Width)> _cursorMarks = [];
 
+    private readonly List<GridPosition> _selectionCells = [];
+
     private readonly Dictionary<UnitId, Color> _labelColors = [];
 
     private readonly Dictionary<UnitId, (float Face, float Line)> _unitAlphas = [];
@@ -404,6 +427,14 @@ internal sealed class BattleBoard
     private readonly Dictionary<UnitId, Vector2[]> _unitFootprints = [];
 
     private readonly Dictionary<UnitId, PaintedFigure> _unitFigures = [];
+
+    /// <summary>
+    /// Centres de volume déjà donnés par le moteur (<see cref="BodyCenterMm"/>), par case, orientation et décalage, seuls
+    /// paramètres de <see cref="BattleRules.BodyCenter"/> pour la largeur de case du plateau : le calcul exact du moteur,
+    /// en rationnels, est trop lent pour être refait pour chaque unité à chaque mouvement du pointeur (mesuré au contrôle
+    /// fumée : la sonde du curseur passait de 21 à 73 s).
+    /// </summary>
+    private readonly Dictionary<(GridPosition Cell, Direction Facing, int OffsetMm), Vector2> _bodyCenters = [];
 
     /// <summary>Hauteur des cases infranchissables et des murs, en millimètres (0,95 case, HAUTEUR_MUR).</summary>
     internal float WallHeightMm => WallHeightCells * Projection.CellWidthMm;
@@ -493,7 +524,7 @@ internal sealed class BattleBoard
     private List<(KnownUnit Unit, Vector2[] Hull, (int, float, int, int) Key)> Silhouettes(IReadOnlyList<KnownUnit> units, TargetingMode mode) =>
         mode == TargetingMode.Terrain
             ? []
-            : units.Select((unit, index) => (unit, Silhouette(unit), (ClickPriority(unit), Projection.Depth(CenterMm(unit)), (int)UnitRank(unit), index)))
+            : units.Select((unit, index) => (unit, Silhouette(unit), (ClickPriority(unit), Projection.Depth(BodyCenterMm(unit)), (int)UnitRank(unit), index)))
                 .ToList();
 
     private (GridPosition? Cell, KnownUnit? Unit) TargetAmong(List<(KnownUnit Unit, Vector2[] Hull, (int, float, int, int) Key)> silhouettes,
@@ -528,7 +559,7 @@ internal sealed class BattleBoard
     internal HashSet<(GridPosition Cell, Direction? Edge)> MaskingVolumes(BoardFrame frame)
     {
         List<(float Depth, Vector2[] Points)> targets = HoveredTarget(frame);
-        targets.AddRange(frame.Units.Select(UnitTarget));
+        targets.AddRange(frame.Units.SelectMany(UnitTargets));
         targets.AddRange(LowObstacleTargets(frame));
         var masking = new HashSet<(GridPosition, Direction?)>();
         foreach ((GridPosition cell, Direction? edge, Vector2[] foot) in StaticVolumes(frame.View.Map))
@@ -557,7 +588,7 @@ internal sealed class BattleBoard
         List<(float Depth, Vector2[] Points)> targets = HoveredTarget(frame);
         if (frame.Selected is UnitId selected && frame.Units.FirstOrDefault(unit => unit.Id == selected) is { } chosen)
         {
-            targets.Add(UnitTarget(chosen));
+            targets.AddRange(UnitTargets(chosen));
         }
 
         bool terrain = frame.Targeting == TargetingMode.Terrain;
@@ -565,7 +596,7 @@ internal sealed class BattleBoard
         return frame.Units
             .Where(unit =>
             {
-                float depth = Projection.Depth(CenterMm(unit));
+                float depth = Projection.Depth(BodyCenterMm(unit));
                 Vector2[] silhouette = Silhouette(unit);
                 return (unit.Side != Side.Player && Masks(depth, silhouette, targets)) || (terrain && Masks(depth, silhouette, outlined));
             })
@@ -611,13 +642,17 @@ internal sealed class BattleBoard
         }
     }
 
-    /// <summary>Points d'une unité : l'axe de sa case, au quart, à 0,6 et à 0,9 de son sommet dessiné.</summary>
-    private (float Depth, Vector2[] Points) UnitTarget(KnownUnit unit)
+    /// <summary>
+    /// Points d'une unité : l'axe du centre de son volume (<see cref="BodyCenterMm"/>), au quart, à 0,6 et à 0,9 de son
+    /// sommet dessiné ; pour une unité dont le volume est décalé (couché ancré, étendu sur deux cases), aussi l'axe du
+    /// centre de sa case, où est sa tête, chacun à sa profondeur : un volume placé devant l'un ou l'autre est atténué.
+    /// </summary>
+    private IEnumerable<(float Depth, Vector2[] Points)> UnitTargets(KnownUnit unit)
     {
-        Vector2 ground = CenterMm(unit);
+        Vector2[] axes = unit.ForwardOffsetMm == 0 ? [BodyCenterMm(unit)] : [BodyCenterMm(unit), Projection.CellCenterMm(unit.Position)];
         float top = TopMm(unit);
-        return (Projection.Depth(ground),
-            [Projection.Project(ground, top * 0.25f), Projection.Project(ground, top * 0.6f), Projection.Project(ground, top * 0.9f)]);
+        return axes.Select(ground => (Projection.Depth(ground),
+            new[] { Projection.Project(ground, top * 0.25f), Projection.Project(ground, top * 0.6f), Projection.Project(ground, top * 0.9f) }));
     }
 
     /// <summary>Un volume masque une cible s'il est plus proche de l'observateur et que sa silhouette couvre un de ses points.</summary>
@@ -656,16 +691,16 @@ internal sealed class BattleBoard
 
         // 1 ter. Case ciblée par le curseur : voile de son losange et contour cerné d'encre, au sol, donc sous les volumes
         // placés devant elle (correctif ergonomique du lot 1S) ; dans la teinte du mode « orienter vers une case » quand il
-        // est actif (LOT-1T v1.1, §5).
+        // est actif (LOT-1T v1.1, §5). Un couché désigné par sa case met en évidence ses deux cases, de la même façon
+        // (ancrage du couché) : les voiles d'abord, puis les contours, pour que l'arête commune reste cernée.
         _cursorMarks.Clear();
         Color cursor = CursorColor(frame);
-        if (frame.Hovered is GridPosition target)
-        {
-            Vector2[] diamond = CellPolygon(target, 0f);
-            CursorMark(canvas, diamond, cursor with { A = CursorVeilAlpha }, 0f);
-            CursorMark(canvas, diamond, InkColor, CursorInkWidth);
-            CursorMark(canvas, diamond, cursor, CursorOutlineWidth);
-        }
+        List<GridPosition> cursorCells = CursorCells(frame);
+        List<Vector2[]> diamonds = cursorCells.Select(cell => CellPolygon(cell, 0f)).ToList();
+        diamonds.ForEach(diamond => CursorMark(canvas, diamond, cursor with { A = CursorVeilAlpha }, 0f));
+        diamonds.ForEach(diamond => CursorMark(canvas, diamond, InkColor, CursorInkWidth));
+        diamonds.ForEach(diamond => CursorMark(canvas, diamond, cursor, CursorOutlineWidth));
+        LastCursorCells = cursorCells;
 
         // 2. Trait fin du chemin exécuté, au niveau du sol, par les centres des cases parcourues.
         if (frame.Trace.Count > 1)
@@ -715,10 +750,11 @@ internal sealed class BattleBoard
         LastSelectionBoxed = null;
         LastSelectionBoxColor = null;
         LastSelectionFootprint = null;
+        _selectionCells.Clear();
         for (int index = 0; index < frame.Units.Count; index++)
         {
             KnownUnit unit = frame.Units[index];
-            float depth = Projection.Depth(CenterMm(unit));
+            float depth = Projection.Depth(BodyCenterMm(unit));
             bool fades = fading.Contains(unit.Id);
             Action paintUnit = () =>
             {
@@ -740,21 +776,39 @@ internal sealed class BattleBoard
                     LastSelectionFootprint = box;
                 };
                 items.Add((depth, (int)Rank.Selection, index, paintSelection));
+
+                // Ancrage du couché : le cadre de sélection met aussi en évidence chacune des deux cases d'un couché, par
+                // la même boîte jaune pur, à la même hauteur, posée sur la case comme la boîte du curseur ; ni voile, ni
+                // contour, ni coordonnées, réservés au ciblage. Une unité d'une seule case garde sa seule boîte.
+                IReadOnlyList<GridPosition> cells = BattleRules.UnitCells(unit);
+                foreach (GridPosition cell in cells.Count > 1 ? cells.Where(map.Contains) : [])
+                {
+                    Action paintCell = () =>
+                    {
+                        PaintWireBox(canvas, CellSquare(cell), unit.HeightMm * SelectionHeightShare, SelectionColor);
+                        _selectionCells.Add(cell);
+                    };
+                    items.Add((Projection.Depth(Projection.CellCenterMm(cell)), (int)Rank.Selection, index, paintCell));
+                }
             }
         }
 
+        // Boîte filaire du curseur sur chaque case mise en évidence, de la hauteur que donne la case ciblée.
         LastCursorHeightMm = 0f;
         LastCursorBoxColor = null;
         if (frame.Hovered is GridPosition hoveredCell)
         {
             float cursorHeight = CursorHeightMm(frame.Units, hoveredCell);
-            Action paintCursorBox = () =>
+            foreach (GridPosition boxed in cursorCells)
             {
-                PaintWireBox(canvas, CellSquare(hoveredCell), cursorHeight, cursor);
-                LastCursorHeightMm = cursorHeight;
-                LastCursorBoxColor = cursor;
-            };
-            items.Add((Projection.Depth(Projection.CellCenterMm(hoveredCell)), (int)Rank.Hover, 0, paintCursorBox));
+                Action paintCursorBox = () =>
+                {
+                    PaintWireBox(canvas, CellSquare(boxed), cursorHeight, cursor);
+                    LastCursorHeightMm = cursorHeight;
+                    LastCursorBoxColor = cursor;
+                };
+                items.Add((Projection.Depth(Projection.CellCenterMm(boxed)), (int)Rank.Hover, 0, paintCursorBox));
+            }
         }
 
         items.Sort((left, right) => Compare((left.Depth, left.Rank, left.Sequence), (right.Depth, right.Rank, right.Sequence)));
@@ -771,7 +825,7 @@ internal sealed class BattleBoard
         _labelColors.Clear();
         foreach (KnownUnit unit in frame.Units)
         {
-            Vector2 top = Projection.Project(CenterMm(unit), TopMm(unit));
+            Vector2 top = Projection.Project(BodyCenterMm(unit), TopMm(unit));
             string text = frame.Debug ? $"{unit.Id} {ConditionMark(unit.Condition)} {PostureMark(unit.Posture)}" : unit.Id.ToString();
             _labelColors[unit.Id] = DrawOutlinedText(canvas, font, top + new Vector2(0f, -8f), text, LabelFontSize, unit.Id == frame.Selected ? SelectionColor : null);
         }
@@ -780,7 +834,7 @@ internal sealed class BattleBoard
         _spotted.Clear();
         foreach (KnownUnit unit in frame.Units.Where(unit => frame.Spotted?.Contains(unit.Id) == true))
         {
-            PaintSpotted(canvas, font, Projection.Project(CenterMm(unit), TopMm(unit)) + new Vector2(0f, -36f), unit.Side);
+            PaintSpotted(canvas, font, Projection.Project(BodyCenterMm(unit), TopMm(unit)) + new Vector2(0f, -36f), unit.Side);
             _spotted.Add(unit.Id);
         }
 
@@ -835,9 +889,10 @@ internal sealed class BattleBoard
     private static Color CursorColor(BoardFrame frame) => frame.Orient is null ? HoverColor : OrientColor;
 
     /// <summary>
-    /// Flèche de l'orientation visée en mode « orienter vers une case » (LOT-1T v1.1, §5) : tracée au sol, du centre de
-    /// l'unité dans la direction de <see cref="OrientMark.Facing"/>, dans la teinte du mode cernée d'encre, et peinte
-    /// au-dessus des volumes et des unités, avec les étiquettes, pour rester lisible ; aucune flèche sans
+    /// Flèche de l'orientation visée en mode « orienter vers une case » (LOT-1T v1.1, §5) : tracée au sol, du centre de la
+    /// case de l'unité (sa case de référence, d'où l'orientation vers la case survolée est calculée, et où se trouve l'œil
+    /// d'un couché ancré) dans la direction de <see cref="OrientMark.Facing"/>, dans la teinte du mode cernée d'encre, et
+    /// peinte au-dessus des volumes et des unités, avec les étiquettes, pour rester lisible ; aucune flèche sans
     /// orientation visée. Rend l'aperçu peint, mesuré sur la flèche.
     /// </summary>
     private (UnitId, Direction?, Vector2) PaintOrientArrow(CanvasItem canvas, BoardFrame frame, OrientMark orient)
@@ -847,7 +902,7 @@ internal sealed class BattleBoard
             return (orient.Unit, orient.Facing, Vector2.Zero);
         }
 
-        Vector2 center = CenterMm(unit);
+        Vector2 center = Projection.CellCenterMm(unit.Position);
         Vector2 forward = Forward(facing);
         var right = new Vector2(-forward.Y, forward.X);
         float length = Projection.CellWidthMm * OrientArrowShare;
@@ -936,7 +991,58 @@ internal sealed class BattleBoard
     /// </summary>
     private static int ClickPriority(KnownUnit unit) => unit.Side == Side.Player && !IsBody(unit) ? 2 : 1;
 
-    private Vector2 CenterMm(KnownUnit unit) => Projection.CellCenterMm(unit.Position);
+    /// <summary>
+    /// Centre du volume d'une unité au sol (ancrage du couché, décision du propriétaire du 12 décembre 2026), tel que le
+    /// moteur le donne (<see cref="BattleRules.BodyCenter"/>), ramené au repère du plateau comme l'œil (<see cref="EyeOf"/>),
+    /// en millimètres : le centre de sa case debout et à genou ; couchée, 750 mm derrière lui le long de la face. Le corps,
+    /// son emprise peinte, sa silhouette de ciblage, son cadre de sélection, sa profondeur de tri et son étiquette se
+    /// placent autour de lui ; la case de l'unité (survol, curseur, orientation vers une case) reste sa case de référence.
+    /// Rien n'est calculé ici.
+    /// </summary>
+    private Vector2 BodyCenterMm(KnownUnit unit)
+    {
+        (GridPosition, Direction, int) pose = (unit.Position, unit.Orientation, unit.ForwardOffsetMm);
+        if (!_bodyCenters.TryGetValue(pose, out Vector2 center))
+        {
+            GroundPoint engine = BattleRules.BodyCenter(unit, Projection.CellWidthMm);
+            float half = Projection.CellWidthMm / 2f;
+            _bodyCenters[pose] = center = new Vector2((float)engine.XMm + half, (float)engine.YMm + half);
+        }
+
+        return center;
+    }
+
+    /// <summary>
+    /// Cases mises en évidence par le curseur : la case ciblée d'abord ; puis, hors du mode « orienter vers une case », qui
+    /// ne vise qu'une case vers laquelle se tourner, les autres cases des unités dessinées dont c'est la case
+    /// (<see cref="BattleRules.UnitCells"/> : la case arrière d'un couché, étude de l'ancrage, §2.8), puisque le clic sur
+    /// la case ciblée s'adresse à elles. Vide sans case ciblée. Les parties vides de la case arrière désignent cette case
+    /// seule, qui ne porte pas le couché : elle n'est alors mise en évidence que seule.
+    /// </summary>
+    private static List<GridPosition> CursorCells(BoardFrame frame)
+    {
+        if (frame.Hovered is not GridPosition hovered)
+        {
+            return [];
+        }
+
+        List<GridPosition> cells = [hovered];
+        if (frame.Orient is null)
+        {
+            foreach (KnownUnit unit in frame.Units.Where(unit => unit.Position == hovered))
+            {
+                foreach (GridPosition cell in BattleRules.UnitCells(unit))
+                {
+                    if (!cells.Contains(cell) && frame.View.Map.Contains(cell))
+                    {
+                        cells.Add(cell);
+                    }
+                }
+            }
+        }
+
+        return cells;
+    }
 
     /// <summary>
     /// Œil d'une unité (M7-C02, modifiée par le LOT-1T v1.1, §4), tel que le moteur le donne
@@ -963,14 +1069,15 @@ internal sealed class BattleBoard
 
     /// <summary>
     /// Emprise orientée d'une unité, en millimètres (A8) : largeur perpendiculaire à la face, profondeur selon la face,
-    /// centrée sur sa case ; réduite par <paramref name="share"/> ou élargie de <paramref name="marginMm"/>.
+    /// centrée sur le centre de son volume que le moteur donne (<see cref="BodyCenterMm"/> : le centre de sa case debout et
+    /// à genou, 750 mm derrière lui couchée) ; réduite par <paramref name="share"/> ou élargie de <paramref name="marginMm"/>.
     /// </summary>
     private Vector2[] Footprint(KnownUnit unit, float share = 1f, float marginMm = 0f)
     {
         float angle = (int)unit.Orientation * Mathf.Pi / 4f;
         var forward = new Vector2(Mathf.Sin(angle), -Mathf.Cos(angle));
         var right = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
-        Vector2 center = CenterMm(unit);
+        Vector2 center = BodyCenterMm(unit);
         Vector2 lateral = right * ((unit.WidthMm * share / 2f) + marginMm);
         Vector2 longitudinal = forward * ((unit.DepthMm * share / 2f) + marginMm);
         return
@@ -999,10 +1106,12 @@ internal sealed class BattleBoard
     private static Vector2 Centroid(Vector2[] points) => points.Aggregate(Vector2.Zero, (sum, point) => sum + point) / points.Length;
 
     /// <summary>
-    /// Unité, corps compris, peinte à son volume physique (emprise orientée et hauteur de la vue ; LOT-1T v1.1, §3) :
+    /// Unité, corps compris, peinte à son volume physique (emprise orientée et hauteur de la vue ; LOT-1T v1.1, §3),
+    /// autour du centre de son volume que le moteur donne (<see cref="BodyCenterMm"/>) :
     /// couchée, un buste bas sur toute l'emprise (0,62 de la hauteur) et la tête du côté de la face, qui atteint le
-    /// sommet du volume (150 mm de rayon, centrée sur l'œil que le moteur donne quand la vue le donne, LOT-1T v1.1, §4 ;
-    /// sinon au bout du corps, sous son sommet) ; dressée, jambes, torse et tête, inchangés. L'état choisit la peinture
+    /// sommet du volume (150 mm de rayon, centrée sur l'œil que le moteur donne quand la vue le donne, LOT-1T v1.1, §4,
+    /// au centre de la case pour un couché ancré ; sinon au bout avant du corps, sous son sommet) ; dressée, jambes, torse
+    /// et tête, inchangés. L'état choisit la peinture
     /// (<see cref="StyleOf"/>) : consciente, couleur du camp (ternie si inapte), tête crème et nez du côté de la face ;
     /// inconsciente, couleur de corps du camp
     /// reprenant une part de sa couleur, tête crème éteinte, sans nez, et un « z » ; morte, couleur de corps seule (la
@@ -1038,7 +1147,7 @@ internal sealed class BattleBoard
         float height = TopMm(unit);
         bool lying = unit.Posture == Posture.Prone;
         float radius = Mathf.Min(lying ? ProneHeadRadiusMm : HeadRadiusMm, Mathf.Min(0.45f * Mathf.Min(unit.WidthMm, unit.DepthMm), 0.4f * height));
-        Vector2 center = CenterMm(unit);
+        Vector2 center = BodyCenterMm(unit);
         Vector2 forward = Forward(unit.Orientation);
         Vector2 headGround = center;
         float headHeight = height - radius;
@@ -1049,8 +1158,9 @@ internal sealed class BattleBoard
             torsoTop = height * ProneBodyShare;
             PaintBox(canvas, foot, 0f, torsoTop, fill, outline, faceAlpha, lineAlpha);
 
-            // Tête centrée sur l'œil du moteur quand la vue le donne (LOT-1T v1.1, §4) ; sinon au bout du corps du côté de
-            // la face, sous son sommet, au même rayon.
+            // Tête centrée sur l'œil du moteur quand la vue le donne (LOT-1T v1.1, §4 ; au centre de la case pour un couché
+            // ancré) ; sinon au bout du corps du côté de la face, compté depuis le centre du volume, sous son sommet, au même
+            // rayon.
             if (EyeOf(unit) is { } eye)
             {
                 headGround = eye.GroundMm;
@@ -1115,7 +1225,7 @@ internal sealed class BattleBoard
     /// </summary>
     private void PaintStruck(CanvasItem canvas, KnownUnit unit, float topMm, float rearMm, float frontMm, float lineAlpha)
     {
-        Vector2 center = CenterMm(unit);
+        Vector2 center = BodyCenterMm(unit);
         Vector2 forward = Forward(unit.Orientation);
         var right = new Vector2(-forward.Y, forward.X);
         float across = unit.WidthMm / 2f * StruckAcrossShare;
@@ -1311,7 +1421,7 @@ internal sealed class BattleBoard
         float width = lines.Max(line => font.GetStringSize(line, HorizontalAlignment.Left, -1f, DetailFontSize).X) + (2f * Padding);
         float height = (lines.Length * LineHeight) + (2f * Padding);
         KnownUnit tallest = here.OrderByDescending(TopMm).First();
-        Vector2 anchor = Projection.Project(CenterMm(tallest), TopMm(tallest)) + new Vector2(Projection.CellPixels * 0.22f, -height - 4f);
+        Vector2 anchor = Projection.Project(BodyCenterMm(tallest), TopMm(tallest)) + new Vector2(Projection.CellPixels * 0.22f, -height - 4f);
         Vector2 areaEnd = frame.AreaPosition + frame.AreaSize;
         anchor.X = Mathf.Clamp(anchor.X, frame.AreaPosition.X, Mathf.Max(frame.AreaPosition.X, areaEnd.X - width));
         anchor.Y = Mathf.Clamp(anchor.Y, frame.AreaPosition.Y, Mathf.Max(frame.AreaPosition.Y, areaEnd.Y - height));
@@ -1348,7 +1458,7 @@ internal sealed class BattleBoard
     /// <summary>
     /// Champ de vision d'une unité au sol (MEC-0007), présentation des seules données de son profil : secteur parti de
     /// l'aplomb de ses yeux, tels que le moteur les place (<see cref="BattleRules.ObservationPoint"/> ; LOT-1T v1.1, §4 :
-    /// centre de sa case debout et à genou, vers la tête couché), d'angle <see cref="UnitProfile.FieldOfViewDegrees"/>
+    /// centre de sa case debout et à genou, et couché depuis l'ancrage par la tête), d'angle <see cref="UnitProfile.FieldOfViewDegrees"/>
     /// autour de son orientation et de rayon <see cref="UnitProfile.ViewRangeMm"/>, découpé aux bords de la carte ; voile ambre très
     /// léger, et contour (bords et arc) dans l'ambre du contour de portée de Kowlting. Aucune ligne de vue n'est
     /// calculée : obstacles et unités n'y changent rien, et une unité dans le secteur n'est pas forcément vue (portée
@@ -1362,7 +1472,7 @@ internal sealed class BattleBoard
             return null;
         }
 
-        Vector2 eye = EyeOf(unit)?.GroundMm ?? CenterMm(unit);
+        Vector2 eye = EyeOf(unit)?.GroundMm ?? Projection.CellCenterMm(unit.Position);
         float facing = (int)unit.Orientation * Mathf.Pi / 4f;
         float half = profile.FieldOfViewDegrees * Mathf.Pi / 360f;
         bool full = profile.FieldOfViewDegrees >= 360;

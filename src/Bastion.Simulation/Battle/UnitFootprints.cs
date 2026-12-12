@@ -18,12 +18,14 @@ namespace Bastion.Simulation.Battle;
 /// </summary>
 /// <remarks>
 /// Convention de <c>StepGeometry</c> : x vers l'est, y vers le sud ; le centre de la case (c, l) est en
-/// (c × W, l × W), W étant la largeur de case de la carte. L'unité est centrée sur sa case (1P-Q2) ; ses
-/// demi-dimensions sont des rationnels exacts. Aucune virgule flottante, aucune tolérance.
+/// (c × W, l × W), W étant la largeur de case de la carte. L'unité est ancrée sur sa case de référence (LOT-1T) : le
+/// centre de la case est le pivot de ses rotations, et le centre de son volume en est décalé de
+/// <see cref="UnitBody.ForwardOffsetMm"/> le long de la face (0 debout et à genou, centré comme le voulait 1P-Q2 ; −750
+/// couché). Ses demi-dimensions et son décalage sont des rationnels exacts. Aucune virgule flottante, aucune tolérance.
 /// </remarks>
 internal static class UnitFootprints
 {
-    /// <summary>Polygone exact de l'emprise au repos d'une unité centrée sur <paramref name="cell"/>.</summary>
+    /// <summary>Polygone exact de l'emprise au repos d'une unité ancrée sur <paramref name="cell"/>.</summary>
     internal static ConvexPolygon Polygon(GridPosition cell, Direction orientation, UnitBody body, int cellWidthMm) =>
         Pose(cell, orientation, body, cellWidthMm).ToPolygon();
 
@@ -31,9 +33,18 @@ internal static class UnitFootprints
     internal static bool Overlap(ConvexPolygon first, ConvexPolygon second) =>
         ContactGeometry.Classify(first, second) == StaticRelation.Overlap;
 
-    /// <summary>Emprise orientée d'une unité centrée sur <paramref name="cell"/>.</summary>
+    /// <summary>
+    /// Emprise orientée d'une unité ancrée sur <paramref name="cell"/> : pivot au centre de la case, centre du volume à
+    /// <see cref="UnitBody.ForwardOffsetMm"/> le long de la face, donc décalage du pivot de −ForwardOffsetMm depuis le centre
+    /// du volume (<see cref="Footprint.AroundPivot"/>). Sans décalage, c'est l'emprise centrée d'avant l'ancrage.
+    /// </summary>
     internal static Footprint Pose(GridPosition cell, Direction orientation, UnitBody body, int cellWidthMm) =>
-        new(Center(cell, cellWidthMm), Rational.Of(body.WidthMm, 2), Rational.Of(body.DepthMm, 2), orientation);
+        Footprint.AroundPivot(
+            Center(cell, cellWidthMm),
+            Rational.Of(body.WidthMm, 2),
+            Rational.Of(body.DepthMm, 2),
+            orientation,
+            (Rational)(-(long)body.ForwardOffsetMm));
 
     /// <summary>Centre exact de la case.</summary>
     internal static Vec Center(GridPosition cell, int cellWidthMm) =>
@@ -58,7 +69,7 @@ internal static class UnitFootprints
         ContactGeometry.Classify(first, second) != StaticRelation.Separated;
 
     /// <summary>
-    /// Classe 3 : la rotation de l'emprise centrée sur <paramref name="cell"/>, du cap <paramref name="from"/> au cap
+    /// Classe 3 : la rotation de l'emprise ancrée sur <paramref name="cell"/>, autour du centre de la case, du cap <paramref name="from"/> au cap
     /// <paramref name="to"/> dans le sens donné, chevauche-t-elle l'intérieur de <paramref name="shape"/> ?
     /// </summary>
     internal static bool RotationOverlaps(
@@ -122,13 +133,14 @@ internal static class UnitFootprints
 /// pourrait être chevauché.
 /// </para>
 /// <para>
-/// Justification du préfiltre : tout point intérieur d'une emprise de demi-dimensions a et b est à une distance de son
-/// centre strictement inférieure à R = √(a² + b²) ≤ a + b, donc, sur chaque axe, à moins de a + b du centre. Pendant
-/// une rotation au centre c, l'intérieur reste dans le pavé ouvert de centre c et de demi-côté a + b ; pendant une
-/// translation, dans le pavé ouvert qui englobe les pavés des deux poses extrêmes. Si le pavé fermé du mobile et
-/// celui de l'occupant sont disjoints ou seulement tangents sur un axe, les pavés ouverts sont disjoints, et aucun
-/// chevauchement intérieur n'est possible : le noyau répondrait « libre ». Les bornes sont calculées en entiers, en
-/// demi-millimètres (2a + 2b = largeur + profondeur), sans arrondi.
+/// Justification du préfiltre : tout point intérieur d'une emprise de demi-dimensions a et b, de volume décalé de o
+/// le long de la face, est à une distance du centre de sa case strictement inférieure à √(a² + (b + |o|)²) ≤ a + b + |o|
+/// (distance du pivot au coin le plus éloigné), donc, sur chaque axe, à moins de a + b + |o| de ce centre. Pendant une
+/// rotation autour du centre c de la case, l'intérieur reste dans le pavé ouvert de centre c et de demi-côté
+/// a + b + |o| ; pendant une translation, dans le pavé ouvert qui englobe les pavés des deux poses extrêmes. Si le pavé
+/// fermé du mobile et celui de l'occupant sont disjoints ou seulement tangents sur un axe, les pavés ouverts sont
+/// disjoints, et aucun chevauchement intérieur n'est possible : le noyau répondrait « libre ». Les bornes sont calculées
+/// en entiers, en demi-millimètres (2a + 2b + 2|o| = largeur + profondeur + 2|o|), sans arrondi.
 /// </para>
 /// </remarks>
 internal sealed class UnitOccupants : IStepOccupants
@@ -138,22 +150,22 @@ internal sealed class UnitOccupants : IStepOccupants
     private readonly long _reach;
     private readonly List<Occupant> _occupants;
 
-    /// <param name="occupants">Case, orientation et emprise de chaque occupant, centré sur sa case.</param>
+    /// <param name="occupants">Case, orientation et emprise de chaque occupant, ancré sur sa case.</param>
     /// <param name="body">Emprise de l'unité mobile.</param>
     /// <param name="cellWidthMm">Largeur de case de la carte.</param>
     internal UnitOccupants(IEnumerable<(GridPosition Cell, Direction Orientation, UnitBody Body)> occupants, UnitBody body, int cellWidthMm)
     {
         _body = body;
         _cellWidthMm = cellWidthMm;
-        _reach = (long)body.WidthMm + body.DepthMm;
+        _reach = Reach(body);
         _occupants = occupants
             .Select(occupant => new Occupant(
                 UnitFootprints.Polygon(occupant.Cell, occupant.Orientation, occupant.Body, cellWidthMm),
-                Bounds(occupant.Cell, occupant.Cell, (long)occupant.Body.WidthMm + occupant.Body.DepthMm, cellWidthMm)))
+                Bounds(occupant.Cell, occupant.Cell, Reach(occupant.Body), cellWidthMm)))
             .ToList();
     }
 
-    /// <summary>Classe 3 : aucun chevauchement intérieur pendant la rotation au centre de la case, poses extrêmes comprises.</summary>
+    /// <summary>Classe 3 : aucun chevauchement intérieur pendant la rotation autour du centre de la case, poses extrêmes comprises.</summary>
     public bool RotationIsFree(GridPosition cell, Direction from, Direction to, RotationSense sense)
     {
         int step = sense == RotationSense.Clockwise ? 1 : -1;
@@ -203,9 +215,12 @@ internal sealed class UnitOccupants : IStepOccupants
             || !ContactGeometry.Translate(moving, displacement, occupant.Shape).Overlaps);
     }
 
+    /// <summary>Portée d'une emprise, en demi-millimètres : largeur + profondeur + 2 × |décalage du volume|.</summary>
+    private static long Reach(UnitBody body) => (long)body.WidthMm + body.DepthMm + (2L * Math.Abs((long)body.ForwardOffsetMm));
+
     /// <summary>
-    /// Pavé, en demi-millimètres, qui contient toute emprise de portée <paramref name="reach"/> (largeur + profondeur)
-    /// centrée sur un point du segment qui joint les centres des deux cases.
+    /// Pavé, en demi-millimètres, qui contient toute emprise de portée <paramref name="reach"/> (<see cref="Reach"/>)
+    /// ancrée sur un point du segment qui joint les centres des deux cases.
     /// </summary>
     private static Box2 Bounds(GridPosition first, GridPosition second, long reach, int cellWidthMm)
     {

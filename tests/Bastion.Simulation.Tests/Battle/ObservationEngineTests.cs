@@ -10,7 +10,10 @@ namespace Bastion.Simulation.Tests.Battle;
 /// (M7-C03), rotation volontaire (M7-C04), découverte et interruption de la marche (M7-C08) et non-fuite (M7-C10). Les
 /// critères d'acceptation du mandat relèvent des tests d'acceptation, écrits par un agent distinct. Cases de 1 500 mm ;
 /// repère : colonne vers l'est, ligne vers le sud ; profil d'essai « fantassin » du contrat (§2) : yeux à 1 650, 1 050
-/// et 350 mm, champ de 90°, portée de 18 000 mm, 1 TU par huitième de tour.
+/// et 350 mm, champ de 90°, portée de 18 000 mm, 1 TU par huitième de tour. Couché, le gabarit de 600 × 1 800 × 500 mm
+/// est ancré par la tête (décision du propriétaire du 12 décembre 2026) : centre du volume 750 mm derrière le centre de la
+/// case, œil 750 mm devant le centre du volume, donc au-dessus du centre de la case, où il était avec le volume centré
+/// de la première rédaction.
 /// </summary>
 public class ObservationEngineTests
 {
@@ -21,7 +24,7 @@ public class ObservationEngineTests
         "fantassin",
         new PostureShape(new UnitBody(600m, 600m, 1800m), 1650),
         new PostureShape(new UnitBody(600m, 600m, 1200m), 1050),
-        new PostureShape(new UnitBody(600m, 1800m, 500m), 350),
+        new PostureShape(new UnitBody(600m, 1800m, 500m, -750m), 350, 750),
         90,
         18000,
         1,
@@ -285,9 +288,10 @@ public class ObservationEngineTests
     /// Carte de 10 × 6 avec une caisse de 1 300 mm en (4,2). P1 (3,2) E voit H1 (9,2) W par-dessus la caisse, et H1 la
     /// voit ; agenouillées, ni l'une ni l'autre ne verrait plus. P2 n'a que 3 TU ; P3 (1,4) W a, à 50 mm à l'est, H2
     /// cachée, de 2 300 mm de large ; P4 (1,1) W a, à 50 mm à l'est, un corps caché (H3, en (2,1)) de 2 300 mm de long, couché dans le sens
-    /// de son orientation (E) ; P3 et P4, couchées, s'étendent de 900 mm de part et d'autre de leur centre dans le sens de
-    /// leur orientation, donc vers l'est, sans voir ce qui est derrière elles ; P5 a un profil dont le volume couché, de
-    /// 1 600 mm de long, déborde de la carte en (9,0) ; P6 n'a pas de profil ; P7 est inapte.
+    /// de son orientation (E) ; P3 et P4, couchées face à l'ouest (gabarit ancré par la tête), s'étendent de 150 mm devant le
+    /// centre de leur case à 1 650 mm derrière, donc vers l'est, l'œil au-dessus du centre de leur case, sans voir ce qui est
+    /// derrière elles ; P5 a un profil dont le volume couché d'essai, centré, de 1 600 mm de long, déborde de la carte en
+    /// (9,0) ; P6 n'a pas de profil ; P7 est inapte.
     /// </summary>
     private static BattleState PostureBattle(UnitProfile? p2Profile = null, int p2Energy = 100) => Battle(
         new TacticalMapBuilder(10, 6, 1500m).Block(At(4, 2), 1300).Build(),
@@ -295,7 +299,7 @@ public class ObservationEngineTests
             Soldier("P1", Side.Player, 3, 2, Direction.E),
             Soldier("P2", Side.Player, 6, 5, Direction.S, profile: p2Profile, tu: 3, energy: p2Energy),
             Soldier("P3", Side.Player, 1, 4, Direction.W),
-            Soldier("P4", Side.Player, 1, 1, Direction.W), // (1,1) : gabarit couché de 1 800 mm, en (0,0) P4 couchée sortirait de la carte
+            Soldier("P4", Side.Player, 1, 1, Direction.W), // couchée, ancrée par la tête : de x = 1 350 (tête) à 3 150 (pieds), sur H3 (x ≥ 1 850)
             Soldier("P5", Side.Player, 9, 0, Direction.N, profile: Infantry with { TypeName = "grand", Prone = new PostureShape(new UnitBody(600m, 1600m, 500m), 350) }),
             Lump("P6", Side.Player, UnitCondition.ConsciousFit, 7, 3, Direction.N, Standing),
             Soldier("P7", Side.Player, 8, 5, Direction.S, condition: UnitCondition.ConsciousUnfit),

@@ -54,10 +54,14 @@ internal static class BattleScenarios
     /// <summary>
     /// Unité couchée, consciente ou non (corps compris) : 600 mm de large, 1 800 mm de long dans le sens de son orientation
     /// (A8), 500 mm de haut, comme le profil couché du fantassin (proposition expérimentale confirmée par le propriétaire
-    /// le 12 décembre 2026, dernières observations du LOT-1T, §1). Le corps n'est pas raccourci pour tenir dans sa case :
-    /// il en dépasse, et un corps ne se pose pas à moins de 900 mm du bord de la carte dans le sens de sa longueur.
+    /// le 12 décembre 2026, dernières observations du LOT-1T, §1). Le corps n'est pas raccourci pour tenir dans sa case.
+    /// Il est ancré par la tête (décision du propriétaire du 12 décembre 2026, étude de l'ancrage) : la case de l'unité est
+    /// celle de sa tête ; le centre du volume est 750 mm derrière le centre de la case (décalage de −750 mm), et le corps
+    /// s'étend sur la case voisine opposée à sa face (case arrière). Le volume doit tenir dans la carte, hors obstacle fixe,
+    /// ce que le moteur vérifie à la création. Chaque couché des scénarios a été relu ainsi ; aucun n'a eu à être déplacé
+    /// (README du client).
     /// </summary>
-    private static readonly UnitBody Lying = new(600m, 1800m, 500m);
+    private static readonly UnitBody Lying = new(600m, 1800m, 500m, -750m);
     private static readonly UnitBody Wide = new(2400m, 600m, 1800m);
     private static readonly UnitBody Long = new(1500m, 600m, 1800m);
 

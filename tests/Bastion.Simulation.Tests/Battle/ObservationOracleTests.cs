@@ -247,8 +247,10 @@ public class ObservationOracleTests
     /// <summary>
     /// Points visés (M7-C02) : centre du dessus, centre à mi-hauteur, quatre coins du dessus du volume orienté ; orienté
     /// au nord-est, un soldat de 600 × 600 a ses coins sur les axes, à 300√2 du centre (calcul exact dans ℚ(√2)). L'œil est
-    /// à la hauteur des yeux de la posture : sur l'axe debout ; couché, à la tête, 750 mm devant le centre le long de la face
-    /// (M7-C02 modifiée par le mandat LOT-1T v1.1, §4 ; adaptation de l'assertion qui l'attendait sur l'axe).
+    /// à la hauteur des yeux de la posture : sur l'axe debout ; couché, à la tête, 750 mm devant le centre du volume le long
+    /// de la face (M7-C02 modifiée par le mandat LOT-1T v1.1, §4). Ancrage du couché par la tête (décision du propriétaire du
+    /// 12 décembre 2026) : le centre du volume couché est 750 mm derrière le centre de la case, si bien que l'œil est au
+    /// centre de la case et que les centres visés (dessus, mi-hauteur) sont ceux du volume, 750 mm en arrière.
     /// </summary>
     [Fact]
     public void AimPointsAndEye_FollowPostureAndOrientation_Exactly()
@@ -269,15 +271,20 @@ public class ObservationOracleTests
         Assert.Equal(new Point3(1500, 3000, 900).ToString(), points[1].Position.ToString());
         Assert.Equal(new Point3(1500, 3000, 1650).ToString(), oracle.Eye(soldier).ToString());
 
-        // Face NE, la face est (√2/2 ; −√2/2) : 750 mm le long d'elle donnent (375√2 ; −375√2).
-        Surd head = new(Rational.Zero, 375);
-        Assert.Equal(new Point3(1500 + head, 3000 - head, 350).ToString(), oracle.Eye(soldier.InPosture(Posture.Prone)).ToString());
-        Assert.Equal(new Point3(1500, 3000, 250).ToString(), oracle.AimPoints(soldier.InPosture(Posture.Prone))[1].Position.ToString());
+        // Face NE, la face est (√2/2 ; −√2/2) : 750 mm le long d'elle donnent (375√2 ; −375√2). Couché ancré, centre du
+        // volume = centre de la case − 750·face = (1 500 − 375√2 ; 3 000 + 375√2) ; œil = centre du volume + 750·face =
+        // centre de la case (1 500 ; 3 000), à 350 mm ; mi-hauteur = centre du volume, à 250 mm.
+        Surd back = new(Rational.Zero, 375);
+        ObservedUnit lying = soldier.InPosture(Posture.Prone);
+        Assert.Equal(-750, lying.ForwardOffsetMm);
+        Assert.Equal(new Point3(1500, 3000, 350).ToString(), oracle.Eye(lying).ToString());
+        Assert.Equal(new Point3(1500 - back, 3000 + back, 250).ToString(), oracle.AimPoints(lying)[1].Position.ToString());
     }
 
     /// <summary>
     /// Contact (M7-C07) : un volume large de 2 400 mm touche exactement le soldat de la case voisine (bords à 1 200 et
-    /// 1 200 mm) ; deux soldats voisins ne se touchent pas ; un corps recouvert est touché.
+    /// 1 200 mm) ; deux soldats voisins ne se touchent pas ; un corps recouvert est touché (couché face N, ancré par la
+    /// tête : y ∈ [1 350 ; 3 150], sous le volume large, y ∈ [1 200 ; 1 800]).
     /// </summary>
     [Fact]
     public void Contact_ClosedFootprintsMeet()
@@ -286,7 +293,7 @@ public class ObservationOracleTests
         ObservedUnit wide = Unit("W", Side.Player, 1, 1, Direction.N, 2400, 600, 1800, null);
         ObservedUnit soldier = Unit("S", Side.Hostile, 2, 1, Direction.N, 600, 600, 1800, null);
         ObservedUnit other = Unit("O", Side.Hostile, 0, 0, Direction.N, 600, 600, 1800, null);
-        ObservedUnit corpse = Unit("C", Side.Hostile, 1, 1, Direction.N, 600, 1800, 500, null) with { Condition = UnitCondition.Dead };
+        ObservedUnit corpse = Unit("C", Side.Hostile, 1, 1, Direction.N, 600, 1800, 500, null) with { Condition = UnitCondition.Dead, ForwardOffsetMm = -750 };
         Assert.True(oracle.Touch(wide, soldier));
         Assert.False(oracle.Touch(soldier, other));
         Assert.True(oracle.Touch(wide, corpse));
@@ -367,7 +374,8 @@ public class ObservationOracleTests
 
     /// <summary>
     /// Objectifs 2, 3 et 8 : P1 marche vers (11,1) par dix pas est (chemin rectiligne, seul chemin de coût minimal, 40 TU).
-    /// Après le pas 0, il voit ensemble N1 (Neutre) et le corps C1 (C1 est en (14,1) : gabarit couché de 1 800 mm, hors du bord de la carte) ; après le pas 6, en (8,1), H1 derrière l'angle
+    /// Après le pas 0, il voit ensemble N1 (Neutre) et le corps C1 (C1 est en (15,1), face à l'est : couché ancré par la tête,
+    /// son corps s'étend vers l'ouest sur (14,1) ; plus près, en (14,1), P1 le verrait dès la création) ; après le pas 6, en (8,1), H1 derrière l'angle
     /// nord-est de la ferme, franchement (la ligne du centre de H1 passe à 250 mm à l'est de l'angle, en (13 000, 2 250)).
     /// H4, couché derrière le muret, reste franchement caché à chaque pas ; agenouillé, il serait vu dès (7,1).
     /// </summary>

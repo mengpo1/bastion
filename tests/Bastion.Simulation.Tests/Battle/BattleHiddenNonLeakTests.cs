@@ -41,7 +41,7 @@ public class BattleHiddenNonLeakTests
         Soldier("P3", 4, 1, E, Kneeling, posture: Posture.Kneeling),
         Soldier("P4", 0, 0, E, resources: Fixed(10, 100)),
         Foe("D", 6, 4, W),
-        Corpse("N", 6, 1, N), // (6,1) : gabarit couché de 1 800 mm, en (6,0) le corps sortirait de la carte
+        Corpse("N", 6, 1, N), // (6,1) : gabarit couché de 1 800 mm ancré par la tête, face au nord, de y = 1 350 à 3 150
     ];
 
     /// <summary>
