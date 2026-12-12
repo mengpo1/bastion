@@ -25,7 +25,7 @@ public class BattleHiddenDevelopmentTests(ITestOutputHelper output)
     /// infranchissables (2,0) à (5,0) et (2,2) à (5,2) : couloir sur la ligne 1, de la colonne 2 à la colonne 5.
     /// Joueur : P1 (1,1) E, P2 (0,4) E avec 24 TU, P3 (7,5) S, P4 (5,3) E, debout ; P5 (0,2) N, agenouillé. Cachées :
     /// H1 (4,1), garde du couloir ; H2 (7,4), 2 400 × 600 mm orientée E, au contact de P3 ; H3 (0,3) ; N1 (1,3),
-    /// consciente inapte ; N2 (2,4), corps couché de 600 × 1 200 mm orienté N (long dans le sens de son orientation).
+    /// consciente inapte ; N2 (2,4), corps couché de 600 × 1 800 mm orienté N (long dans le sens de son orientation).
     /// Déclarée : H4 (3,5), 2 400 × 600 mm
     /// orientée E.
     /// </summary>
@@ -187,7 +187,7 @@ public class BattleHiddenDevelopmentTests(ITestOutputHelper output)
 
         Assert.Equal("N2:FirstTranslation", Names(walk.Steps[1].Encountered));
         KnownUnit corpse = walk.Steps[1].Encountered[0].Unit;
-        Assert.Equal((UnitCondition.Dead, At(2, 4), Direction.N, 600, 1200), (corpse.Condition, corpse.Position, corpse.Orientation, corpse.WidthMm, corpse.DepthMm));
+        Assert.Equal((UnitCondition.Dead, At(2, 4), Direction.N, 600, 1800), (corpse.Condition, corpse.Position, corpse.Orientation, corpse.WidthMm, corpse.DepthMm));
         Assert.Null(corpse.Resources);
         Assert.Equal([KnowledgeBasis.Encounter], corpse.Bases);
 

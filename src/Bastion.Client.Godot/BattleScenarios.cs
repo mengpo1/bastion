@@ -52,10 +52,12 @@ internal static class BattleScenarios
     private static readonly UnitBody Standing = new(600m, 600m, 1800m);
     private static readonly UnitBody Kneeling = new(600m, 600m, 1200m);
     /// <summary>
-    /// Unité couchée, consciente ou non (corps compris) : 600 mm de large, 1 200 mm de long dans le sens de son orientation
-    /// (A8), 500 mm de haut, comme le profil couché du fantassin (décision du propriétaire du 12 décembre 2026).
+    /// Unité couchée, consciente ou non (corps compris) : 600 mm de large, 1 800 mm de long dans le sens de son orientation
+    /// (A8), 500 mm de haut, comme le profil couché du fantassin (proposition expérimentale confirmée par le propriétaire
+    /// le 12 décembre 2026, dernières observations du LOT-1T, §1). Le corps n'est pas raccourci pour tenir dans sa case :
+    /// il en dépasse, et un corps ne se pose pas à moins de 900 mm du bord de la carte dans le sens de sa longueur.
     /// </summary>
-    private static readonly UnitBody Lying = new(600m, 1200m, 500m);
+    private static readonly UnitBody Lying = new(600m, 1800m, 500m);
     private static readonly UnitBody Wide = new(2400m, 600m, 1800m);
     private static readonly UnitBody Long = new(1500m, 600m, 1800m);
 
@@ -130,7 +132,7 @@ internal static class BattleScenarios
         Unit("H4", Side.Hostile, UnitCondition.Unconscious, Posture.Prone, 6, 3, Direction.N, Lying, 0, 0),
         Unit("H5", Side.Hostile, UnitCondition.ConsciousFit, Posture.Standing, 4, 0, Direction.N, Long, 60, 100),
         Unit("N1", Side.Neutral, UnitCondition.ConsciousFit, Posture.Standing, 7, 5, Direction.W, Standing, 60, 100),
-        Unit("N2", Side.Neutral, UnitCondition.Dead, Posture.Prone, 0, 0, Direction.SE, Lying, 0, 0),
+        Unit("N2", Side.Neutral, UnitCondition.Dead, Posture.Prone, 1, 1, Direction.SE, Lying, 0, 0),
         Unit("N3", Side.Neutral, UnitCondition.ConsciousFit, Posture.Standing, 5, 0, Direction.N, Long, 60, 100),
     ];
 

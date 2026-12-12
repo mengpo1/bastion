@@ -216,8 +216,8 @@ internal sealed class BattleBoard
     private const float ProneBodyShare = 0.62f;
 
     // Tête d'une unité couchée (LOT-1T v1.1, §4) : 150 mm de rayon, centrée sur l'œil du moteur quand la vue le donne ;
-    // pour le gabarit couché de 600 × 1 200 × 500 (yeux à 350 mm, 450 mm devant le centre), elle reste dans le volume :
-    // 450 + 150 = 600, le bout du corps, et 350 + 150 = 500, son sommet. Sans œil connu (autre camp, unité sans profil),
+    // pour le gabarit couché de 600 × 1 800 × 500 (yeux à 350 mm, 750 mm devant le centre ; dernières observations du
+    // LOT-1T), elle reste dans le volume : 750 + 150 = 900, le bout du corps, et 350 + 150 = 500, son sommet. Sans œil connu (autre camp, unité sans profil),
     // même rayon, au bout du corps du côté de la face et sous son sommet, ce qui coïncide avec l'œil pour ce gabarit.
     private const float ProneHeadRadiusMm = 150f;
 

@@ -21,7 +21,7 @@ public class ObservationEngineTests
         "fantassin",
         new PostureShape(new UnitBody(600m, 600m, 1800m), 1650),
         new PostureShape(new UnitBody(600m, 600m, 1200m), 1050),
-        new PostureShape(new UnitBody(600m, 1200m, 500m), 350),
+        new PostureShape(new UnitBody(600m, 1800m, 500m), 350),
         90,
         18000,
         1,
@@ -191,7 +191,7 @@ public class ObservationEngineTests
                 Lump("P1", Side.Player, UnitCondition.ConsciousFit, 1, 1, Direction.N, Standing),
                 Lump("H1", Side.Hostile, UnitCondition.ConsciousFit, 2, 1, Direction.N, Wide),
                 Soldier("P2", Side.Player, 1, 4, Direction.E),
-                Soldier("H2", Side.Hostile, 6, 4, Direction.N, Posture.Prone, UnitCondition.Dead),
+                Soldier("H2", Side.Hostile, 6, 4, Direction.E, Posture.Prone, UnitCondition.Dead), // E : gabarit couché de 1 800 mm, N sortirait de la carte par la ligne 4
             ]);
         Assert.Equal("H1[Contact] H2[Sight]", Known(other));
         Assert.Equal("P1[Contact]", Known(other, Side.Hostile));
@@ -284,8 +284,8 @@ public class ObservationEngineTests
     /// <summary>
     /// Carte de 10 × 6 avec une caisse de 1 300 mm en (4,2). P1 (3,2) E voit H1 (9,2) W par-dessus la caisse, et H1 la
     /// voit ; agenouillées, ni l'une ni l'autre ne verrait plus. P2 n'a que 3 TU ; P3 (1,4) W a, à 50 mm à l'est, H2
-    /// cachée, de 2 300 mm de large ; P4 (0,0) W a, à 50 mm à l'est, un corps caché de 2 300 mm de long, couché dans le sens
-    /// de son orientation (E) ; P3 et P4, couchées, s'étendent de 600 mm de part et d'autre de leur centre dans le sens de
+    /// cachée, de 2 300 mm de large ; P4 (1,1) W a, à 50 mm à l'est, un corps caché (H3, en (2,1)) de 2 300 mm de long, couché dans le sens
+    /// de son orientation (E) ; P3 et P4, couchées, s'étendent de 900 mm de part et d'autre de leur centre dans le sens de
     /// leur orientation, donc vers l'est, sans voir ce qui est derrière elles ; P5 a un profil dont le volume couché, de
     /// 1 600 mm de long, déborde de la carte en (9,0) ; P6 n'a pas de profil ; P7 est inapte.
     /// </summary>
@@ -295,13 +295,13 @@ public class ObservationEngineTests
             Soldier("P1", Side.Player, 3, 2, Direction.E),
             Soldier("P2", Side.Player, 6, 5, Direction.S, profile: p2Profile, tu: 3, energy: p2Energy),
             Soldier("P3", Side.Player, 1, 4, Direction.W),
-            Soldier("P4", Side.Player, 0, 0, Direction.W),
+            Soldier("P4", Side.Player, 1, 1, Direction.W), // (1,1) : gabarit couché de 1 800 mm, en (0,0) P4 couchée sortirait de la carte
             Soldier("P5", Side.Player, 9, 0, Direction.N, profile: Infantry with { TypeName = "grand", Prone = new PostureShape(new UnitBody(600m, 1600m, 500m), 350) }),
             Lump("P6", Side.Player, UnitCondition.ConsciousFit, 7, 3, Direction.N, Standing),
             Soldier("P7", Side.Player, 8, 5, Direction.S, condition: UnitCondition.ConsciousUnfit),
             Soldier("H1", Side.Hostile, 9, 2, Direction.W),
             Lump("H2", Side.Hostile, UnitCondition.ConsciousFit, 2, 4, Direction.N, new UnitBody(2300m, 600m, 1800m)),
-            Lump("H3", Side.Hostile, UnitCondition.Dead, 1, 0, Direction.E, new UnitBody(600m, 2300m, 500m), Posture.Prone),
+            Lump("H3", Side.Hostile, UnitCondition.Dead, 2, 1, Direction.E, new UnitBody(600m, 2300m, 500m), Posture.Prone),
         ]);
 
     [Fact]

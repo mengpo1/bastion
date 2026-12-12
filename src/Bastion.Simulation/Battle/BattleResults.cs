@@ -259,9 +259,20 @@ public sealed class UnitActionResult
 
     /// <summary>
     /// Compte rendu, en français, suivi des événements de connaissance (révélations par blocage, rencontres, repérages par
-    /// la vue, contacts, disparitions). Il ne cite que des unités que la règle révèle ou que le Joueur connaissait.
+    /// la vue, contacts, disparitions). Il ne cite que des unités que la règle révèle ou que le Joueur connaissait. C'est
+    /// <see cref="Lines"/> joint par une espace.
     /// </summary>
-    public string Message
+    public string Message => string.Join(" ", Lines);
+
+    /// <summary>
+    /// Le même <see cref="Message"/>, découpé en lignes sans rien changer à son texte ni à son ordre (mandat LOT-1T,
+    /// dernières observations, §3) : le compte rendu de l'action, puis un événement de connaissance par ligne
+    /// (<see cref="Events"/>) ; le compte rendu seul pour une commande refusée.
+    /// </summary>
+    public IReadOnlyList<string> Lines => Refusal != BattleCommandRefusal.None ? [Report] : [Report, .. Events];
+
+    /// <summary>Compte rendu de l'action, sans ses événements de connaissance.</summary>
+    private string Report
     {
         get
         {
@@ -297,7 +308,7 @@ public sealed class UnitActionResult
                     : $"{Unit} tourne vers {RequestedOrientation}, {(Rotation == RotationSense.Clockwise ? "sens horaire" : "sens antihoraire")} ; "
                         + $"coût : {Cost!.Value.Tu} TU.",
             };
-            return text + string.Concat(Events.Select(sentence => " " + sentence));
+            return text;
         }
     }
 
@@ -613,23 +624,37 @@ public sealed class WalkResult
     /// Compte rendu, en français ; les coûts sont ceux que le moteur a débités. Une interruption (M7-C08) remplace le
     /// compte rendu de l'ordre de MEC-0003. Les événements de connaissance (révélations par blocage, rencontres, repérages
     /// par la vue, disparitions) s'ajoutent à la fin, pas par pas ; sans événement, le texte est celui de la tranche I2.
+    /// C'est <see cref="Lines"/> joint par une espace.
     /// </summary>
-    public string Message
+    public string Message => string.Join(" ", Lines);
+
+    /// <summary>
+    /// Le même <see cref="Message"/>, découpé en lignes sans rien changer à son texte ni à son ordre (mandat LOT-1T,
+    /// dernières observations, §3) : le compte rendu de l'ordre, puis un événement de connaissance par ligne, pas par pas
+    /// (<see cref="WalkStepReport.Events"/>) ; le compte rendu seul pour un ordre refusé.
+    /// </summary>
+    public IReadOnlyList<string> Lines
     {
         get
         {
             if (Order?.Execution is not PathOutcome execution)
             {
-                return Refusal == BattleCommandRefusal.Suspended
-                    ? $"Ordre de marche de {Unit} refusé. {BattleRules.SuspendedMessage}"
-                    : $"Ordre de marche de {Unit} vers {Destination} refusé : {BattleRules.RefusalReason(Refusal)}.";
+                return
+                [
+                    Refusal == BattleCommandRefusal.Suspended
+                        ? $"Ordre de marche de {Unit} refusé. {BattleRules.SuspendedMessage}"
+                        : $"Ordre de marche de {Unit} vers {Destination} refusé : {BattleRules.RefusalReason(Refusal)}.",
+                ];
             }
 
             StepOutcome[] done = execution.Steps.Where(step => step.Accepted).ToArray();
             int tu = done.Sum(step => step.Cost!.Value.Tu);
             int energy = done.Sum(step => step.Cost!.Value.Energy);
-            return $"{Unit} : {Interruption?.Message ?? Order.Message} Pas exécutés : {done.Length} ; coût : {tu} TU, {energy} d'énergie."
-                + string.Concat(Steps.Select(step => step.KnowledgeEvents));
+            return
+            [
+                $"{Unit} : {Interruption?.Message ?? Order.Message} Pas exécutés : {done.Length} ; coût : {tu} TU, {energy} d'énergie.",
+                .. Steps.SelectMany(step => step.Events),
+            ];
         }
     }
 }
@@ -709,39 +734,46 @@ public sealed record WalkStepReport(
     public string Message => Outcome.Message + KnowledgeEvents;
 
     /// <summary>
-    /// Événements de connaissance du pas, en phrases précédées chacune d'une espace, ou chaîne vide. Ils ne citent que
-    /// des unités que la règle révèle ou que le Joueur connaissait.
+    /// Événements de connaissance du pas, en phrases précédées chacune d'une espace, ou chaîne vide : <see cref="Events"/>
+    /// tels que <see cref="Message"/> les écrit.
     /// </summary>
-    internal string KnowledgeEvents
+    internal string KnowledgeEvents => string.Concat(Events.Select(sentence => " " + sentence));
+
+    /// <summary>
+    /// Événements de connaissance du pas, une phrase chacun, dans l'ordre où <see cref="Message"/> les écrit
+    /// (révélations par blocage, rencontres par portion, repérages par la vue, disparitions) ; vide sans événement. Ils
+    /// ne citent que des unités que la règle révèle ou que le Joueur connaissait.
+    /// </summary>
+    public IReadOnlyList<string> Events
     {
         get
         {
             int number = Index + 1;
-            var text = new System.Text.StringBuilder();
+            var sentences = new List<string>();
             if (RevealedByObstruction.Count > 0)
             {
-                text.Append($" Pas {number} : {Names(RevealedByObstruction.Select(unit => unit.Unit.Id))} "
+                sentences.Add($"Pas {number} : {Names(RevealedByObstruction.Select(unit => unit.Unit.Id))} "
                     + $"{Agreed("révélée", RevealedByObstruction.Count)} par blocage ({Label(RevealedByObstruction[0].Portion)}).");
             }
 
             foreach (IGrouping<StepPortion, RevealedUnit> portion in Encountered.GroupBy(unit => unit.Portion).OrderBy(group => group.Key))
             {
-                text.Append($" Pas {number} : {Names(portion.Select(unit => unit.Unit.Id))} "
+                sentences.Add($"Pas {number} : {Names(portion.Select(unit => unit.Unit.Id))} "
                     + $"{Agreed("rencontrée", portion.Count())} ({Label(portion.Key)}).");
             }
 
             if (Sighted.Count > 0)
             {
-                text.Append($" Pas {number} : {Names(Sighted.Select(unit => unit.Id))} {Agreed("repérée", Sighted.Count)} (vue).");
+                sentences.Add($"Pas {number} : {Names(Sighted.Select(unit => unit.Id))} {Agreed("repérée", Sighted.Count)} (vue).");
             }
 
             if (Disappeared.Count > 0)
             {
-                text.Append($" Pas {number} : {Names(Disappeared)} "
+                sentences.Add($"Pas {number} : {Names(Disappeared)} "
                     + $"{(Disappeared.Count > 1 ? "ne sont plus visibles" : "n'est plus visible")}.");
             }
 
-            return text.ToString();
+            return sentences;
         }
     }
 

@@ -247,7 +247,7 @@ public class ObservationOracleTests
     /// <summary>
     /// Points visés (M7-C02) : centre du dessus, centre à mi-hauteur, quatre coins du dessus du volume orienté ; orienté
     /// au nord-est, un soldat de 600 × 600 a ses coins sur les axes, à 300√2 du centre (calcul exact dans ℚ(√2)). L'œil est
-    /// à la hauteur des yeux de la posture : sur l'axe debout ; couché, à la tête, 450 mm devant le centre le long de la face
+    /// à la hauteur des yeux de la posture : sur l'axe debout ; couché, à la tête, 750 mm devant le centre le long de la face
     /// (M7-C02 modifiée par le mandat LOT-1T v1.1, §4 ; adaptation de l'assertion qui l'attendait sur l'axe).
     /// </summary>
     [Fact]
@@ -269,8 +269,8 @@ public class ObservationOracleTests
         Assert.Equal(new Point3(1500, 3000, 900).ToString(), points[1].Position.ToString());
         Assert.Equal(new Point3(1500, 3000, 1650).ToString(), oracle.Eye(soldier).ToString());
 
-        // Face NE, la face est (√2/2 ; −√2/2) : 450 mm le long d'elle donnent (225√2 ; −225√2).
-        Surd head = new(Rational.Zero, 225);
+        // Face NE, la face est (√2/2 ; −√2/2) : 750 mm le long d'elle donnent (375√2 ; −375√2).
+        Surd head = new(Rational.Zero, 375);
         Assert.Equal(new Point3(1500 + head, 3000 - head, 350).ToString(), oracle.Eye(soldier.InPosture(Posture.Prone)).ToString());
         Assert.Equal(new Point3(1500, 3000, 250).ToString(), oracle.AimPoints(soldier.InPosture(Posture.Prone))[1].Position.ToString());
     }
@@ -286,7 +286,7 @@ public class ObservationOracleTests
         ObservedUnit wide = Unit("W", Side.Player, 1, 1, Direction.N, 2400, 600, 1800, null);
         ObservedUnit soldier = Unit("S", Side.Hostile, 2, 1, Direction.N, 600, 600, 1800, null);
         ObservedUnit other = Unit("O", Side.Hostile, 0, 0, Direction.N, 600, 600, 1800, null);
-        ObservedUnit corpse = Unit("C", Side.Hostile, 1, 1, Direction.N, 600, 1200, 500, null) with { Condition = UnitCondition.Dead };
+        ObservedUnit corpse = Unit("C", Side.Hostile, 1, 1, Direction.N, 600, 1800, 500, null) with { Condition = UnitCondition.Dead };
         Assert.True(oracle.Touch(wide, soldier));
         Assert.False(oracle.Touch(soldier, other));
         Assert.True(oracle.Touch(wide, corpse));
@@ -367,15 +367,15 @@ public class ObservationOracleTests
 
     /// <summary>
     /// Objectifs 2, 3 et 8 : P1 marche vers (11,1) par dix pas est (chemin rectiligne, seul chemin de coût minimal, 40 TU).
-    /// Après le pas 0, il voit N1 (Neutre) ; après le pas 1, le corps C1 ; après le pas 6, en (8,1), H1 derrière l'angle
+    /// Après le pas 0, il voit ensemble N1 (Neutre) et le corps C1 (C1 est en (14,1) : gabarit couché de 1 800 mm, hors du bord de la carte) ; après le pas 6, en (8,1), H1 derrière l'angle
     /// nord-est de la ferme, franchement (la ligne du centre de H1 passe à 250 mm à l'est de l'angle, en (13 000, 2 250)).
-    /// H4, couché derrière le muret, reste franchement caché à chaque pas ; agenouillé, il serait vu dès (6,1).
+    /// H4, couché derrière le muret, reste franchement caché à chaque pas ; agenouillé, il serait vu dès (7,1).
     /// </summary>
     [Fact]
-    public void Scenario_Objectives2_3_8_P1AlongTheFarm_SeesN1ThenC1ThenH1BehindTheCorner()
+    public void Scenario_Objectives2_3_8_P1AlongTheFarm_SeesN1AndC1ThenH1BehindTheCorner()
     {
         ObservedUnit[] units = Start;
-        string[] expected = ["N1", "C1 N1", "C1 N1", "C1 N1", "C1 N1", "C1 N1", "C1 H1 N1"];
+        string[] expected = ["C1 N1", "C1 N1", "C1 N1", "C1 N1", "C1 N1", "C1 N1", "C1 H1 N1"];
         for (int step = 0; step < expected.Length; step++)
         {
             int column = 2 + step;
@@ -388,7 +388,7 @@ public class ObservationOracleTests
             }
 
             Assert.True(FirmlyHidden(units, Side.Player, "H4"), $"pas {step} : H4");
-            Assert.Equal(column >= 6, Thick.SeesFirmly(Get(units, "P1"), Get(units, "H4").InPosture(Posture.Kneeling)));
+            Assert.Equal(column >= 7, Thick.SeesFirmly(Get(units, "P1"), Get(units, "H4").InPosture(Posture.Kneeling)));
         }
 
         Assert.All(Exact.Expect(units)[Side.Player].Values, sources => Assert.Equal(new ExpectedSources(true, false), sources));

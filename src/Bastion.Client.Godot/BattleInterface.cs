@@ -567,9 +567,9 @@ internal sealed class BattleInterface
         ApplyEventView();
     }
 
-    /// <summary>Journal du Joueur pour le bandeau d'événements (les mêmes lignes que le journal de débogage), le plus récent en premier.</summary>
-    internal void ShowHistory(IReadOnlyList<string> journal) =>
-        HistoryText.Text = journal.Count == 0 ? "(aucun événement)" : string.Join("\n", journal.Reverse());
+    /// <summary>Journal du Joueur pour le bandeau d'événements (les mêmes lignes que le journal de débogage), une ligne par événement, l'entrée la plus récente en premier, les lignes d'une entrée dans l'ordre du moteur.</summary>
+    internal void ShowHistory(IReadOnlyList<IReadOnlyList<string>> journal) =>
+        HistoryText.Text = journal.Count == 0 ? "(aucun événement)" : string.Join("\n", journal.Reverse().SelectMany(lines => lines));
 
     /// <summary>
     /// Bandeau d'événements d'une nouvelle commande : replié, il montre de nouveau les événements et non le journal, et son

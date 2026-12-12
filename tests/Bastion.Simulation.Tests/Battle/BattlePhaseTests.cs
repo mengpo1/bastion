@@ -27,20 +27,21 @@ public class BattlePhaseTests
     /// <summary>
     /// Scénario des cycles : chaque camp a des unités de chaque état. Le Joueur : P1 apte, P2 inapte, P3 inconsciente,
     /// P4 morte ; Hostile : H1 apte, H2 inapte, H3 morte ; Neutre : N1 apte (ou inapte), N2 inconsciente. Les
-    /// conscientes partent de 0 TU et 0 d'énergie, les autres de 5 et 5.
+    /// conscientes partent de 0 TU et 0 d'énergie, les autres de 5 et 5. Gabarit couché de 1 800 mm : les corps sont orientés
+    /// à l'est, et la carte compte une colonne et une ligne de plus, pour que le corps de N2, en dernière colonne, tienne.
     /// </summary>
     private static BattleScenario Cycles(UnitCondition n1 = UnitCondition.ConsciousFit) => Scenario(
-        OpenMap(5, 2),
+        OpenMap(6, 3),
         [
             Unit("P1", Side.Player, UnitCondition.ConsciousFit, 0, 0, resources: Small(0, 0)),
             Unit("P2", Side.Player, UnitCondition.ConsciousUnfit, 1, 0, resources: Small(0, 0)),
-            Unit("P3", Side.Player, UnitCondition.Unconscious, 2, 0, posture: Posture.Prone, body: Prone, resources: Small(5, 5)),
-            Unit("P4", Side.Player, UnitCondition.Dead, 3, 0, posture: Posture.Prone, body: Prone, resources: Small(5, 5)),
+            Unit("P3", Side.Player, UnitCondition.Unconscious, 2, 0, orientation: Direction.E, posture: Posture.Prone, body: Prone, resources: Small(5, 5)),
+            Unit("P4", Side.Player, UnitCondition.Dead, 3, 0, orientation: Direction.E, posture: Posture.Prone, body: Prone, resources: Small(5, 5)),
             Unit("H1", Side.Hostile, UnitCondition.ConsciousFit, 0, 1, resources: Small(0, 0)),
             Unit("H2", Side.Hostile, UnitCondition.ConsciousUnfit, 1, 1, resources: Small(0, 0)),
-            Unit("H3", Side.Hostile, UnitCondition.Dead, 2, 1, posture: Posture.Prone, body: Prone, resources: Small(5, 5)),
+            Unit("H3", Side.Hostile, UnitCondition.Dead, 2, 1, orientation: Direction.E, posture: Posture.Prone, body: Prone, resources: Small(5, 5)),
             Unit("N1", Side.Neutral, n1, 3, 1, resources: Small(0, 0)),
-            Unit("N2", Side.Neutral, UnitCondition.Unconscious, 4, 1, posture: Posture.Prone, body: Prone, resources: Small(5, 5)),
+            Unit("N2", Side.Neutral, UnitCondition.Unconscious, 4, 1, orientation: Direction.E, posture: Posture.Prone, body: Prone, resources: Small(5, 5)),
         ]);
 
     private static (int Tu, int Energy) Balance(BattleState state, string id)
@@ -289,7 +290,7 @@ public class BattlePhaseTests
             OpenMap(4, 1),
             [
                 Unit("P1", Side.Player, UnitCondition.ConsciousFit, 0, 0, Direction.E, Posture.Kneeling, Kneeling),
-                Unit("P2", Side.Player, UnitCondition.ConsciousFit, 1, 0, Direction.N, Posture.Prone, Prone),
+                Unit("P2", Side.Player, UnitCondition.ConsciousFit, 1, 0, Direction.E, Posture.Prone, Prone),
                 Unit("P3", Side.Player, UnitCondition.ConsciousUnfit, 2, 0),
                 Unit("H1", Side.Hostile, UnitCondition.ConsciousFit, 3, 0),
             ]);
@@ -333,7 +334,7 @@ public class BattlePhaseTests
             OpenMap(4, 1),
             [
                 Unit("P1", Side.Player, UnitCondition.ConsciousUnfit, 0, 0, resources: Small(0, 0)),
-                Unit("P2", Side.Player, UnitCondition.Dead, 1, 0, posture: Posture.Prone, body: Prone, resources: Small(0, 0)),
+                Unit("P2", Side.Player, UnitCondition.Dead, 1, 0, Direction.E, Posture.Prone, Prone, Small(0, 0)),
                 Unit("H1", Side.Hostile, UnitCondition.ConsciousFit, 2, 0, resources: Small(0, 0)),
                 Unit("N1", Side.Neutral, UnitCondition.ConsciousUnfit, 3, 0, resources: Small(0, 0)),
             ]));
@@ -366,13 +367,14 @@ public class BattlePhaseTests
     [Fact]
     public void T1K29_T1K76_T1K97_NoSideFit_EveryPhaseIsPassed_ThenSuspendedWithPriorityReasonA103()
     {
+        // Gabarit couché de 1 800 mm : corps orientés à l'est, et une colonne de plus pour que le corps de N1 tienne.
         BattleScenario noFit = Scenario(
-            OpenMap(4, 1),
+            OpenMap(5, 1),
             [
                 Unit("P1", Side.Player, UnitCondition.ConsciousUnfit, 0, 0, resources: Small(0, 0)),
-                Unit("H1", Side.Hostile, UnitCondition.Unconscious, 1, 0, posture: Posture.Prone, body: Prone, resources: Small(0, 0)),
+                Unit("H1", Side.Hostile, UnitCondition.Unconscious, 1, 0, Direction.E, Posture.Prone, Prone, Small(0, 0)),
                 Unit("H2", Side.Hostile, UnitCondition.ConsciousUnfit, 2, 0, resources: Small(0, 0)),
-                Unit("N1", Side.Neutral, UnitCondition.Dead, 3, 0, posture: Posture.Prone, body: Prone, resources: Small(0, 0)),
+                Unit("N1", Side.Neutral, UnitCondition.Dead, 3, 0, Direction.E, Posture.Prone, Prone, Small(0, 0)),
             ]);
         BattleScenario empty = Scenario(OpenMap(2, 2), []);
 

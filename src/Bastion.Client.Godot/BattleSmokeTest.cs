@@ -290,6 +290,11 @@ internal static class BattleSmokeTest
         // LOT-1T v1.1, phase 2 : œil et tête du couché, mode « orienter vers une case », après tous les contrôles
         // antérieurs, inchangés et dans le même ordre.
         await OrientAndEyeAsync(tree, Check, Settle, lying);
+
+        // Mandat du LOT-1T, dernières observations : gabarit couché de 1 800 mm (débord sur les cases voisines), puis un
+        // événement par ligne ; après tous les contrôles antérieurs, inchangés et dans le même ordre.
+        await LyingOverhangAsync(tree, Check, Settle, lying);
+        await LinesAsync(tree, Check, Settle);
         return failures;
 
         void CheckSuspended(int key, BattleProgress expected, string when)
@@ -1285,7 +1290,7 @@ internal static class BattleSmokeTest
             && scene.HudText.Contains("Chemin exécuté : E → E\n", StringComparison.Ordinal)
             && scene.HudText.Contains("  TU : 52 / 60\n", StringComparison.Ordinal) && scene.HudText.Contains("  case : (3,1), face : E\n", StringComparison.Ordinal)
             && scene.HudText.Contains($"  {BattleRules.ComputeReachableZone(scene.State, p1).Message}\n", StringComparison.Ordinal)
-            && scene.JournalText.EndsWith(BlockedMessage, StringComparison.Ordinal),
+            && scene.JournalText.EndsWith(string.Join("\n", blockedWalk.Lines), StringComparison.Ordinal),
             "essai 1, fin naturelle de la relecture, panneau de débogage : valeurs finales rétablies (dernier résultat et journal : compte rendu du moteur ; chemin exécuté « E → E » ; P1 en (3,1), 52 TU ; message de zone du moteur)");
         ReachableZone zone1After = BattleRules.ComputeReachableZone(scene.State, p1);
         check(!scene.Replaying && blockedWalk.Message == BlockedMessage && scene.LastResult == BlockedMessage && scene.MessageText == BlockedMessage
@@ -1336,7 +1341,7 @@ internal static class BattleSmokeTest
             && scene.Journal[^1] == resultDuring && scene.LastResult == resultDuring && scene.MessageText == resultDuring,
             "essai 2 : touche T pendant la relecture : la relecture se termine, l'état final s'affiche, le compte rendu du moteur entre alors au journal et au message ; aucune fin de phase n'est envoyée au moteur (tour 2, aucune autre ligne au journal)");
         check(scene.HudText.Contains($"Dernier résultat : {resultDuring}\n", StringComparison.Ordinal)
-            && scene.HudText.Contains("Chemin exécuté : W\n", StringComparison.Ordinal) && scene.JournalText.EndsWith(resultDuring, StringComparison.Ordinal),
+            && scene.HudText.Contains("Chemin exécuté : W\n", StringComparison.Ordinal) && scene.JournalText.EndsWith(string.Join("\n", backWalk.Lines), StringComparison.Ordinal),
             "essai 2, fin forcée de la relecture : le panneau de débogage reprend ses valeurs finales (dernier résultat et journal : compte rendu du moteur ; chemin exécuté « W »)");
         const string BackMessage = "P1 : Destination (2,1) atteinte. Pas exécutés : 1 ; coût : 4 TU, 2 d'énergie. Pas 1 : H1 n'est plus visible.";
         Move(root, Aim(scene, h1Cell));
@@ -1727,7 +1732,7 @@ internal static class BattleSmokeTest
                 && shown is not null && shown.Position == walker.Position && shown.Orientation == walker.Orientation
                 && (battle.ReplayTrace.Count == 0 ? expected.Steps.Take(index + 1).All(done => !done.Outcome.Accepted) : battle.ReplayTrace[^1] == walker.Position)
                 && battle.Interface.ResourcesText == $"TU {left.Tu} / {left.MaxTu}\nÉnergie {left.Energy} / {left.MaxEnergy}"
-                && battle.EventsText == $"Relecture de l'ordre de {expected.Unit} : pas {index + 1} sur {planned}\n{step.Message}\nClic ou touche : fin de la relecture."
+                && battle.EventsText == $"Relecture de l'ordre de {expected.Unit} : pas {index + 1} sur {planned}\n{string.Join("\n", [step.Outcome.Message, .. step.Events])}\nClic ou touche : fin de la relecture."
                 && battle.MessageText == $"Ordre de marche de {expected.Unit} vers {expected.Destination} : relecture pas à pas."
                 && (battle.Journal.Count == 0 || battle.Journal[^1] != expected.Message) && !battle.JournalText.Contains(expected.Message, StringComparison.Ordinal)
                 && battle.ReplayPortions.SequenceEqual(portions)
@@ -3352,9 +3357,10 @@ internal static class BattleSmokeTest
             && frames.Zip(expected.Steps).All(pair =>
                 pair.First.Shown == Ids(pair.Second.View.Units.Where(unit => unit.Side != Side.Player))
                 && pair.First.Marked == string.Join(" ", pair.Second.Sighted.Select(unit => unit.Id.Value).Order())
-                && pair.First.Events.StartsWith($"Relecture de l'ordre de {expected.Unit} : pas {pair.Second.Index + 1} sur {expected.Order!.Path!.Steps.Count}\n{pair.Second.Message}\n", StringComparison.Ordinal)
+                && pair.First.Events.StartsWith($"Relecture de l'ordre de {expected.Unit} : pas {pair.Second.Index + 1} sur {expected.Order!.Path!.Steps.Count}\n{string.Join("\n", [pair.Second.Outcome.Message, .. pair.Second.Events])}\n", StringComparison.Ordinal)
                 && pair.First.Events.Contains("\nMarche interrompue", StringComparison.Ordinal) == (expected.Interruption?.StepIndex == pair.Second.Index))
             && !scene.Replaying && scene.LastResult == expected.Message && scene.Journal[^1] == expected.Message
+            && scene.JournalEntries[^1].SequenceEqual(expected.Lines)
             && scene.View.Units.SequenceEqual(expected.State.ViewOf(Side.Player).Units, KnownUnitComparer.Instance);
 
         // Objectif 1 : P2 avance dans le chemin vers (3,10) ; H2 apparaît au dernier pas, sans interruption.
@@ -3366,14 +3372,15 @@ internal static class BattleSmokeTest
         bool h2Marked = scene.SpottedDrawn.Contains(h2);
         string h2Hover = await HoverOn(h2, "observation-objectif-1-survol-h2");
         check(p2Picked && Replayed(lane, laneFrames) && lane.Interruption is null && lane.Order!.Path!.Steps.SequenceEqual([Direction.E, Direction.E])
-            && laneFrames.Select(frame => frame.Marked).SequenceEqual(["", "H2"]) && laneFrames[1].Events.Contains(" Pas 2 : H2 repérée (vue).\n", StringComparison.Ordinal)
+            && laneFrames.Select(frame => frame.Marked).SequenceEqual(["", "H2"]) && laneFrames[1].Events.Contains("\nPas 2 : H2 repérée (vue).\n", StringComparison.Ordinal)
             && Known(scene.View.Units) == "H2[Sight]" && IsAt(scene, p2, new GridPosition(3, 10), Direction.E, 52, 96)
             && laneHeadline == "Événements de l'ordre de P2 :" && laneDetails == "Pas 2 : H2 repérée (vue)." && h2Marked
             && h2Hover == "H2 — Hostile\nconsciente apte, debout\nSource : vue",
             $"objectif 1 : P2, puis (3,10) : relecture du pas 1 sans découverte, puis du pas 2, où H2 apparaît en (15,10), marquée « ! » (« Pas 2 : H2 repérée (vue). ») ; destination atteinte, sans interruption ; P2 en (3,10), 52 TU, 96 d'énergie ; bandeau « {laneHeadline} {laneDetails} » ; survol de H2 : « {h2Hover.Replace('\n', ' ')} » ({lane.Message})");
 
-        // Objectifs 2, 3 et 8 : P1 longe la ferme vers (11,1) ; N1 au pas 1, le corps C1 au pas 2, sans interrompre ; H1 au
-        // pas 7, en (8,1), qui interrompt la marche ; H4, couché derrière le muret, jamais montré.
+        // Objectifs 2, 3 et 8 : P1 longe la ferme vers (11,1) ; N1 et le corps C1, désormais en (14,1), ensemble au pas 1,
+        // sans interrompre (gabarit couché de 1 800 mm) ; H1 au pas 7, en (8,1), qui interrompt la marche ; H4, couché
+        // derrière le muret, jamais montré.
         await Restart("observation-objectif-2-r");
         bool p1Picked = await Pick(p1, "observation-objectif-2-p1");
         (WalkResult skirt, List<(string Shown, string Marked, string Events)> skirtFrames) = await WalkTo(p1, new GridPosition(11, 1), "observation-objectif-3-interruption");
@@ -3383,13 +3390,13 @@ internal static class BattleSmokeTest
         string h1Hover = await HoverOn(h1, "observation-objectif-2-survol-h1");
         WalkInterruption? stop = skirt.Interruption;
         check(p1Picked && Replayed(skirt, skirtFrames) && skirt.Order!.Path!.Steps.Count == 10 && skirt.Steps.Count == 7 && skirt.Steps.All(step => step.Outcome.Accepted)
-            && skirtFrames.Select(frame => frame.Marked).SequenceEqual(["N1", "C1", "", "", "", "", "H1"])
+            && skirtFrames.Select(frame => frame.Marked).SequenceEqual(["C1 N1", "", "", "", "", "", "H1"])
             && skirtFrames.Take(6).All(frame => !Names(frame.Shown, "H1")) && skirtFrames.All(frame => !Names(frame.Shown, "H4"))
-            && stop is { StepIndex: 6 } && stop.Enemies.SequenceEqual([h1]) && skirtFrames[6].Events.Contains($" Pas 7 : H1 repérée (vue).\n{stop.Message}\n", StringComparison.Ordinal)
-            && skirtHeadline == "Marche de P1 interrompue au pas 7 sur 10 : ennemi repéré." && skirtDetails == stop.Message + "\nRessources restantes de P1 : 32 / 60 TU, 86 / 100 d'énergie.\nPas 1 : N1 repérée (vue).\nPas 2 : C1 repérée (vue).\nPas 7 : H1 repérée (vue)."
+            && stop is { StepIndex: 6 } && stop.Enemies.SequenceEqual([h1]) && skirtFrames[6].Events.Contains($"\nPas 7 : H1 repérée (vue).\n{stop.Message}\n", StringComparison.Ordinal)
+            && skirtHeadline == "Marche de P1 interrompue au pas 7 sur 10 : ennemi repéré." && skirtDetails == stop.Message + "\nRessources restantes de P1 : 32 / 60 TU, 86 / 100 d'énergie.\nPas 1 : C1, N1 repérées (vue).\nPas 7 : H1 repérée (vue)."
             && Known(scene.View.Units) == "C1[Sight] H1[Sight] N1[Sight]" && IsAt(scene, p1, new GridPosition(8, 1), Direction.E, 32, 86)
             && h1Marked && h1Hover == "H1 — Hostile\nconsciente apte, debout\nSource : vue",
-            $"objectifs 2, 3 et 8 : P1, puis (11,1) (10 pas prévus) : N1 repérée au pas 1, le corps C1 au pas 2, sans interruption ; au pas 7, en (8,1), H1 repérée, cause « {stop?.Message} » montrée à ce pas, la relecture s'arrête ; H4 jamais montrée ; 7 pas payés : P1 en (8,1), 32 TU, 86 d'énergie ; bandeau « {skirtHeadline} » puis « {skirtDetails.Replace('\n', ' ')} » ; N1, C1 et H1 marquées « ! » après la relecture ; survol de H1 : « {h1Hover.Replace('\n', ' ')} » ({skirt.Message})");
+            $"objectifs 2, 3 et 8 : P1, puis (11,1) (10 pas prévus) : N1 et le corps C1 repérées ensemble au pas 1 (« Pas 1 : C1, N1 repérées (vue). »), sans interruption ; au pas 7, en (8,1), H1 repérée, cause « {stop?.Message} » montrée à ce pas, la relecture s'arrête ; H4 jamais montrée ; 7 pas payés : P1 en (8,1), 32 TU, 86 d'énergie ; bandeau « {skirtHeadline} » puis « {skirtDetails.Replace('\n', ' ')} » ; N1, C1 et H1 marquées « ! » après la relecture ; survol de H1 : « {h1Hover.Replace('\n', ' ')} » ({skirt.Message})");
 
         // Objectifs 5, 7 et 4 : zone de P3 avant ; P4, agenouillé, ne se relève pas tout seul ; debout, il voit H3 par-dessus
         // la caisse, et H3 le voit (vue Hostile, au débogage) ; la case de H3 sort de la zone de P3, qui ne le voit pas ;
@@ -3903,7 +3910,7 @@ internal static class BattleSmokeTest
 
         scene.ReplayClockRunning = true;
         string headline = "Marche de P1 interrompue au pas 7 sur 10 : ennemi repéré.";
-        string details = $"{skirt.Interruption?.Message}\nRessources restantes de P1 : 32 / 60 TU, 86 / 100 d'énergie.\nPas 1 : N1 repérée (vue).\nPas 2 : C1 repérée (vue).\nPas 7 : H1 repérée (vue).";
+        string details = $"{skirt.Interruption?.Message}\nRessources restantes de P1 : 32 / 60 TU, 86 / 100 d'énergie.\nPas 1 : C1, N1 repérées (vue).\nPas 7 : H1 repérée (vue).";
         string events = $"{headline}\n{details}";
         bool interrupted = p1Picked && skirt.Accepted && skirt.Interruption is { StepIndex: 6 } && !scene.Replaying && scene.LastResult == skirt.Message
             && scene.Journal[^1] == skirt.Message && ui.EventHeadline.Text == headline && ui.EventDetails.Text == details && scene.EventsText == events;
@@ -3975,9 +3982,9 @@ internal static class BattleSmokeTest
         // aux événements ; sans événement, le bouton montre encore le journal, puis le masque.
         Click(root, ui.HistoryButton.GetGlobalRect().GetCenter());
         await settle("v11-journal");
-        string journal = string.Join("\n", scene.Journal.Reverse());
+        string journal = string.Join("\n", scene.JournalEntries.Reverse().SelectMany(lines => lines));
         bool historyShown = ui.HistoryShown && ui.HistoryButton.ButtonPressed && ui.HistoryText.IsVisibleInTree() && ui.HistoryTitle.IsVisibleInTree()
-            && !ui.EventHeadline.IsVisibleInTree() && ui.HistoryText.Text == journal && journal.StartsWith(skirt.Message, StringComparison.Ordinal)
+            && !ui.EventHeadline.IsVisibleInTree() && ui.HistoryText.Text == journal && journal.StartsWith(string.Join("\n", skirt.Lines), StringComparison.Ordinal)
             && scene.EventsText.Length == 0 && LayoutFaults(scene, ui).Length == 0 && scene.Selected == p1;
         Click(root, ui.HistoryButton.GetGlobalRect().GetCenter());
         await settle("v11-journal-retour");
@@ -3989,13 +3996,13 @@ internal static class BattleSmokeTest
         bool resetByCommand = scene.Selected is null && !ui.HistoryShown && !ui.HistoryButton.ButtonPressed && !ui.EventPanel.Visible && scene.EventsText.Length == 0;
         Click(root, ui.HistoryButton.GetGlobalRect().GetCenter());
         await settle("v11-journal-sans-evenement");
-        bool historyAlone = ui.HistoryShown && ui.EventPanel.Visible && ui.HistoryText.Text == string.Join("\n", scene.Journal.Reverse())
+        bool historyAlone = ui.HistoryShown && ui.EventPanel.Visible && ui.HistoryText.Text == string.Join("\n", scene.JournalEntries.Reverse().SelectMany(lines => lines))
             && LayoutFaults(scene, ui).Length == 0;
         Click(root, ui.HistoryButton.GetGlobalRect().GetCenter());
         await settle("v11-journal-ferme");
         bool historyClosed = !ui.HistoryShown && !ui.EventPanel.Visible;
         check(historyShown && eventsBack && resetByCommand && historyAlone && historyClosed,
-            $"journal du Joueur accessible par le bouton « {ui.HistoryButton.Text} » (touche 0) : montré dans le bandeau à la place des événements, {scene.Journal.Count} lignes, la plus récente en premier (« {skirt.Message} ») ({historyShown}) ; second clic : événements rendus, entiers ({eventsBack}) ; journal montré puis clic droit (nouvelle commande) : bandeau vidé, journal relâché ({resetByCommand}) ; sans événement, le bouton montre le journal ({historyAlone}) puis le masque ({historyClosed})");
+            $"journal du Joueur accessible par le bouton « {ui.HistoryButton.Text} » (touche 0) : montré dans le bandeau à la place des événements, {scene.Journal.Count} lignes, l'entrée la plus récente en premier, une ligne par événement (« {string.Join(" / ", skirt.Lines)} ») ({historyShown}) ; second clic : événements rendus, entiers ({eventsBack}) ; journal montré puis clic droit (nouvelle commande) : bandeau vidé, journal relâché ({resetByCommand}) ; sans événement, le bouton montre le journal ({historyAlone}) puis le masque ({historyClosed})");
 
         PressKey(root, Key.Escape, Key.Escape);
         await settle("v11-touche-echap");
@@ -4564,14 +4571,14 @@ internal static class BattleSmokeTest
     private sealed class LyingSurvey
     {
         internal const float WidthMm = 600f;
-        internal const float LengthMm = 1200f;
+        internal const float LengthMm = 1800f;
         internal const float HeightMm = 500f;
 
         // Œil et tête du couché (LOT-1T v1.1, §4), écrits en clair : yeux à 350 mm, 450 mm devant le centre, sans décalage
         // latéral (données du scénario de la touche 0) ; tête peinte de 150 mm de rayon centrée sur eux, et au même
         // endroit sans œil connu (autre camp, touches 5 à 9), ce qui garde la tête dans le volume (450 + 150 = 600,
         // 350 + 150 = 500).
-        internal const float EyeForwardMm = 450f;
+        internal const float EyeForwardMm = 750f;
         internal const float EyeHeightMm = 350f;
         internal const float HeadRadiusMm = 150f;
 
@@ -4706,6 +4713,346 @@ internal static class BattleSmokeTest
                     + (eye is Vector3 known ? $", œil du moteur ({known.X - center.X:0},{known.Y - center.Y:0}) à {known.Z:0} mm" : ", œil non donné par la vue"));
             }
         }
+    }
+
+    /// <summary>
+    /// Concordance du dessin, du volume physique, du cadre de sélection et du ciblage pour le gabarit couché de 1 800 mm,
+    /// partie qui déborde sur les cases voisines comprise (mandat du LOT-1T, dernières observations, §1), après tous les
+    /// contrôles antérieurs, inchangés et dans le même ordre. Unités couchées réelles : touche 5, P4 (E), P5 (NE), H4 (N) et
+    /// N2 (SE) ; touche 0, P3 couché puis tourné dans les huit orientations, comme <see cref="LyingAsync"/>. Pour chacune :
+    /// (a) emprise peinte et cadre de sélection comparés aux sommets attendus en clair (centre ± 900 mm devant ± 300 mm à
+    /// droite, marge de 90 mm pour le cadre), avec la part qui sort de la case (au moins un sommet) ; (b) pointeur posé sur
+    /// la partie du corps qui déborde dans une case voisine, pieds (arrière) puis tête (avant) : mode « unités », la règle
+    /// et le survol désignent l'unité, et le clic vise sa case ; mode « terrain » (règle, puis survol, Alt tenue), la case
+    /// voisine ; (c) tête centrée sur l'œil du moteur, 750 mm devant le centre, à 350 mm, quand la vue le donne (P3), et au
+    /// même endroit pour les autres, dont la vue ne donne pas l'œil. Rien n'est recalculé ici : les attendus sont écrits en
+    /// clair d'après le gabarit du propriétaire.
+    /// </summary>
+    private static async Task LyingOverhangAsync(SceneTree tree, Action<bool, string> check, Func<string, Task> settle, LyingSurvey survey)
+    {
+        Viewport root = tree.Root;
+        var watch = Stopwatch.StartNew();
+        PressKey(root, Key.Key5, Key.Key5);
+        await settle("debord-touche-5");
+        if (tree.CurrentScene is not BattleScene scene)
+        {
+            check(false, $"débord de l'emprise couchée, touche 5 : scène de bataille attendue ({tree.CurrentScene?.Name ?? "aucune scène"})");
+            return;
+        }
+
+        Vector2 away = scene.BoardArea.Position + new Vector2(4f, 4f);
+        const float HeadForwardMm = LyingSurvey.EyeForwardMm;
+
+        // Sonde d'une unité couchée : (a), (b) et (c) pour l'orientation courante de la vue.
+        async Task<(bool Ok, string Text)> Probe(UnitId id, string capture, bool expectEye)
+        {
+            KnownUnit unit = scene.View.Units.Single(known => known.Id == id);
+            float cellWidth = scene.Projection.CellWidthMm;
+            Vector2 center = scene.Projection.CellCenterMm(unit.Position);
+            Direction facing = unit.Orientation;
+            Vector2 forward = Heading(facing);
+            var right = new Vector2(-forward.Y, forward.X);
+            Vector2[] expectedFoot = LyingSurvey.Corners(center, facing, LyingSurvey.LengthMm / 2f, LyingSurvey.WidthMm / 2f);
+            bool OutsideCell(Vector2 point) => Mathf.Abs(point.X - center.X) > (cellWidth / 2f) + 0.5f || Mathf.Abs(point.Y - center.Y) > (cellWidth / 2f) + 0.5f;
+
+            // (a) emprise peinte et cadre de sélection, avec la part qui sort de la case.
+            Vector2[]? foot = scene.DrawnFootprintOf(id);
+            int outside = expectedFoot.Count(OutsideCell);
+            bool footed = LyingSurvey.SameCorners(foot, expectedFoot) && outside >= 1 && foot is not null && foot.Count(OutsideCell) == outside;
+            Vector2[]? box = scene.SelectionFootprint;
+            bool selected = scene.SelectionBoxed == id;
+            Vector2[] expectedBox = LyingSurvey.Corners(center, facing, (LyingSurvey.LengthMm / 2f) + SelectionMarginMm, (LyingSurvey.WidthMm / 2f) + SelectionMarginMm);
+            bool boxed = !selected || (LyingSurvey.SameCorners(box, expectedBox) && box is not null && box.Count(OutsideCell) >= outside);
+
+            // (c) tête sur l'œil du moteur (750 mm devant le centre, 350 mm de haut), ou, sans œil donné, au même endroit.
+            PaintedFigure? figure = scene.DrawnFigureOf(id);
+            Vector2 headGround = center + (forward * HeadForwardMm);
+            var expectedHead = new Vector3(headGround.X, headGround.Y, LyingSurvey.EyeHeightMm);
+            Vector3? eye = BattleRules.ObservationPoint(unit, (int)cellWidth) is { } point
+                ? new Vector3((float)point.XMm + (cellWidth / 2f), (float)point.YMm + (cellWidth / 2f), (float)point.HeightMm)
+                : null;
+            bool headed = figure is { } drawn && drawn.HeadMm.DistanceTo(expectedHead) < 0.5f && LyingSurvey.Near(drawn.HeadRadiusMm, LyingSurvey.HeadRadiusMm)
+                && (eye is null ? !expectEye : expectEye && eye is Vector3 known && known.DistanceTo(expectedHead) < 0.5f && drawn.HeadMm.DistanceTo(known) < 0.5f)
+                && (!selected || scene.FieldOfViewApexMm is not Vector2 apex || !expectEye || apex.DistanceTo(headGround) < 0.5f);
+
+            // (b) pieds (arrière) et tête (avant), en un point du corps qui sort de la case, sur une case voisine du plateau.
+            Vector2[] ownHull = StandingHull(scene, unit);
+            Vector2[][] otherHulls = [.. scene.DrawnUnits.Where(other => other.Id != id).Select(other => StandingHull(scene, other))];
+            var parts = new List<string>();
+            bool targeted = true;
+            int untested = 0;
+            foreach ((string part, float sign) in new[] { ("pieds", -1f), ("tête", 1f) })
+            {
+                var every = (from along in Enumerable.Range(0, 25).Select(step => 650f + (step * 10f))
+                             from across in new[] { 0f, 100f, -100f, 200f, -200f }.Concat(Enumerable.Range(0, 8).SelectMany(step => new[] { 220f + (step * 10f), -220f - (step * 10f) }))
+                             from height in new[] { 350f, 250f, 150f, 50f, 0f }
+                             let world = center + (forward * sign * along) + (right * across)
+                             let neighbour = new GridPosition((int)Mathf.Floor(world.X / cellWidth), (int)Mathf.Floor(world.Y / cellWidth))
+                             let screen = scene.Projection.Project(world, height)
+                             select (Screen: screen, Neighbour: neighbour, Along: along, Across: across, Height: height)).ToList();
+                var candidates = every.Where(c => c.Neighbour != unit.Position && scene.View.Map.Contains(c.Neighbour) && scene.BoardArea.HasPoint(c.Screen)
+                    && scene.Projection.CellAt(c.Screen) == c.Neighbour && InsideBy(ownHull, c.Screen) > 0.75f).ToList();
+                var covered = candidates.Count;
+                candidates = [.. candidates.Where(c => otherHulls.All(hull => InsideBy(hull, c.Screen) < -3f)).OrderByDescending(c => InsideBy(ownHull, c.Screen))];
+                if (candidates.Count == 0 && covered > 0)
+                {
+                    // Seules d'autres silhouettes recouvrent la partie qui déborde : la règle y vise légitimement l'unité
+                    // dessinée devant ; cette extrémité n'est pas testée (dite telle), l'autre l'est.
+                    untested++;
+                    parts.Add($"{part} : partie recouverte par d'autres unités (non testé)");
+                    continue;
+                }
+
+                if (candidates.Count == 0)
+                {
+                    targeted = false;
+                    parts.Add($"{part} : aucun point du corps hors de la case, sur une case voisine du plateau, hors des autres unités (sur {every.Count} essayés : hors case {every.Count(c => c.Neighbour != unit.Position)}, sur la carte {every.Count(c => c.Neighbour != unit.Position && scene.View.Map.Contains(c.Neighbour))}, dans la zone du plateau {every.Count(c => scene.BoardArea.HasPoint(c.Screen))}, même case au sol {every.Count(c => scene.Projection.CellAt(c.Screen) == c.Neighbour)}, dans le volume {every.Count(c => InsideBy(ownHull, c.Screen) > 0.75f)}, retenus avant les autres unités {covered})");
+                    continue;
+                }
+
+                (Vector2 pointer, GridPosition next, float distance, float side, float altitude) = candidates[0];
+                (GridPosition? ruleCell, KnownUnit? ruleUnit) = scene.TargetAt(pointer, TargetingMode.Normal);
+                (GridPosition? terrainCell, KnownUnit? terrainUnit) = scene.TargetAt(pointer, TargetingMode.Terrain);
+                bool byRule = ruleUnit?.Id == id && ruleCell == unit.Position && terrainUnit is null && terrainCell == next;
+
+                Move(root, away);
+                Move(root, pointer);
+                await settle($"{capture}-{part}-survol");
+                bool unitHover = scene.Targeting == TargetingMode.Normal && scene.Hovered == unit.Position && Names(scene.HoverDetailText, id.Value);
+                BattleState beforeClick = scene.State;
+                Click(root, pointer);
+                await settle($"{capture}-{part}-clic");
+                bool unitClick = scene.LastClickCell == unit.Position && ReferenceEquals(scene.State, beforeClick);
+                Move(root, away);
+                PushAlt(root, pressed: true);
+                MoveAlt(root, away, alt: true);
+                MoveAlt(root, pointer, alt: true);
+                await settle($"{capture}-{part}-terrain");
+                bool terrainHover = scene.Targeting == TargetingMode.Terrain && scene.Hovered == next && !Names(scene.HoverDetailText, id.Value);
+                PushAlt(root, pressed: false);
+                MoveAlt(root, away, alt: false);
+                await settle($"{capture}-{part}-alt-relachee");
+                bool ok = byRule && unitHover && unitClick && terrainHover && scene.Targeting == TargetingMode.Normal;
+                targeted &= ok;
+                parts.Add($"{part} à {distance:0} mm du centre, {side:0} mm de côté, {altitude:0} mm de haut, au-dessus de {next} : unités, règle {ruleUnit?.Id.Value ?? "sol"}/{ruleCell?.ToString() ?? "aucune"} ({byRule}), survol {(unitHover ? "l'unité" : scene.Hovered?.ToString() ?? "aucun")}, clic {scene.LastClickCell?.ToString() ?? "aucun"} ({unitClick}) ; terrain, survol {terrainHover}");
+            }
+
+            string text = $"{id} face {facing} : emprise peinte {LyingSurvey.Offsets(foot, center)}, dont {outside} sommet(s) hors de la case ({footed}) ; cadre {(selected ? LyingSurvey.Offsets(box, center) : "non sélectionnée")} ({boxed}) ; tête {(figure is { } head ? $"({head.HeadMm.X - center.X:0},{head.HeadMm.Y - center.Y:0}) à {head.HeadMm.Z:0} mm" : "absente")}, attendue ({headGround.X - center.X:0},{headGround.Y - center.Y:0}) à {LyingSurvey.EyeHeightMm:0} mm, œil du moteur {(eye is Vector3 seen ? $"({seen.X - center.X:0},{seen.Y - center.Y:0}) à {seen.Z:0}" : "non donné")} ({headed}) ; {string.Join(" ; ", parts)}";
+            return (footed && boxed && headed && targeted && untested < 2, text);
+        }
+
+        // Touche 5 : quatre unités couchées réelles. P4 est sélectionné d'abord, s'il peut l'être, pour comparer son cadre.
+        var probes = new List<(bool Ok, string Text)>();
+        foreach ((string unit, Direction face) in new[] { ("P4", Direction.E), ("P5", Direction.NE), ("H4", Direction.N), ("N2", Direction.SE) })
+        {
+            var id = new UnitId(unit);
+            KnownUnit lying = scene.View.Units.Single(known => known.Id == id);
+            Move(root, away);
+            if (id.Value.StartsWith('P'))
+            {
+                Click(root, Aim(scene, lying.Position));
+                await settle($"debord-{unit}-selection");
+            }
+
+            (bool ok, string text) = await Probe(id, $"debord-{unit}", expectEye: false);
+            probes.Add((ok && lying.Orientation == face && LyingSurvey.DataMatches(lying), text));
+        }
+
+        check(probes.All(probe => probe.Ok),
+            $"débord de l'emprise couchée (touche 5, P4 E, P5 NE, H4 N, N2 SE ; gabarit {LyingSurvey.WidthMm:0} × {LyingSurvey.LengthMm:0} × {LyingSurvey.HeightMm:0}) : emprise peinte et cadre de sélection d'après le moteur, partie hors de la case comprise ; pieds et tête sur une case voisine désignent l'unité en mode unités (règle, survol, clic) et la case voisine en mode terrain ; tête à {LyingSurvey.EyeForwardMm:0} mm devant le centre : {string.Join(" || ", probes.Select(probe => probe.Text))}");
+
+        // Touche 0 : P3 se couche, puis pivote d'un huitième à la fois dans les huit orientations (touche X).
+        PressKey(root, (Key)'à', Key.Key0);
+        await settle("debord-touche-0");
+        var p3 = new UnitId("P3");
+        PressKey(root, Key.R, Key.R);
+        await settle("debord-touche-0-r");
+        Click(root, Aim(scene, scene.View.Units.Single(unit => unit.Id == p3).Position));
+        await settle("debord-p3");
+        Move(root, away);
+        PressKey(root, Key.C, Key.C);
+        await settle("debord-p3-couche");
+        var eights = new List<(bool Ok, string Text)>();
+        for (int eighth = 0; eighth < 8; eighth++)
+        {
+            KnownUnit lying = scene.View.Units.Single(unit => unit.Id == p3);
+            (bool ok, string text) = await Probe(p3, $"debord-p3-{eighth}", expectEye: true);
+            eights.Add((ok && scene.Selected == p3 && lying.Posture == Posture.Prone && LyingSurvey.DataMatches(lying)
+                && lying.Orientation == (Direction)eighth, text));
+            Move(root, away);
+            PressKey(root, Key.X, Key.X);
+            await settle($"debord-p3-pivot-{eighth + 1}");
+        }
+
+        check(eights.Count == 8 && eights.All(probe => probe.Ok),
+            $"débord de l'emprise couchée (touche 0, P3 couché sélectionné, huit orientations de N à NW) : emprise et cadre de sélection d'après le moteur, partie hors de la case comprise ; pieds et tête désignent P3 en mode unités et la case voisine en mode terrain ; tête et sommet du champ de vision sur l'œil du moteur, {LyingSurvey.EyeForwardMm:0} mm devant le centre, à {LyingSurvey.EyeHeightMm:0} mm : {string.Join(" || ", eights.Select(probe => probe.Text))}");
+
+        // Relevé de toutes les unités couchées peintes, à chaque image (LyingSurvey), réaffirmé après cette partie.
+        int[] keys = [BattleScenarios.Main, BattleScenarios.Observation];
+        bool lyingOk = keys.All(key => survey.SeenAt(key).Count > 0 && survey.FaultsAt(key).Count == 0 && survey.HeadFaultsAt(key).Count == 0);
+        check(lyingOk,
+            $"forme, emprise, hauteur, figure et tête des unités couchées peintes, à chaque image jusqu'à la fin de cette partie : {string.Join(", ", keys.Select(key => $"touche {key} : {survey.SeenAt(key).Values.Sum()} relevés, {survey.FaultsAt(key).Count + survey.HeadFaultsAt(key).Count} écarts"))}"
+            + (lyingOk ? string.Empty : $" ({string.Join(" ; ", keys.SelectMany(survey.FaultsAt).Concat(keys.SelectMany(survey.HeadFaultsAt)).Take(3))})"));
+
+        Move(root, away);
+        PressKey(root, Key.Escape, Key.Escape);
+        await settle("debord-touche-echap");
+        check(tree.CurrentScene is PrototypeScene { Scenario: 1 },
+            $"touche Échap après les contrôles du débord de l'emprise couchée : retour au prototype ({tree.CurrentScene?.Name ?? "aucune scène"})");
+        GD.Print($"SMOKE INFO : contrôles du débord de l'emprise couchée, durée totale {watch.Elapsed.TotalSeconds:0.0} s");
+    }
+
+    /// <summary>
+    /// Un événement par ligne, au bandeau d'événements et au journal (mandat du LOT-1T, dernières observations, §3), après
+    /// tous les contrôles antérieurs, inchangés et dans le même ordre. Sont comparés aux lignes du moteur
+    /// (<see cref="WalkResult.Lines"/>, <see cref="UnitActionResult.Lines"/>, <see cref="WalkStepReport.Events"/>), écrites
+    /// par lui et lues telles quelles : la marche de P1 vers (11,1) (touche 0) ; une relecture dont un pas a deux événements
+    /// (touche 0, P1 vers (14,3) depuis (8,1) : pas 3 ; aucun ordre de la touche 9 relevé n’en a) ; une action (touche 0, P3 tourne vers l'est). Pour
+    /// chacune : à chaque pas rejoué, le message de MEC-0003 du pas puis chaque événement du pas sur sa ligne ; après
+    /// l'ordre, le bandeau (cause, ressources, un événement par ligne) ; le journal de débogage et l'historique du bandeau
+    /// (l'entrée la plus récente en premier, ses lignes dans l'ordre du moteur) ; les lignes jointes par une espace sont
+    /// le message du moteur, au caractère près.
+    /// </summary>
+    private static async Task LinesAsync(SceneTree tree, Action<bool, string> check, Func<string, Task> settle)
+    {
+        Viewport root = tree.Root;
+        PressKey(root, Key.Key5, Key.Key5);
+        await settle("lignes-touche-5");
+        if (tree.CurrentScene is not BattleScene scene)
+        {
+            check(false, $"une ligne par événement, touche 5 : scène de bataille attendue ({tree.CurrentScene?.Name ?? "aucune scène"})");
+            return;
+        }
+
+        BattleInterface ui = scene.Interface;
+        Vector2 away = scene.BoardArea.Position + new Vector2(4f, 4f);
+
+        // Ordre de marche, relecture pas à pas arrêtée ; rend l'attendu du moteur, les fautes de ligne par pas et les lignes
+        // montrées à chaque pas.
+        async Task<(WalkResult Expected, List<string> Faults, int Frames)> Play(UnitId walker, GridPosition cell, string capture)
+        {
+            WalkResult expected = BattleRules.OrderWalk(scene.State, walker, cell);
+            scene.ReplayClockRunning = false;
+            Click(root, Aim(scene, cell));
+            await settle($"{capture}-pas-1");
+            var faults = new List<string>();
+            int frames = 0;
+            while (scene.Replaying && frames < expected.Steps.Count)
+            {
+                WalkStepReport step = expected.Steps[frames];
+                List<string> lines = [step.Outcome.Message, .. step.Events];
+                if (expected.Interruption is { } stop && stop.StepIndex == frames)
+                {
+                    lines.Add(stop.Message);
+                }
+
+                lines.Add("Clic ou touche : fin de la relecture.");
+                string[] shown = ui.EventDetails.Text.Split('\n');
+                if (!shown.SequenceEqual(lines))
+                {
+                    faults.Add($"pas {frames + 1} : lignes {string.Join(" | ", shown)} au lieu de {string.Join(" | ", lines)}");
+                }
+
+                frames++;
+                scene.AdvanceReplay();
+                await settle(scene.Replaying ? $"{capture}-pas-{frames + 1}" : capture);
+            }
+
+            scene.ReplayClockRunning = true;
+            return (expected, faults, frames);
+        }
+
+        // Après l'ordre : bandeau (cause, ressources, un événement par ligne), journal de débogage, historique du bandeau.
+        async Task<(bool Ok, string Text)> Aftermath(WalkResult expected, string capture)
+        {
+            string[] details = ui.EventDetails.Text.Split('\n');
+            string[] events = [.. expected.Steps.SelectMany(step => step.Events)];
+            int head = expected.Interruption is not null ? 2 : (expected.Steps.Any(step => !step.Outcome.Accepted) ? 1 : 0);
+            bool bandeau = details.Length == head + events.Length && details.Skip(head).SequenceEqual(events)
+                && (head < 1 || details[head - 1].StartsWith($"Ressources restantes de {expected.Unit} :", StringComparison.Ordinal))
+                && (expected.Interruption is not { } cause || details[0] == cause.Message)
+                && events.All(line => System.Text.RegularExpressions.Regex.Matches(line, @"Pas \d+ :").Count == 1);
+            string[] debug = scene.JournalText.Split('\n');
+            string[] lines = [.. expected.Lines];
+            bool journal = lines.Length >= 2 && debug.Length >= lines.Length && debug[^lines.Length..].SequenceEqual(lines)
+                && string.Join(" ", lines) == expected.Message && scene.Journal[^1] == expected.Message && scene.JournalEntries[^1].SequenceEqual(lines)
+                && scene.Journal.Select((message, index) => message == string.Join(" ", scene.JournalEntries[index])).All(same => same)
+                && scene.Journal.Count == scene.JournalEntries.Count;
+            Click(root, ui.HistoryButton.GetGlobalRect().GetCenter());
+            await settle($"{capture}-journal");
+            string[] history = ui.HistoryText.Text.Split('\n');
+            string[] flat = [.. scene.JournalEntries.Reverse().SelectMany(entry => entry)];
+            bool historique = ui.HistoryShown && history.SequenceEqual(flat) && history.Length >= lines.Length && history[..lines.Length].SequenceEqual(lines);
+            Click(root, ui.HistoryButton.GetGlobalRect().GetCenter());
+            await settle($"{capture}-journal-ferme");
+            return (bandeau && journal && historique,
+                $"bandeau {details.Length} lignes ({bandeau}) ; journal de débogage, {lines.Length} dernières lignes = lignes du moteur, jointes = message ({journal}) ; historique du bandeau, {history.Length} lignes, la plus récente entrée en premier ({historique})");
+        }
+
+        // 1. Touche 0 : marche de P1 vers (11,1), interrompue au pas 7 ; N1 et C1 repérées ensemble au pas 1.
+        PressKey(root, (Key)'à', Key.Key0);
+        await settle("lignes-touche-0");
+        PressKey(root, Key.R, Key.R);
+        await settle("lignes-touche-0-r");
+        var p1 = new UnitId("P1");
+        Click(root, Aim(scene, scene.View.Units.Single(unit => unit.Id == p1).Position));
+        await settle("lignes-p1");
+        (WalkResult skirt, List<string> skirtFaults, int skirtFrames) = await Play(p1, new GridPosition(11, 1), "lignes-marche-p1");
+        (bool skirtOk, string skirtText) = await Aftermath(skirt, "lignes-marche-p1");
+        string[] skirtEvents = [.. skirt.Steps.SelectMany(step => step.Events)];
+        check(skirt.Accepted && skirt.Interruption is { StepIndex: 6 } && skirtFrames == 7 && skirtFaults.Count == 0 && skirtOk
+            && skirtEvents.SequenceEqual(["Pas 1 : C1, N1 repérées (vue).", "Pas 7 : H1 repérée (vue)."]),
+            $"une ligne par événement, marche de P1 vers (11,1) (touche 0) : {skirtFrames} pas rejoués, chacun avec le message de MEC-0003 du pas puis ses événements, un par ligne, cause d'interruption et invite ensuite ({skirtFaults.Count} écart{(skirtFaults.Count > 0 ? " : " + string.Join(" ; ", skirtFaults.Take(2)) : string.Empty)}) ; événements du moteur : {string.Join(" / ", skirtEvents)} ; {skirtText}");
+
+        // 2. Touche 0, P1 en (8,1) après la marche : vers (14,3), la marche s'interrompt au pas 3, où deux événements
+        // se suivent (« Pas 3 : H1, H2, H3, H4 repérées (vue). », « Pas 3 : C1, N1 ne sont plus visibles. ») : chacun sur sa
+        // ligne, après le message de MEC-0003 du pas (la touche 9 n'offre aucun pas à deux événements : cherché, non supposé).
+        WalkResult probe = BattleRules.OrderWalk(scene.State, p1, new GridPosition(14, 3));
+        if (!probe.Accepted || !probe.Steps.Any(step => step.Events.Count >= 2))
+        {
+            check(false, $"une ligne par événement, touche 0 : P1 vers (14,3) devait être un ordre accepté dont un pas a deux événements (« {probe.Message} »)");
+        }
+        else
+        {
+            (WalkResult twoEventsWalk, List<string> twoEventsFaults, int twoEventsFrames) = await Play(p1, new GridPosition(14, 3), "lignes-deux-evenements");
+            (bool twoEventsOk, string twoEventsText) = await Aftermath(twoEventsWalk, "lignes-deux-evenements");
+            WalkStepReport twoEvents = twoEventsWalk.Steps.First(step => step.Events.Count >= 2);
+            check(twoEventsFrames == twoEventsWalk.Steps.Count && twoEventsFaults.Count == 0 && twoEventsOk,
+                $"une ligne par événement, relecture d'un ordre dont un pas a deux événements (touche 0) : P1 vers (14,3), {twoEventsFrames} pas rejoués ; le pas {twoEvents.Index + 1} a deux événements (« {string.Join(" | ", twoEvents.Events)} »), chacun sur sa ligne après le message de MEC-0003 du pas ({twoEventsFaults.Count} écart{(twoEventsFaults.Count > 0 ? " : " + string.Join(" ; ", twoEventsFaults.Take(2)) : string.Empty)}) ; {twoEventsText}");
+        }
+
+        // 3. Touche 0 : action, P3 tourne vers l'est (touche X deux fois) : H3 repérée, un événement, sur sa ligne.
+        PressKey(root, Key.R, Key.R);
+        await settle("lignes-action-r");
+        var p3 = new UnitId("P3");
+        Click(root, Aim(scene, scene.View.Units.Single(unit => unit.Id == p3).Position));
+        await settle("lignes-p3");
+        Move(root, away);
+        PressKey(root, Key.X, Key.X);
+        await settle("lignes-p3-nord-est");
+        UnitActionResult east = BattleRules.Rotate(scene.State, p3, Direction.E);
+        PressKey(root, Key.X, Key.X);
+        await settle("lignes-p3-est");
+        string[] actionLines = [.. east.Lines];
+        bool actionOk = east.Accepted && actionLines.Length == 2 && scene.LastAction is { } done && done.Lines.SequenceEqual(actionLines)
+            && ui.EventDetails.Text.Split('\n').SequenceEqual(east.Events) && ui.EventHeadline.Text == "H3 repérée par la vue de P3."
+            && scene.JournalText.Split('\n')[^2..].SequenceEqual(actionLines) && scene.JournalEntries[^1].SequenceEqual(actionLines)
+            && scene.Journal[^1] == east.Message && string.Join(" ", actionLines) == east.Message && scene.LastResult == east.Message;
+        Click(root, ui.HistoryButton.GetGlobalRect().GetCenter());
+        await settle("lignes-p3-journal");
+        string[] actionHistory = ui.HistoryText.Text.Split('\n');
+        bool actionHistoryOk = ui.HistoryShown && actionHistory[..2].SequenceEqual(actionLines)
+            && actionHistory.SequenceEqual(scene.JournalEntries.Reverse().SelectMany(entry => entry));
+        Click(root, ui.HistoryButton.GetGlobalRect().GetCenter());
+        await settle("lignes-p3-journal-ferme");
+        check(actionOk && actionHistoryOk,
+            $"une ligne par événement, action de P3 (touche 0, X deux fois) : compte rendu « {actionLines.FirstOrDefault()} » puis l'événement « {actionLines.ElementAtOrDefault(1)} » chacun sur sa ligne, au bandeau (« {ui.EventDetails.Text.Replace('\n', '|')} »), au journal de débogage et à l'historique (l'entrée en premier) ; lignes jointes = message du moteur ({actionOk}, historique {actionHistoryOk})");
+
+        Move(root, away);
+        PressKey(root, Key.Escape, Key.Escape);
+        await settle("lignes-touche-echap");
+        check(tree.CurrentScene is PrototypeScene { Scenario: 1 },
+            $"touche Échap après les contrôles d'un événement par ligne : retour au prototype ({tree.CurrentScene?.Name ?? "aucune scène"})");
     }
 
     /// <summary>Coût d'une action tel que la rangée d'actions l'écrit, attendu en clair : « 4 TU », l'énergie si elle n'est pas nulle.</summary>

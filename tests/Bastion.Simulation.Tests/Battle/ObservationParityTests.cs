@@ -30,15 +30,15 @@ public class ObservationParityTests(ITestOutputHelper output)
     private static readonly int[] Fields = [90, 180, 270, 360];
     private static readonly int[] Ranges = [0, 1500, 3000, 6000, 18000];
     private static readonly UnitBody LongBody = new(1500m, 600m, 1800m);
-    private static readonly UnitBody LyingBody = new(600m, 1200m, 500m);
+    private static readonly UnitBody LyingBody = new(600m, 1800m, 500m);
 
     /// <summary>
     /// Positions d'observation (vers la face ; vers la droite) tirées pour les familles « yeux décalés » (M7-C01 complétée,
     /// M7-C02 modifiée), de signes variés et jusqu'au bord de l'emprise : 2|f| &lt; 600 et 2|l| &lt; 600 debout et
-    /// agenouillé ; 2|f| &lt; 1 200 et 2|l| &lt; 600 couché (la position du fantassin, 450 ; 0, comprise).
+    /// agenouillé ; 2|f| &lt; 1 800 et 2|l| &lt; 600 couché (la position du fantassin, 750 ; 0, comprise).
     /// </summary>
     private static readonly (int Forward, int Lateral)[] UprightEyeOffsets = [(0, 0), (299, 0), (-299, 0), (150, -200), (-100, 299)];
-    private static readonly (int Forward, int Lateral)[] ProneEyeOffsets = [(450, 0), (599, 0), (-599, 0), (300, 299), (-450, -150), (0, -299)];
+    private static readonly (int Forward, int Lateral)[] ProneEyeOffsets = [(750, 0), (899, 0), (-899, 0), (300, 299), (-450, -150), (0, -299)];
 
     /// <summary>
     /// Le scénario jouable sous une suite de commandes qui touche chaque moment de réévaluation (création, pas acceptés,
@@ -180,14 +180,16 @@ public class ObservationParityTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// Le scénario jouable avec des soldats couchés, dont l'œil est à la tête, 450 mm devant le centre (section 6 de
+    /// Le scénario jouable avec des soldats couchés, dont l'œil est à la tête, 750 mm devant le centre (section 6 de
     /// MEC-0007), qui pivotent par la rotation directe vers des cases (mandat LOT-1T v1.1, §§ 4 et 5) : moteur et oracle
     /// concordent pour les trois camps après chaque commande et pour le Joueur après chaque pas ; la position
     /// d'observation de chaque unité de chaque vue est l'œil de l'oracle, ou absente pour une unité d'un autre camp
     /// (<see cref="ObservationKit.ObservationPointDifferences"/>). Le parcours est discriminant : dans quatre des états
     /// atteints, l'oracle aux yeux ramenés au centre (ancienne règle) prévoit d'autres vues. P2, couché en (3,10) face au
     /// nord-est puis au sud-est, a H2 plein est : sur la limite de son champ vu du centre (comprise), hors du champ vu de
-    /// la tête ; de même C1 pour P1, couché en (8,1) face au sud-est puis au nord-est.
+    /// la tête ; de même C1 pour P1, couché en (4,1) face au sud-est puis au nord-est (gabarit couché de 1 800 mm : en (8,1), au pied de la
+    /// ferme, un corps couché ne peut plus pivoter ; P1 marche donc jusqu'en (4,1) au lieu de (11,1), et ses rotations visent les cases
+    /// voisines de (4,1) dans les mêmes directions qu'avant depuis (8,1)).
     /// </summary>
     [Fact]
     public void Scenario_ProneSoldiersRotatingTowardCells_EngineMatchesOracle()
@@ -211,12 +213,12 @@ public class ObservationParityTests(ITestOutputHelper output)
             ("P4 couché", s => Adopt(s, "P4", Posture.Prone)),
             ("P4 vers (1,0)", s => Toward(s, "P4", At(1, 0))),
             ("P4 vers (5,11)", s => Toward(s, "P4", At(5, 11))),
-            ("P1 vers (11,1)", s => Walk(s, "P1", At(11, 1))),
+            ("P1 vers (4,1)", s => Walk(s, "P1", At(4, 1))),
             ("P1 couché", s => Adopt(s, "P1", Posture.Prone)),
-            ("P1 vers (9,2)", s => Toward(s, "P1", At(9, 2))),
-            ("P1 vers (9,0)", s => Toward(s, "P1", At(9, 0))),
+            ("P1 vers (5,2)", s => Toward(s, "P1", At(5, 2))),
+            ("P1 vers (5,0)", s => Toward(s, "P1", At(5, 0))),
             ("P1 vers (15,3)", s => Toward(s, "P1", At(15, 3))),
-            ("P1 vers (8,0)", s => Toward(s, "P1", At(8, 0))),
+            ("P1 vers (4,0)", s => Toward(s, "P1", At(4, 0))),
         ];
         foreach ((string label, Func<BattleState, object> command) in commands)
         {
@@ -247,7 +249,7 @@ public class ObservationParityTests(ITestOutputHelper output)
         differences.AddRange(Differences(oracle, BattleRules.EndPlayerPhase(state).State, "fin de phase"));
         output.WriteLine($"{commands.Length} commandes, {differences.Count} écarts ; états sensibles à la position de l'œil : {string.Join(" ; ", sensitive)}.");
         Assert.True(differences.Count == 0, string.Join("\n", differences));
-        Assert.Equal(["P2 vers (5,8)", "P2 vers (5,12)", "P1 vers (9,2)", "P1 vers (9,0)"], sensitive);
+        Assert.Equal(["P2 vers (5,8)", "P2 vers (5,12)", "P1 vers (5,2)", "P1 vers (5,0)"], sensitive);
     }
 
     /// <summary>
@@ -454,6 +456,7 @@ public class ObservationParityTests(ITestOutputHelper output)
             }
         }
 
+        TacticalMap map = builder.Build();
         var units = new List<BattleUnitSetup>();
         var occupied = new HashSet<GridPosition>();
         int total = random.Next(2, 7);
@@ -475,8 +478,12 @@ public class ObservationParityTests(ITestOutputHelper output)
                 {
                     UnitCondition condition = random.Next(2) == 0 ? UnitCondition.Dead : UnitCondition.Unconscious;
                     UnitProfile? profile = random.Next(2) == 0 ? RandomProfile(random, offsetEyes) : null;
-                    units.Add(Member(id, side, cell.Column, cell.Row, orientation, profile, Posture.Prone, condition, Resources(0, 0), LyingBody));
-                    break;
+                    if (TryAdd(map, units, Member(id, side, cell.Column, cell.Row, orientation, profile, Posture.Prone, condition, Resources(0, 0), LyingBody)))
+                    {
+                        break;
+                    }
+
+                    continue;
                 }
 
                 if (occupied.Contains(cell))
@@ -492,12 +499,18 @@ public class ObservationParityTests(ITestOutputHelper output)
                         continue;
                     }
 
-                    units.Add(Member(id, side, cell.Column, cell.Row, Direction.N, null, Posture.Standing, UnitCondition.ConsciousFit, body: LongBody));
+                    if (!TryAdd(map, units, Member(id, side, cell.Column, cell.Row, Direction.N, null, Posture.Standing, UnitCondition.ConsciousFit, body: LongBody)))
+                    {
+                        continue;
+                    }
                 }
                 else
                 {
                     UnitCondition condition = random.Next(8) == 0 ? UnitCondition.ConsciousUnfit : UnitCondition.ConsciousFit;
-                    units.Add(Member(id, side, cell.Column, cell.Row, orientation, RandomProfile(random, offsetEyes), (Posture)random.Next(3), condition));
+                    if (!TryAdd(map, units, Member(id, side, cell.Column, cell.Row, orientation, RandomProfile(random, offsetEyes), (Posture)random.Next(3), condition)))
+                    {
+                        continue;
+                    }
                 }
 
                 occupied.Add(cell);
@@ -505,7 +518,24 @@ public class ObservationParityTests(ITestOutputHelper output)
             }
         }
 
-        return NewScenario(builder.Build(), units);
+        return NewScenario(map, units);
+    }
+
+    /// <summary>
+    /// Ajoute l'unité si la bataille reste admise par la création. Gabarit couché de 1 800 mm : un corps couché déborde de
+    /// 150 mm sur la case voisine (et un corps diagonal d'environ 100 mm sur trois), si bien qu'un tirage au bord de la carte,
+    /// contre un mur ou un bloc, ou sur une unité consciente n'est plus valide ; le tirage de la case est alors refait. La
+    /// création ne sert ici que de filtre de validité des données : ce que le test compare reste le moteur à l'oracle.
+    /// </summary>
+    private static bool TryAdd(TacticalMap map, List<BattleUnitSetup> units, BattleUnitSetup candidate)
+    {
+        if (!BattleRules.Create(NewScenario(map, [.. units, candidate])).Succeeded)
+        {
+            return false;
+        }
+
+        units.Add(candidate);
+        return true;
     }
 
     private static UnitProfile RandomProfile(Random random, bool offsetEyes)

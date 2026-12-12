@@ -118,6 +118,10 @@ public partial class BattleScene : Node2D
     private const float AreaTop = 64f;
 
     private readonly List<string> _journal = [];
+
+    // Les mêmes entrées du journal, ligne par ligne (LOT-1T, dernières observations, §3) : une entrée garde le message du
+    // moteur, joint par une espace dans <see cref="_journal"/>, et s'affiche une ligne par événement.
+    private readonly List<IReadOnlyList<string>> _journalLines = [];
     private BattleInterface _ui = null!;
     private BattleBoard _board = null!;
     private bool _leftPressed;
@@ -266,6 +270,12 @@ public partial class BattleScene : Node2D
     /// chargement du scénario.
     /// </summary>
     internal IReadOnlyList<string> Journal => _journal;
+
+    /// <summary>
+    /// Les mêmes entrées du journal, ligne par ligne, dans l'ordre du moteur : jointes par une espace, les lignes d'une
+    /// entrée redonnent exactement son message (<see cref="Journal"/>).
+    /// </summary>
+    internal IReadOnlyList<IReadOnlyList<string>> JournalEntries => _journalLines;
 
     /// <summary>Texte du panneau du lot 1R, inchangé, montré dans le panneau de débogage et tenu à jour même masqué.</summary>
     internal string HudText => _ui.Hud.Text;
@@ -862,6 +872,7 @@ public partial class BattleScene : Node2D
         _replay = null;
         ClearEvents();
         _journal.Clear();
+        _journalLines.Clear();
         AppendVisibleEvents(begun);
         string note = BattleScenarios.Note(scenario);
         LastResult = note.Length > 0 ? $"{message} {note}. {begun.Message}" : $"{message} {begun.Message}";
@@ -1026,7 +1037,7 @@ public partial class BattleScene : Node2D
             }
             else
             {
-                _journal.Add(result.Message);
+                AddJournal(result.Lines);
             }
         }
 
@@ -1044,7 +1055,7 @@ public partial class BattleScene : Node2D
     /// </summary>
     private static (string Headline, string Details) EventSummary(WalkResult result)
     {
-        List<string> events = result.Steps.Select(KnowledgeEvents).Where(text => text.Length > 0).ToList();
+        List<string> events = result.Steps.SelectMany(step => step.Events).ToList();
         if (result.Interruption is { } interruption)
         {
             List<string> details = [interruption.Message, .. RemainingResources(result), .. events];
@@ -1070,13 +1081,6 @@ public partial class BattleScene : Node2D
             yield return $"Ressources restantes de {result.Unit} : {left.Tu} / {left.MaxTu} TU, {left.Energy} / {left.MaxEnergy} d'énergie.";
         }
     }
-
-    /// <summary>
-    /// Événements de connaissance d'un pas, en phrases du moteur : son message, privé du message de MEC-0003 du pas
-    /// (<see cref="WalkStepReport.Message"/> est ce message suivi des événements, découvertes par la vue comprises,
-    /// « Pas 2 : H2 repérée (vue). ») ; chaîne vide sans événement.
-    /// </summary>
-    private static string KnowledgeEvents(WalkStepReport step) => step.Message[step.Outcome.Message.Length..].Trim();
 
     // ------------------------------------------------------------------------------------------------
     // Actions du soldat sélectionné (MEC-0007, lot 1T)
@@ -1189,7 +1193,7 @@ public partial class BattleScene : Node2D
 
         if (result.Refusal == BattleCommandRefusal.None)
         {
-            _journal.Add(result.Message);
+            AddJournal(result.Lines);
         }
 
         _spotted.AddRange(result.Sighted.Select(unit => unit.Id));
@@ -1249,7 +1253,7 @@ public partial class BattleScene : Node2D
     /// <summary>Fin de la relecture : le compte rendu de l'ordre entre au journal, et l'état final s'affichera.</summary>
     private void EndReplay()
     {
-        _journal.Add(_replay!.Message);
+        AddJournal(_replay!.Lines);
         _replay = null;
     }
 
@@ -1319,7 +1323,14 @@ public partial class BattleScene : Node2D
     }
 
     private void AppendVisibleEvents(BattleProgress progress) =>
-        _journal.AddRange(progress.EventsVisibleTo(Side.Player).Select(phaseEvent => phaseEvent.Message));
+        progress.EventsVisibleTo(Side.Player).Select(phaseEvent => phaseEvent.Message).ToList().ForEach(message => AddJournal([message]));
+
+    /// <summary>Ajoute une entrée au journal : ses lignes, dans l'ordre du moteur ; son message est ces lignes jointes par une espace.</summary>
+    private void AddJournal(IReadOnlyList<string> lines)
+    {
+        _journalLines.Add(lines);
+        _journal.Add(string.Join(" ", lines));
+    }
 
     /// <summary>
     /// Relit la vue du Joueur et, si besoin, la zone de l'unité sélectionnée, puis met à jour le message, l'indicateur
@@ -1403,8 +1414,8 @@ public partial class BattleScene : Node2D
         _ui.Hud.Text = hud.ToString();
         _ui.ConsultedView.Text = ConsultedText();
 
-        _ui.Journal.Text = "Journal du Joueur (événements visibles) :\n" + string.Join("\n", _journal.TakeLast(JournalLines));
-        _ui.ShowHistory(_journal);
+        _ui.Journal.Text = "Journal du Joueur (événements visibles) :\n" + string.Join("\n", _journalLines.TakeLast(JournalLines).SelectMany(lines => lines));
+        _ui.ShowHistory(_journalLines);
         UpdateHover();
         QueueRedraw();
     }
@@ -1568,15 +1579,15 @@ internal sealed class WalkReplay
     internal IReadOnlyList<UnitId> Spotted { get; private set; } = [];
 
     /// <summary>
-    /// Détail du bandeau d'événements pendant la relecture : message du pas (découvertes par la vue comprises, écrites
-    /// par le moteur), cause de l'interruption écrite par le moteur au pas où la marche s'arrête, puis l'invite à terminer
+    /// Détail du bandeau d'événements pendant la relecture : message de MEC-0003 du pas, puis chacun de ses événements
+    /// (découvertes par la vue comprises, écrites par le moteur), un par ligne, cause de l'interruption écrite par le moteur au pas où la marche s'arrête, puis l'invite à terminer
     /// la relecture.
     /// </summary>
     internal string Details
     {
         get
         {
-            List<string> lines = [Step.Message];
+            List<string> lines = [Step.Outcome.Message, .. Step.Events];
             if (_result.Interruption is { } interruption && interruption.StepIndex == Index)
             {
                 lines.Add(interruption.Message);
@@ -1592,6 +1603,9 @@ internal sealed class WalkReplay
 
     /// <summary>Compte rendu de l'ordre par le moteur, qui entre au journal à la fin de la relecture.</summary>
     internal string Message => _result.Message;
+
+    /// <summary>Le même compte rendu, une ligne par événement (<see cref="WalkResult.Lines"/>).</summary>
+    internal IReadOnlyList<string> Lines => _result.Lines;
 
     /// <summary>Message affiché pendant la relecture, à la place du compte rendu : unité et destination de l'ordre.</summary>
     internal string Announcement => $"Ordre de marche de {_result.Unit} vers {_result.Destination} : relecture pas à pas.";

@@ -39,7 +39,7 @@ internal static class ObservationKit
             typeName,
             new PostureShape(standing ?? new UnitBody(600m, 600m, 1800m), standingEye),
             new PostureShape(kneeling ?? new UnitBody(600m, 600m, 1200m), kneelingEye),
-            new PostureShape(prone ?? new UnitBody(600m, 1200m, 500m), proneEye),
+            new PostureShape(prone ?? new UnitBody(600m, 1800m, 500m), proneEye),
             fieldDegrees,
             rangeMm,
             rotationTuPerEighth,

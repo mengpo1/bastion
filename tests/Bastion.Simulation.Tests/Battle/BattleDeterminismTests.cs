@@ -55,7 +55,7 @@ public class BattleDeterminismTests
             Units =
             [
                 .. main.Units.Select(u => u.Id.Value == "P3" ? u with { Resources = Profile(61, 0) } : u),
-                Unit("P1", Side.Player, UnitCondition.Dead, 7, 0, posture: Posture.Prone, body: Prone),
+                Unit("P1", Side.Player, UnitCondition.Dead, 7, 1, posture: Posture.Prone, body: Prone),
                 Unit("X", Side.Neutral, UnitCondition.ConsciousFit, 1, 4),
                 Unit("Y", Side.Hostile, UnitCondition.ConsciousUnfit, 2, 4),
             ],

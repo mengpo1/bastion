@@ -19,9 +19,9 @@ namespace Bastion.Client;
 /// <code>
 ///        0  1  2  3  4  5  6  7  8  9 10 11 12 13 14 15
 ///    0   .  .  .  .  .  .  .  .  .  .  .  .  .  . N1  .     potager (lignes 0-1, colonnes 12-15)
-///    1   . P1  .  .  .  .  .  .  .  .  .  .  .  .  . C1
+///    1   . P1  .  .  .  .  .  .  .  .  .  .  .  . C1  .
 ///    2   .  .  .  .  .  .  #  #  #  .  .  .  m  m  m  m     m : muret du potager, 1 000 mm
-///    3   .  .  .  .  .  .  #  #  #  .  .  .  .  .  . H4     # : ferme, blocs pleins de 3 000 mm
+///    3   .  .  .  .  .  .  #  #  #  .  .  .  .  . H4  .     # : ferme, blocs pleins de 3 000 mm
 ///    4   .  .  .  .  .  .  #  #  #  .  .  . H1  .  .  .
 ///    5   .  . P3  .  .  .  #  #  #  .  .  .  .  .  .  .
 ///    6   .  .  .  .  .  .  .  .  .  .  c  .  .  .  .  .     c : caisse, 1 300 mm
@@ -36,9 +36,11 @@ namespace Bastion.Client;
 /// Unités (profil « fantassin » du contrat §2 ; 60 TU, récupération 60, énergie 100, récupération 20) :
 /// P1 (1,1) debout face à l'est, flanc nord ; P3 (2,5) debout face au nord, couvre le flanc nord ; P4 (1,7) agenouillé
 /// face à l'est derrière la caisse (2,7) ; P2 (1,10) debout face à l'est, dans le chemin. H1 (12,4) sentinelle derrière la
-/// ferme, face au sud ; H2 (15,10) au bout du chemin, face à l'ouest ; H3 (12,7) dans la cour, face à l'ouest ; H4 (15,3)
+/// ferme, face au sud ; H2 (15,10) au bout du chemin, face à l'ouest ; H3 (12,7) dans la cour, face à l'ouest ; H4 (14,3)
 /// couché au pied du muret, face à l'ouest. N1 (14,0), civil conscient dans le potager, face au sud (profil « civil »,
-/// mêmes valeurs que le fantassin). C1 (15,1), Hostile mort, couché dans le potager, face à l'est.
+/// mêmes valeurs que le fantassin). C1 (14,1), Hostile mort, couché dans le potager, face à l'est. Couchés, C1 et H4
+/// mesurent 1 800 mm de la tête aux pieds : ils dépassent de leur case de 150 mm à l'est et à l'ouest (dernières
+/// observations du LOT-1T, où ils quittent la colonne 15, au bord de la carte, pour la colonne 14).
 /// </para>
 /// <para>
 /// À la création, le Joueur ne voit personne : H1 est derrière la ferme, H2 hors de portée (14 cases, 21 m), H3 hors du
@@ -58,8 +60,9 @@ namespace Bastion.Client;
 /// <item>P4 commence agenouillé derrière la caisse ; debout (4 TU), il voit H3 par-dessus la caisse.</item>
 /// <item>P3, face au nord, ne voit rien ; tourné vers l'est (2 huitièmes, 2 TU), il découvre H3 dans la cour.</item>
 /// <item>H3, vu par P4 debout, sort de la zone atteignable de P3, qui ne le voit pas (face au nord).</item>
-/// <item>Pendant la marche de P1, N1 (pas 0) puis le corps C1 (pas 1) apparaissent à près de 18 m sans interrompre la
-/// marche ; H4, couché derrière le muret, reste caché pendant toute la marche (il serait vu agenouillé dès la colonne 6).</item>
+/// <item>Pendant la marche de P1, N1 et le corps C1 apparaissent ensemble après le pas 0, à plus de 17 m, sans
+/// interrompre la marche ; H4, couché derrière le muret, reste caché pendant toute la marche (il serait vu agenouillé dès
+/// la colonne 7).</item>
 /// </list>
 /// </remarks>
 internal static class ObservationScenario
@@ -78,22 +81,24 @@ internal static class ObservationScenario
 
     /// <summary>
     /// Largeur × profondeur × hauteur (A8) : debout 600 × 600 × 1 800, yeux 1 650 ; agenouillé 600 × 600 × 1 200, yeux
-    /// 1 050 ; couché 600 × 1 200 × 500, le corps dans le sens de l'orientation (décision du propriétaire du 12 décembre
-    /// 2026), yeux 350, 450 mm devant le centre (mandat LOT-1T v1.1, §4) ; champ 90° ; portée 18 000 mm ; 1 TU par
+    /// 1 050 ; couché 600 × 1 800 × 500, le corps dans le sens de l'orientation (proposition expérimentale confirmée par
+    /// le propriétaire le 12 décembre 2026, dernières observations du LOT-1T, §1), yeux 350, 750 mm devant le centre
+    /// (§2) ; champ 90° ; portée 18 000 mm ; 1 TU par
     /// huitième de tour ; debout ↔ agenouillé 4 TU, agenouillé ↔ couché 4 TU, debout ↔ couché 8 TU, sans énergie.
     /// </summary>
     /// <remarks>
-    /// Debout et agenouillé, les yeux restent sur l'axe du centre. Couché, le volume de 1 200 mm représente le corps de la
+    /// Debout et agenouillé, les yeux restent sur l'axe du centre. Couché, le volume de 1 800 mm représente le corps de la
     /// tête aux pieds, la tête du côté de la face : les yeux sont à environ 150 mm en arrière de l'avant du volume (dessus
-    /// du crâne), soit 450 mm devant le centre, sans décalage latéral, et le client dessine la tête à cet endroit. Valeur
-    /// expérimentale, cohérente avec cette morphologie, et non une constante universelle.
+    /// du crâne), soit 750 mm devant le centre, sans décalage latéral, et le client dessine la tête à cet endroit. Le corps
+    /// n'est pas raccourci pour tenir dans sa case : orienté selon un axe, il en dépasse de 150 mm devant et derrière.
+    /// Valeurs expérimentales, cohérentes avec cette morphologie, et non des constantes universelles.
     /// </remarks>
     public static UnitProfile Profile(string typeName) =>
         new(
             typeName,
             new PostureShape(new UnitBody(600m, 600m, 1800m), 1650),
             new PostureShape(new UnitBody(600m, 600m, 1200m), 1050),
-            new PostureShape(new UnitBody(600m, 1200m, 500m), 350, 450),
+            new PostureShape(new UnitBody(600m, 1800m, 500m), 350, 750),
             FieldOfViewDegrees: 90,
             ViewRangeMm: 18000,
             RotationTuPerEighth: 1,
@@ -148,9 +153,9 @@ internal static class ObservationScenario
         Unit("H1", Side.Hostile, 12, 4, Direction.S),
         Unit("H2", Side.Hostile, 15, 10, Direction.W),
         Unit("H3", Side.Hostile, 12, 7, Direction.W),
-        Unit("H4", Side.Hostile, 15, 3, Direction.W, Posture.Prone),
+        Unit("H4", Side.Hostile, 14, 3, Direction.W, Posture.Prone),
         Unit("N1", Side.Neutral, 14, 0, Direction.S, profile: Civilian),
-        Unit("C1", Side.Hostile, 15, 1, Direction.E, Posture.Prone, UnitCondition.Dead),
+        Unit("C1", Side.Hostile, 14, 1, Direction.E, Posture.Prone, UnitCondition.Dead),
     ];
 
     /// <summary>

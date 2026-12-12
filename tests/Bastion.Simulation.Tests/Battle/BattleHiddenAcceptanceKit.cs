@@ -31,8 +31,8 @@ internal static class HiddenKit
     /// <summary>600 × 2 200 mm : orienté N, il s'arrête à 400 mm du centre de la case voisine, dans le disque de 424 mm.</summary>
     public static readonly UnitBody Tall = new(600m, 2200m, 1800m);
 
-    /// <summary>Corps couché de 600 × 1 200 × 500 mm, long de 1 200 mm dans le sens de son orientation (A8).</summary>
-    public static readonly UnitBody Lying = new(600m, 1200m, 500m);
+    /// <summary>Corps couché de 600 × 1 800 × 500 mm, long de 1 800 mm dans le sens de son orientation (A8).</summary>
+    public static readonly UnitBody Lying = new(600m, 1800m, 500m);
 
     /// <summary>
     /// Dalle couchée de 600 × 3 000 × 500 mm (corps), longue dans le sens de son orientation, utilisée orientée SE : même

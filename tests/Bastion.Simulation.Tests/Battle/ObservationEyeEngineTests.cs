@@ -19,7 +19,7 @@ public class ObservationEyeEngineTests
 {
     private const int Cell = 1500;
 
-    /// <summary>Profil « fantassin » du scénario d'observation : couché 600 × 1 200 × 500, yeux à 350 mm, 450 mm devant le centre.</summary>
+    /// <summary>Profil « fantassin » du scénario d'observation : couché 600 × 1 800 × 500, yeux à 350 mm, 750 mm devant le centre (150 mm en arrière de l'avant du volume).</summary>
     private static readonly UnitProfile Infantry = ObservationScenario.Infantry;
 
     /// <summary>Profil d'essai : celui du fantassin, avec la forme couchée donnée.</summary>
@@ -39,10 +39,10 @@ public class ObservationEyeEngineTests
     // ------------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// Données du scénario (A8) : yeux du couché à 350 mm, 450 mm devant le centre, sans décalage latéral, pour le fantassin
+    /// Données du scénario (A8) : yeux du couché à 350 mm, 750 mm devant le centre, sans décalage latéral, pour le fantassin
     /// et le civil ; debout et agenouillé sans décalage. Validation (A2) : l'œil doit être strictement à l'intérieur de
-    /// l'emprise horizontale, 2 × |avant| &lt; profondeur et 2 × |latéral| &lt; largeur ; aux limites admises (599 et 299 mm
-    /// pour 600 × 1 200), la création réussit ; sur le bord ou au-delà, une erreur <see cref="BattleSetupErrorCode.InvalidProfile"/>
+    /// l'emprise horizontale, 2 × |avant| &lt; profondeur et 2 × |latéral| &lt; largeur ; aux limites admises (899 et 299 mm
+    /// pour 600 × 1 800), la création réussit ; sur le bord ou au-delà, une erreur <see cref="BattleSetupErrorCode.InvalidProfile"/>
     /// par unité, sans débordement arithmétique pour les valeurs extrêmes.
     /// </summary>
     [Fact]
@@ -50,7 +50,7 @@ public class ObservationEyeEngineTests
     {
         foreach (UnitProfile profile in new[] { ObservationScenario.Infantry, ObservationScenario.Civilian })
         {
-            Assert.Equal((350, 450, 0), (profile.Prone.EyeHeightMm, profile.Prone.EyeForwardMm, profile.Prone.EyeLateralMm));
+            Assert.Equal((350, 750, 0), (profile.Prone.EyeHeightMm, profile.Prone.EyeForwardMm, profile.Prone.EyeLateralMm));
             Assert.Equal((1650, 0, 0), (profile.Standing.EyeHeightMm, profile.Standing.EyeForwardMm, profile.Standing.EyeLateralMm));
             Assert.Equal((1050, 0, 0), (profile.Kneeling.EyeHeightMm, profile.Kneeling.EyeForwardMm, profile.Kneeling.EyeLateralMm));
         }
@@ -61,15 +61,15 @@ public class ObservationEyeEngineTests
             BattleTestData.OpenMap(8, 3),
             [
                 Member("P1", Side.Player, 1, 1, Direction.N, Infantry, Posture.Prone),
-                Member("P2", Side.Player, 3, 1, Direction.NE, WithProne(350, 599, 299), Posture.Prone),
-                Member("P3", Side.Player, 5, 1, Direction.W, WithProne(350, -599, -299), Posture.Prone),
+                Member("P2", Side.Player, 3, 1, Direction.NE, WithProne(350, 899, 299), Posture.Prone),
+                Member("P3", Side.Player, 5, 1, Direction.W, WithProne(350, -899, -299), Posture.Prone),
             ]));
         Assert.True(accepted.Succeeded, BattleTestData.Describe(accepted.Errors));
 
         (string Id, UnitProfile Profile, Posture Posture, string Defect)[] broken =
         [
-            ("Q1", WithProne(350, 600, 0), Posture.Prone, "yeux décalés de 600 mm vers l'avant et de 0 mm vers la droite en posture couchée"),
-            ("Q2", WithProne(350, -600, 0), Posture.Prone, "yeux décalés de -600 mm vers l'avant et de 0 mm vers la droite en posture couchée"),
+            ("Q1", WithProne(350, 900, 0), Posture.Prone, "yeux décalés de 900 mm vers l'avant et de 0 mm vers la droite en posture couchée"),
+            ("Q2", WithProne(350, -900, 0), Posture.Prone, "yeux décalés de -900 mm vers l'avant et de 0 mm vers la droite en posture couchée"),
             ("Q3", WithProne(350, 0, 300), Posture.Prone, "yeux décalés de 0 mm vers l'avant et de 300 mm vers la droite en posture couchée"),
             ("Q4", WithProne(350, 0, -300), Posture.Prone, "yeux décalés de 0 mm vers l'avant et de -300 mm vers la droite en posture couchée"),
             ("Q5", WithProne(350, int.MinValue, int.MinValue), Posture.Prone, $"yeux décalés de {int.MinValue} mm vers l'avant et de {int.MinValue} mm"),
@@ -86,8 +86,8 @@ public class ObservationEyeEngineTests
         }
 
         Assert.Equal(
-            "Unité « Q1 » : profil « essai » invalide : yeux décalés de 600 mm vers l'avant et de 0 mm vers la droite en posture "
-            + "couchée (strictement à l'intérieur de l'emprise de 600 × 1200 mm, largeur × profondeur, attendus).",
+            "Unité « Q1 » : profil « essai » invalide : yeux décalés de 900 mm vers l'avant et de 0 mm vers la droite en posture "
+            + "couchée (strictement à l'intérieur de l'emprise de 600 × 1800 mm, largeur × profondeur, attendus).",
             refused.Errors[0].Message);
     }
 
@@ -133,7 +133,7 @@ public class ObservationEyeEngineTests
     /// <summary>
     /// Non-fuite (M6-C16) : la position d'observation n'est rendue que pour une unité dont la vue donne le profil, donc une
     /// unité du camp observateur qui en a un. H1, couchée face à l'ouest en (5,1), est vue par le Joueur : sa vue ne porte
-    /// pas son profil, la position est <c>null</c> ; la vue Hostile la rend, tête à 450 mm à l'ouest du centre. Une unité
+    /// pas son profil, la position est <c>null</c> ; la vue Hostile la rend, tête à 750 mm à l'ouest du centre. Une unité
     /// sans profil n'en a pas.
     /// </summary>
     [Fact]
@@ -152,7 +152,7 @@ public class ObservationEyeEngineTests
         KnownUnit seen = state.ViewOf(Side.Player).Units.Single(unit => unit.Id == Id("H1"));
         Assert.Null(seen.Profile);
         Assert.Null(BattleRules.ObservationPoint(seen, Cell));
-        Assert.Equal(new ObservationPoint(7050, 1500, 350), BattleRules.ObservationPoint(Own(state, "H1"), Cell));
+        Assert.Equal(new ObservationPoint(6750, 1500, 350), BattleRules.ObservationPoint(Own(state, "H1"), Cell));
         Assert.Equal(new ObservationPoint(1500, 1500, 1650), BattleRules.ObservationPoint(Own(state, "P1"), Cell));
         Assert.Null(BattleRules.ObservationPoint(Own(state, "P2"), Cell));
 
@@ -178,7 +178,7 @@ public class ObservationEyeEngineTests
     {
         Assert.True((9750L * 9750) + (300 * 300) + (1450 * 1450) <= 9880L * 9880, "Prémisse : coin à portée depuis l'œil.");
         Assert.True((10200L * 10200) + (300 * 300) + (1450 * 1450) > 9880L * 9880, "Prémisse : coin hors de portée depuis le centre.");
-        UnitProfile watcher = WithProne(350, forwardMm, lateralMm, new UnitBody(proneWidthMm, 1200m, 500m), fieldDegrees, rangeMm: 9880);
+        UnitProfile watcher = WithProne(350, forwardMm, lateralMm, new UnitBody(proneWidthMm, 1800m, 500m), fieldDegrees, rangeMm: 9880);
         BattleState state = Start(
             BattleTestData.OpenMap(10, 3),
             [

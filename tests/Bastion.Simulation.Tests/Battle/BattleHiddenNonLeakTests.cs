@@ -41,7 +41,7 @@ public class BattleHiddenNonLeakTests
         Soldier("P3", 4, 1, E, Kneeling, posture: Posture.Kneeling),
         Soldier("P4", 0, 0, E, resources: Fixed(10, 100)),
         Foe("D", 6, 4, W),
-        Corpse("N", 6, 0, N),
+        Corpse("N", 6, 1, N), // (6,1) : gabarit couché de 1 800 mm, en (6,0) le corps sortirait de la carte
     ];
 
     /// <summary>
@@ -171,7 +171,7 @@ public class BattleHiddenNonLeakTests
         BattleUnitSetup[] units =
         [
             Soldier("P1", 0, 2, E), Soldier("P2", 1, 0, E), Soldier("P3", 3, 3, E),
-            Foe("Garde", 3, 2, W), Corpse("Corps", 2, 0, N), Foe("Longe", 5, 2, E, Wide),
+            Foe("Garde", 3, 2, W), Corpse("Corps", 2, 0, E), Foe("Longe", 5, 2, E, Wide),
         ];
         Assert.Equal(Script(units, full: true), Script(units, full: true));
         Assert.Equal(Script(units, full: false), Script([.. units.Reverse()], full: false));

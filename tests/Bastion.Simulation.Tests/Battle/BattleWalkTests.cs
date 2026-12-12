@@ -195,8 +195,9 @@ public class BattleWalkTests
 
     /// <summary>
     /// Comportement 4 du §10 ; M6-C09, M6-C10 ; TJ-13, T1K-36 (ordre), T1K-38. Carte de 5 × 3 ; P1 en (0,1), orientée E ;
-    /// un mort Hostile couché de 600 × 1 200 mm (long dans le sens de son orientation, E) en (2,1) et un inconscient du
-    /// Joueur en (3,1). Les corps sont
+    /// un mort Hostile couché de 600 × 1 800 mm (long dans le sens de son orientation, E) en (2,1) et un inconscient du
+    /// Joueur en (3,1) ; un mort du Joueur en (3,0), orienté E (gabarit couché de 1 800 mm : en (4,0), il déborderait de la
+    /// carte). Les corps sont
     /// traversables et atteignables (S10, ARB-B) : le chemin vers (4,1) est [E, E, E, E], 16 TU, comme sans eux ; P1
     /// s'arrête sur le mort, puis repart à travers l'inconscient. Un inconscient ou un mort du Joueur ne reçoit aucun
     /// ordre (T1K-36), sans effet.
@@ -209,7 +210,7 @@ public class BattleWalkTests
             Unit("P1", Side.Player, UnitCondition.ConsciousFit, 0, 1, Direction.E),
             Unit("H1", Side.Hostile, UnitCondition.Dead, 2, 1, Direction.E, Posture.Prone, Prone),
             Unit("P8", Side.Player, UnitCondition.Unconscious, 3, 1, Direction.N, Posture.Prone, Prone),
-            Unit("P9", Side.Player, UnitCondition.Dead, 4, 0, Direction.N, Posture.Prone, Prone))).State;
+            Unit("P9", Side.Player, UnitCondition.Dead, 3, 0, Direction.E, Posture.Prone, Prone))).State;
 
         HashSet<GridPosition> zone = ZoneOf(state, "P1");
         Assert.Contains(At(2, 1), zone);
@@ -556,7 +557,7 @@ public class BattleWalkTests
         [
             Unit("P1", Side.Player, UnitCondition.ConsciousFit, 0, 0),
             Unit("H1", Side.Hostile, UnitCondition.ConsciousFit, 2, 2),
-            Unit("N1", Side.Neutral, UnitCondition.Dead, 4, 4, posture: Posture.Prone, body: Prone),
+            Unit("N1", Side.Neutral, UnitCondition.Dead, 3, 3, posture: Posture.Prone, body: Prone), // (3,3) : gabarit couché de 1 800 mm, en (4,4) le corps sortirait de la carte
         ];
         DeclaredKnowledge[] toOthers = [Declare(Side.Hostile, "N1"), Declare(Side.Neutral, "H1")];
         foreach (DeclaredKnowledge[] declarations in new DeclaredKnowledge[][] { [], toOthers, [Declare(Side.Player, "N1")] })
