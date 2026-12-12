@@ -27,7 +27,7 @@ public class ObservationParityTests(ITestOutputHelper output)
     private static readonly int[] Fields = [90, 180, 270, 360];
     private static readonly int[] Ranges = [0, 1500, 3000, 6000, 18000];
     private static readonly UnitBody LongBody = new(1500m, 600m, 1800m);
-    private static readonly UnitBody LyingBody = new(1200m, 600m, 500m);
+    private static readonly UnitBody LyingBody = new(600m, 1200m, 500m);
 
     /// <summary>
     /// Le scénario jouable sous une suite de commandes qui touche chaque moment de réévaluation (création, pas acceptés,

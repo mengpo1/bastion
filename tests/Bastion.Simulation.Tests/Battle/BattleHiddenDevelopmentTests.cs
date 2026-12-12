@@ -25,7 +25,8 @@ public class BattleHiddenDevelopmentTests(ITestOutputHelper output)
     /// infranchissables (2,0) à (5,0) et (2,2) à (5,2) : couloir sur la ligne 1, de la colonne 2 à la colonne 5.
     /// Joueur : P1 (1,1) E, P2 (0,4) E avec 24 TU, P3 (7,5) S, P4 (5,3) E, debout ; P5 (0,2) N, agenouillé. Cachées :
     /// H1 (4,1), garde du couloir ; H2 (7,4), 2 400 × 600 mm orientée E, au contact de P3 ; H3 (0,3) ; N1 (1,3),
-    /// consciente inapte ; N2 (2,4), corps couché de 1 200 × 600 mm orienté N. Déclarée : H4 (3,5), 2 400 × 600 mm
+    /// consciente inapte ; N2 (2,4), corps couché de 600 × 1 200 mm orienté N (long dans le sens de son orientation).
+    /// Déclarée : H4 (3,5), 2 400 × 600 mm
     /// orientée E.
     /// </summary>
     internal static BattleScenario HiddenBattle()
@@ -170,7 +171,7 @@ public class BattleHiddenDevelopmentTests(ITestOutputHelper output)
 
     /// <summary>
     /// Essai 3 : corps caché traversé et indépendance des sources. P2 → (4,4) : [E, E, E, E]. Au pas 2, N2 est
-    /// rencontrée pendant la translation (contact dès t = 0,4), puis maintenue tant que P2 la recouvre ; au pas 3, N2
+    /// rencontrée pendant la translation (contact dès t = 0,6), puis maintenue tant que P2 la recouvre ; au pas 3, N2
     /// disparaît et la déclarée H4, touchée par P2 en (3,4), reçoit aussi la source Contact ; au pas 4, H4 n'a plus que
     /// sa déclaration, sans disparaître. P2 finit en (4,4) avec 8 TU et 92 d'énergie. Variante en deux ordres, P2 → (2,4)
     /// puis P2 → (4,4) : N2 reste visible tant que P2 s'y tient, fin de phase comprise, et disparaît à son départ.
@@ -186,7 +187,7 @@ public class BattleHiddenDevelopmentTests(ITestOutputHelper output)
 
         Assert.Equal("N2:FirstTranslation", Names(walk.Steps[1].Encountered));
         KnownUnit corpse = walk.Steps[1].Encountered[0].Unit;
-        Assert.Equal((UnitCondition.Dead, At(2, 4), Direction.N, 1200, 600), (corpse.Condition, corpse.Position, corpse.Orientation, corpse.WidthMm, corpse.DepthMm));
+        Assert.Equal((UnitCondition.Dead, At(2, 4), Direction.N, 600, 1200), (corpse.Condition, corpse.Position, corpse.Orientation, corpse.WidthMm, corpse.DepthMm));
         Assert.Null(corpse.Resources);
         Assert.Equal([KnowledgeBasis.Encounter], corpse.Bases);
 

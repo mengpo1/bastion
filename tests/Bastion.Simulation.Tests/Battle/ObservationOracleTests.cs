@@ -282,7 +282,7 @@ public class ObservationOracleTests
         ObservedUnit wide = Unit("W", Side.Player, 1, 1, Direction.N, 2400, 600, 1800, null);
         ObservedUnit soldier = Unit("S", Side.Hostile, 2, 1, Direction.N, 600, 600, 1800, null);
         ObservedUnit other = Unit("O", Side.Hostile, 0, 0, Direction.N, 600, 600, 1800, null);
-        ObservedUnit corpse = Unit("C", Side.Hostile, 1, 1, Direction.E, 1200, 600, 500, null) with { Condition = UnitCondition.Dead };
+        ObservedUnit corpse = Unit("C", Side.Hostile, 1, 1, Direction.N, 600, 1200, 500, null) with { Condition = UnitCondition.Dead };
         Assert.True(oracle.Touch(wide, soldier));
         Assert.False(oracle.Touch(soldier, other));
         Assert.True(oracle.Touch(wide, corpse));

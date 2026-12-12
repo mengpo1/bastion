@@ -77,16 +77,17 @@ internal static class ObservationScenario
     public static UnitProfile Civilian { get; } = Profile("civil");
 
     /// <summary>
-    /// Debout 600 × 600 × 1 800, yeux 1 650 ; agenouillé 600 × 600 × 1 200, yeux 1 050 ; couché 1 200 × 600 × 500, yeux
-    /// 350 ; champ 90° ; portée 18 000 mm ; 1 TU par huitième de tour ; debout ↔ agenouillé 4 TU, agenouillé ↔ couché
-    /// 4 TU, debout ↔ couché 8 TU, sans énergie.
+    /// Largeur × profondeur × hauteur (A8) : debout 600 × 600 × 1 800, yeux 1 650 ; agenouillé 600 × 600 × 1 200, yeux
+    /// 1 050 ; couché 600 × 1 200 × 500, le corps dans le sens de l'orientation (décision du propriétaire du 12 décembre
+    /// 2026), yeux 350 ; champ 90° ; portée 18 000 mm ; 1 TU par huitième de tour ; debout ↔ agenouillé 4 TU, agenouillé
+    /// ↔ couché 4 TU, debout ↔ couché 8 TU, sans énergie.
     /// </summary>
     public static UnitProfile Profile(string typeName) =>
         new(
             typeName,
             new PostureShape(new UnitBody(600m, 600m, 1800m), 1650),
             new PostureShape(new UnitBody(600m, 600m, 1200m), 1050),
-            new PostureShape(new UnitBody(1200m, 600m, 500m), 350),
+            new PostureShape(new UnitBody(600m, 1200m, 500m), 350),
             FieldOfViewDegrees: 90,
             ViewRangeMm: 18000,
             RotationTuPerEighth: 1,

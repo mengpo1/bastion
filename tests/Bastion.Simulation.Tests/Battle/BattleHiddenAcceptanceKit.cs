@@ -31,11 +31,14 @@ internal static class HiddenKit
     /// <summary>600 × 2 200 mm : orienté N, il s'arrête à 400 mm du centre de la case voisine, dans le disque de 424 mm.</summary>
     public static readonly UnitBody Tall = new(600m, 2200m, 1800m);
 
-    /// <summary>Corps couché de 1 200 × 600 × 500 mm.</summary>
-    public static readonly UnitBody Lying = new(1200m, 600m, 500m);
+    /// <summary>Corps couché de 600 × 1 200 × 500 mm, long de 1 200 mm dans le sens de son orientation (A8).</summary>
+    public static readonly UnitBody Lying = new(600m, 1200m, 500m);
 
-    /// <summary>Dalle couchée de 3 000 × 600 × 500 mm (corps), utilisée orientée NE.</summary>
-    public static readonly UnitBody Slab = new(3000m, 600m, 500m);
+    /// <summary>
+    /// Dalle couchée de 600 × 3 000 × 500 mm (corps), longue dans le sens de son orientation, utilisée orientée SE : même
+    /// emprise que la dalle de 3 000 × 600 mm orientée NE des essais d'I3.
+    /// </summary>
+    public static readonly UnitBody Slab = new(600m, 3000m, 500m);
 
     /// <summary>60 TU (récupération 60) et 100 d'énergie (récupération 20) : le profil de test Q4.6.</summary>
     public static UnitResources Full => Profile(60, 100);

@@ -29,6 +29,9 @@ namespace Bastion.Client;
 /// essais de la bataille à unités cachées (touche 9) : relecture pas à pas, interruption, rencontres, révélations,
 /// maintien, disparitions, persistance, et non-fuite des unités cachées. Depuis le lot 1T (MEC-0007), une dernière
 /// partie contrôle l'observation tactique (touche 0) : commandes du soldat, découvertes, interruption, vue d'un autre camp.
+/// Depuis la correction de l'emprise couchée (décision du propriétaire du 12 décembre 2026), une dernière partie compare
+/// le client aux valeurs du propriétaire écrites en clair, et non à la vue : soldat couché dans les huit orientations, et
+/// toute unité couchée peinte pendant tout le contrôle, corps compris (<see cref="LyingAsync"/>).
 /// </remarks>
 internal static class BattleSmokeTest
 {
@@ -63,10 +66,20 @@ internal static class BattleSmokeTest
         }
 
         int step = 0;
+
+        // Correction de l'emprise couchée (LOT-1T, décision du propriétaire du 12 décembre 2026) : chaque unité couchée peinte,
+        // corps compris, est relevée à chaque image du contrôle, dans toutes les parties, et comparée en fin de contrôle aux
+        // valeurs du propriétaire (LyingAsync). Le relevé ne fait que lire le dernier dessin.
+        var lying = new LyingSurvey();
         async Task Settle(string name)
         {
             await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
             await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            if (tree.CurrentScene is BattleScene sampled && GodotObject.IsInstanceValid(sampled))
+            {
+                lying.Sample(sampled, name);
+            }
+
             if (captureDirectory is not null)
             {
                 await tree.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
@@ -262,6 +275,9 @@ internal static class BattleSmokeTest
 
         // Lot 1T (MEC-0007) : observation tactique, touche 0, après tous les contrôles antérieurs, inchangés.
         await ObservationAsync(tree, Check, Settle);
+
+        // Lot 1T, correction de l'emprise couchée : concordance avec les valeurs du propriétaire, après tous les contrôles antérieurs.
+        await LyingAsync(tree, Check, Settle, lying);
         return failures;
 
         void CheckSuspended(int key, BattleProgress expected, string when)
@@ -3439,6 +3455,350 @@ internal static class BattleSmokeTest
         check(watched > 20 && leaks.Count == 0,
             $"non-fuite (touche 0) : à chacun des {watched} points de contrôle (actions, pas rejoués, survols, R), aucun texte de l'interface (message, bandeaux, panneau et journal de débogage, légendes, infobulles, survol, étiquettes) ne nomme une unité de {string.Join(", ", others)} que le Joueur n'a pas connue depuis le dernier R ; vue d'un autre camp consultée au débogage seule exclue (M7-C10)"
             + (leaks.Count > 0 ? $" (fuites : {string.Join(" ; ", leaks)})" : string.Empty));
+    }
+
+    /// <summary>
+    /// Contrôles de l'emprise couchée (correction du LOT-1T ; décision du propriétaire du 12 décembre 2026 : couché, 600 mm de
+    /// large, 1 200 mm de profondeur, 500 mm de haut, « la longueur du corps doit suivre l'orientation du personnage »),
+    /// après tous les contrôles antérieurs, inchangés et dans le même ordre. Chaque attendu est écrit en clair d'après ces
+    /// valeurs (<see cref="LyingSurvey"/>) et non relu dans la vue : un défaut des données, que la comparaison du dessin à
+    /// la vue ne pouvait pas voir, est signalé. Touche 0 : P3 se couche, puis pivote d'un huitième à la fois, par
+    /// l'interface (touche X et bouton « pivoter à droite », en alternance), dans les huit orientations, chaque effet
+    /// comparé au moteur ; à chaque orientation, forme et emprise peintes, cadre de sélection, champ de vision (parti du
+    /// centre de la case : l'œil du moteur est sur l'axe de la case, M7-C02 ; rien n'est recalculé ici), ciblage par un
+    /// point du grand axe et par un point en travers, hors du corps, là où l'ancienne emprise l'aurait couvert. Puis C1,
+    /// corps, et H4, Hostile couché au pied du muret, sont rendus visibles par deux marches de P1 choisies et jouées contre
+    /// le moteur. Enfin, le relevé de toutes les unités couchées peintes à chaque image du contrôle, touches 0 et 5 à 9.
+    /// </summary>
+    private static async Task LyingAsync(SceneTree tree, Action<bool, string> check, Func<string, Task> settle, LyingSurvey survey)
+    {
+        Viewport root = tree.Root;
+        var watch = Stopwatch.StartNew();
+        PressKey(root, Key.Key5, Key.Key5);
+        await settle("couche-touche-5");
+        if (tree.CurrentScene is not BattleScene scene)
+        {
+            check(false, $"emprise couchée, touche 5 : scène de bataille attendue ({tree.CurrentScene?.Name ?? "aucune scène"})");
+            return;
+        }
+
+        BattleInterface ui = scene.Interface;
+        Vector2 away = scene.BoardArea.Position + new Vector2(4f, 4f);
+        PressKey(root, (Key)'à', Key.Key0);
+        await settle("couche-touche-0");
+        TacticalMap map = scene.View.Map;
+        var p3 = new UnitId("P3");
+        KnownUnit start = scene.View.Units.Single(unit => unit.Id == p3);
+        Click(root, Aim(scene, start.Position));
+        await settle("couche-p3");
+        bool picked = scene.Selected == p3;
+
+        // Action par l'interface, comparée au résultat du moteur sur l'état d'avant (comme Act dans ActionsAsync).
+        async Task<(UnitActionResult Expected, bool Same)> Act(Func<BattleState, UnitActionResult> engine, Action input, string capture)
+        {
+            BattleState before = scene.State;
+            UnitActionResult expected = engine(before);
+            int lines = scene.Journal.Count;
+            input();
+            await settle(capture);
+            bool same = scene.LastAction is { } done && done.Unit == expected.Unit && done.Kind == expected.Kind
+                && done.Refusal == expected.Refusal && done.ActionRefusal == expected.ActionRefusal && done.Cost == expected.Cost
+                && scene.View.Units.SequenceEqual(expected.View.Units, KnownUnitComparer.Instance)
+                && scene.LastResult == expected.Message && scene.MessageText == expected.Message
+                && (expected.Refusal == BattleCommandRefusal.None
+                    ? scene.Journal.Count == lines + 1 && scene.Journal[^1] == expected.Message
+                    : scene.Journal.Count == lines)
+                && scene.Spotted.SequenceEqual(expected.Sighted.Select(unit => unit.Id));
+            return (expected, same);
+        }
+
+        string Data(UnitId id) => scene.View.Units.SingleOrDefault(unit => unit.Id == id) is { } unit
+            ? $"{BattleRules.Label(unit.Posture)}, {unit.WidthMm} × {unit.DepthMm} × {unit.HeightMm} mm, face {unit.Orientation}, {unit.Resources?.Tu} TU"
+            : "absente de la vue";
+
+        // Pointeur écarté du plateau avant chaque commande : les captures montrent le soldat sans le curseur du survol.
+        Move(root, away);
+        (UnitActionResult prone, bool proneSame) = await Act(state => BattleRules.ChangePosture(state, p3, Posture.Prone),
+            () => PressKey(root, Key.C, Key.C), "couche-p3-touche-c");
+        check(picked && proneSame && prone.Accepted && prone.Cost == new StepCost(8, 0)
+            && LyingSurvey.DataMatches(scene.View.Units.Single(unit => unit.Id == p3)),
+            $"emprise couchée (touche 0) : P3 sélectionnée ({picked}), touche C : couchée (« {scene.LastResult} »), même résultat que le moteur ({proneSame}), 8 TU ; vue : {Data(p3)} ; attendu : couché {LyingSurvey.WidthMm:0} × {LyingSurvey.LengthMm:0} × {LyingSurvey.HeightMm:0} mm (largeur × profondeur × hauteur, décision du propriétaire du 12 décembre 2026)");
+
+        // Huit orientations, un huitième à la fois vers la droite (sens horaire), de N à N : touche X aux pivots impairs,
+        // bouton « pivoter à droite » aux pivots pairs. La mesure 0 est la position couchée de départ, face N.
+        Direction first = scene.View.Units.Single(unit => unit.Id == p3).Orientation;
+        for (int eighth = 0; eighth <= 8; eighth++)
+        {
+            var facing = (Direction)(((int)first + eighth) % 8);
+            string turned = "position de départ, couchée";
+            bool turnedSame = true;
+            if (eighth > 0)
+            {
+                bool byKey = eighth % 2 == 1;
+                Move(root, away);
+                (UnitActionResult pivot, bool pivotSame) = await Act(state => BattleRules.Rotate(state, p3, facing),
+                    byKey ? () => PressKey(root, Key.X, Key.X) : () => Click(root, ui.PivotRightButton.GetGlobalRect().GetCenter()),
+                    $"couche-p3-pivot-{eighth}-{facing}");
+                turnedSame = pivotSame && pivot.Accepted && pivot.Cost == new StepCost(1, 0);
+                turned = $"{(byKey ? "touche X" : "bouton « pivoter à droite »")} : « {scene.LastResult} », même résultat que le moteur ({pivotSame}), coût {Debited(pivot)}";
+            }
+
+            KnownUnit lying = scene.View.Units.Single(unit => unit.Id == p3);
+            Vector2 center = scene.Projection.CellCenterMm(lying.Position);
+            Vector2 forward = Heading(facing);
+            var right = new Vector2(-forward.Y, forward.X);
+
+            // Forme, emprise et cadre de sélection peints, et champ de vision : relevés au dessin, avant tout survol.
+            (float WidthMm, float DepthMm, float HeightMm, Vector2 Forward)? shape = scene.DrawnShapeOf(p3);
+            bool shaped = shape is { } painted && LyingSurvey.Near(painted.WidthMm, LyingSurvey.WidthMm)
+                && LyingSurvey.Near(painted.DepthMm, LyingSurvey.LengthMm) && LyingSurvey.Near(painted.HeightMm, LyingSurvey.HeightMm)
+                && Faces(painted.Forward, facing);
+            bool data = lying.Orientation == facing && LyingSurvey.DataMatches(lying);
+            Vector2[]? foot = scene.DrawnFootprintOf(p3);
+            bool footed = LyingSurvey.SameCorners(foot, LyingSurvey.Corners(center, facing, LyingSurvey.LengthMm / 2f, LyingSurvey.WidthMm / 2f));
+            Vector2[]? box = scene.SelectionFootprint;
+            bool boxed = scene.SelectionBoxed == p3 && LyingSurvey.SameCorners(box,
+                LyingSurvey.Corners(center, facing, (LyingSurvey.LengthMm / 2f) + SelectionMarginMm, (LyingSurvey.WidthMm / 2f) + SelectionMarginMm));
+            bool sector = scene.FieldOfViewDrawn is { } fov && fov.Unit == p3 && Faces(fov.Axis, facing)
+                && scene.FieldOfViewApexMm is Vector2 apex && apex.DistanceTo(center) < 0.5f;
+
+            // Silhouette attendue, d'après les valeurs du propriétaire et non le plateau : boîte de l'emprise couchée, du sol
+            // à 500 mm, projetée par la vue courante.
+            Vector2[] corners = LyingSurvey.Corners(center, facing, LyingSurvey.LengthMm / 2f, LyingSurvey.WidthMm / 2f);
+            Vector2[] hull = ScreenHull([.. corners.Select(corner => scene.Projection.Project(corner)),
+                .. corners.Select(corner => scene.Projection.Project(corner, LyingSurvey.HeightMm))]);
+
+            // Ciblage le long du grand axe : 500 mm devant le centre, à mi-hauteur ; il vise P3 au survol et au clic.
+            Vector2 along = scene.Projection.Project(center + (forward * 500f), LyingSurvey.HeightMm / 2f);
+            GridPosition alongGround = scene.Projection.CellAt(along);
+            KnownUnit? alongUnit = scene.TargetAt(along, TargetingMode.Normal).Unit;
+            Move(root, away);
+            Move(root, along);
+            await settle($"couche-p3-{facing}-survol-axe");
+            GridPosition? alongHovered = scene.Hovered;
+            bool alongHover = alongHovered == lying.Position && scene.HoverDetailText.StartsWith("P3 — Joueur\n", StringComparison.Ordinal);
+            BattleState beforeAlong = scene.State;
+            string selected = BattleRules.CheckSelection(beforeAlong, p3).Message;
+            Click(root, along);
+            await settle($"couche-p3-{facing}-clic-axe");
+            bool alongClick = scene.LastClickCell == lying.Position && scene.Selected == p3 && scene.LastResult == selected
+                && ReferenceEquals(scene.State, beforeAlong);
+            string alongText = $"point du grand axe à 500 mm devant le centre, à 250 mm de haut (sol {alongGround}) : cible {alongUnit?.Id.Value ?? "sol"}, survol {alongHovered?.ToString() ?? "aucun"}, clic {scene.LastClickCell?.ToString() ?? "aucun"} « {scene.LastResult} »";
+            bool alongOk = InsideBy(hull, along) > 1f && alongUnit?.Id == p3 && alongHover && alongClick;
+
+            // Ciblage en travers : un point à plus de 300 mm du grand axe, dans l'emprise qu'aurait l'ancienne donnée
+            // (1 200 de large), hors de la silhouette attendue de plus de 3 px ; de préférence au-dessus d'une autre case du
+            // sol, pour que le survol et le clic le distinguent. Il ne désigne pas P3.
+            var candidates = (from side in new[] { 1f, -1f }
+                              from offset in new[] { 450f, 550f }
+                              from height in new[] { 0f, 100f, 200f, 300f, 400f, 500f }
+                              let point = scene.Projection.Project(center + (right * side * offset), height)
+                              let ground = scene.Projection.CellAt(point)
+                              where InsideBy(hull, point) < -3f && map.Contains(ground)
+                              orderby ground == lying.Position ? 1 : 0
+                              select (Point: point, Ground: ground, Offset: offset, Height: height)).ToList();
+            bool acrossOk = false;
+            string acrossText = "point en travers : aucun candidat hors de la silhouette attendue";
+            if (candidates.Count > 0)
+            {
+                (Vector2 point, GridPosition ground, float offset, float height) = candidates[0];
+                KnownUnit? acrossUnit = scene.TargetAt(point, TargetingMode.Normal).Unit;
+                Move(root, away);
+                Move(root, point);
+                await settle($"couche-p3-{facing}-survol-travers");
+                GridPosition? acrossHovered = scene.Hovered;
+                bool acrossHover = acrossHovered == ground && !Names(scene.HoverDetailText, "P3");
+                BattleState beforeAcross = scene.State;
+                WalkResult refused = BattleRules.OrderWalk(beforeAcross, p3, ground);
+                Click(root, point);
+                await settle($"couche-p3-{facing}-clic-travers");
+                bool acrossClick = ground == lying.Position
+                    || (scene.LastClickCell == ground && !refused.Accepted && scene.LastResult == refused.Message && ReferenceEquals(scene.State, beforeAcross)
+                        && scene.Selected == p3);
+                acrossOk = acrossUnit is null && (ground == lying.Position || acrossHover) && acrossClick;
+                acrossText = $"point en travers à {offset:0} mm du grand axe, à {height:0} mm de haut, hors de la silhouette attendue de {-InsideBy(hull, point):0.0} px (sol {ground}) : cible {acrossUnit?.Id.Value ?? "sol"}, survol {acrossHovered?.ToString() ?? "aucun"}, clic {scene.LastClickCell?.ToString() ?? "aucun"} « {scene.LastResult} »";
+            }
+
+            check(turnedSame && shaped && data && footed && boxed && sector && alongOk && acrossOk,
+                $"emprise couchée, P3 face {facing} (mesure {eighth} sur 8) : {turned} ; vue {Data(p3)} ; forme peinte {Shape(shape)} ; emprise peinte, sommets relatifs au centre {LyingSurvey.Offsets(foot, center)} ; cadre de sélection {LyingSurvey.Offsets(box, center)} ; attendus : {LyingSurvey.WidthMm:0} × {LyingSurvey.LengthMm:0} × {LyingSurvey.HeightMm:0}, face {Heading(facing)}, sommets ± {LyingSurvey.LengthMm / 2f:0}·avant ± {LyingSurvey.WidthMm / 2f:0}·droite, cadre ± {(LyingSurvey.LengthMm / 2f) + SelectionMarginMm:0}·avant ± {(LyingSurvey.WidthMm / 2f) + SelectionMarginMm:0}·droite (marge de {SelectionMarginMm:0} mm) ; champ de vision : axe {scene.FieldOfViewDrawn?.Axis.ToString() ?? "aucun"}, sommet à {(scene.FieldOfViewApexMm is Vector2 top ? top.DistanceTo(center).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) : "—")} mm du centre de la case ({sector}) ; ciblage : {alongText} ; {acrossText}");
+        }
+
+        check(IsAt(scene, p3, start.Position, first, 44, 100),
+            $"emprise couchée : après huit huitièmes, P3 de nouveau face {first} en {start.Position}, 44 TU (8 pour se coucher, 1 par huitième) ; vue : {Data(p3)}");
+
+        // C1, corps, et H4, couchée au pied du muret, peints en touche 0 : P1 longe la ferme vers (11,1) (objectif 2 : C1
+        // repérée au pas 2, H1 au pas 7, qui interrompt la marche en (8,1)) ; puis P1 marche vers une case de sa zone, parmi
+        // les plus proches de H4 (sa case exclue : on ne vise pas l'emplacement d'une unité cachée), dont la marche la lui fait
+        // voir selon le moteur ; case choisie et marche jouée contre le moteur (aucune règle ici).
+        var p1 = new UnitId("P1");
+        var h4 = new UnitId("H4");
+        var c1 = new UnitId("C1");
+        var h4Cell = new GridPosition(15, 3);
+        PressKey(root, Key.R, Key.R);
+        await settle("couche-touche-r");
+        Click(root, Aim(scene, scene.View.Units.Single(unit => unit.Id == p1).Position));
+        await settle("couche-p1");
+
+        async Task<(WalkResult Expected, bool Same)> Walk(GridPosition cell, string capture)
+        {
+            WalkResult expected = BattleRules.OrderWalk(scene.State, p1, cell);
+            scene.ReplayClockRunning = false;
+            Click(root, Aim(scene, cell));
+            await settle($"{capture}-pas-1");
+            int shown = 1;
+            while (scene.Replaying && shown <= expected.Steps.Count)
+            {
+                scene.AdvanceReplay();
+                shown++;
+                await settle(scene.Replaying ? $"{capture}-pas-{shown}" : capture);
+            }
+
+            scene.ReplayClockRunning = true;
+            bool same = expected.Accepted && !scene.Replaying && scene.LastResult == expected.Message
+                && scene.View.Units.SequenceEqual(expected.State.ViewOf(Side.Player).Units, KnownUnitComparer.Instance);
+            return (expected, same);
+        }
+
+        (WalkResult skirt, bool skirtSame) = await Walk(new GridPosition(11, 1), "couche-p1-ferme");
+        bool c1Drawn = scene.DrawnUnits.Any(unit => unit.Id == c1);
+        BattleState afterSkirt = scene.State;
+        int Chebyshev(GridPosition cell) => Math.Max(Math.Abs(cell.Column - h4Cell.Column), Math.Abs(cell.Row - h4Cell.Row));
+        GridPosition? reveal = scene.Selected == p1 && scene.Zone is { Accepted: true } zone
+            ? zone.Cells.Where(cell => cell != h4Cell).OrderBy(Chebyshev).ThenBy(cell => cell.Row).ThenBy(cell => cell.Column).Take(16).Cast<GridPosition?>()
+                .FirstOrDefault(cell => BattleRules.OrderWalk(afterSkirt, p1, cell!.Value).State.ViewOf(Side.Player).Units.Any(unit => unit.Id == h4))
+            : null;
+        bool h4Drawn = false;
+        string revealText = "aucune case parmi les 16 plus proches de H4 dans la zone de P1, sa case exclue";
+        if (reveal is GridPosition target)
+        {
+            (WalkResult toward, bool towardSame) = await Walk(target, "couche-p1-h4");
+            h4Drawn = towardSame && scene.DrawnUnits.Any(unit => unit.Id == h4);
+            revealText = $"P1 vers {target} : « {toward.Message} » (même résultat que le moteur : {towardSame})";
+        }
+
+        check(skirtSame && c1Drawn && h4Drawn,
+            $"emprise couchée (touche 0) : C1, corps, peinte après la marche de P1 vers (11,1) (« {skirt.Message} », même résultat que le moteur : {skirtSame}) ; H4, couchée, peinte après {revealText} ; unités dessinées : {Ids(scene.DrawnUnits)}");
+
+        // Relevé de toutes les unités couchées peintes pendant tout le contrôle (chaque image, toutes les parties) : par
+        // touche, les unités couchées des données, peintes dans la vue du Joueur (connues), corps compris.
+        var expectedLying = new (int Key, string[] Ids)[]
+        {
+            (BattleScenarios.Main, ["H4", "N2", "P4", "P5"]),
+            (BattleScenarios.PlayerUnitsUnfit, ["H4", "N2", "P4", "P5"]),
+            (BattleScenarios.AllUnitsUnfit, ["H4", "N2", "P4", "P5"]),
+            (BattleScenarios.Walk, ["H3"]),
+            (BattleScenarios.Hidden, ["N2"]),
+            (BattleScenarios.Observation, ["C1", "H4", "P1", "P3"]),
+        };
+        foreach ((int key, string[] ids) in expectedLying)
+        {
+            IReadOnlyDictionary<string, int> seen = survey.SeenAt(key);
+            IReadOnlyList<string> faults = survey.FaultsAt(key);
+            check(ids.All(seen.ContainsKey) && faults.Count == 0,
+                $"unités couchées peintes, touche {key} ({BattleScenarios.Title(key)}), relevées à chaque image de tout le contrôle : {(seen.Count == 0 ? "aucune" : string.Join(", ", seen.Select(pair => $"{pair.Key} ×{pair.Value}")))} ; attendues au moins {string.Join(", ", ids)} ; chacune, corps compris, peinte {LyingSurvey.WidthMm:0} × {LyingSurvey.LengthMm:0} (largeur × profondeur, la longueur dans le sens de la face), face = son orientation, sommets de l'emprise peinte = centre ± {LyingSurvey.LengthMm / 2f:0}·avant ± {LyingSurvey.WidthMm / 2f:0}·droite, hauteur peinte {LyingSurvey.HeightMm:0} mm (dalle de 0,08 case pour un corps), vue {LyingSurvey.WidthMm:0} × {LyingSurvey.LengthMm:0} × {LyingSurvey.HeightMm:0} ; écarts : {faults.Count}"
+                + (faults.Count > 0 ? $" ({string.Join(" ; ", faults.Take(3))})" : string.Empty));
+        }
+
+        Move(root, away);
+        PressKey(root, Key.Escape, Key.Escape);
+        await settle("couche-touche-echap");
+        check(tree.CurrentScene is PrototypeScene { Scenario: 1 },
+            $"touche Échap après les contrôles de l'emprise couchée : retour au prototype ({tree.CurrentScene?.Name ?? "aucune scène"})");
+        GD.Print($"SMOKE INFO : contrôles de l'emprise couchée, durée totale {watch.Elapsed.TotalSeconds:0.0} s");
+
+        static string Shape((float WidthMm, float DepthMm, float HeightMm, Vector2 Forward)? shape) =>
+            shape is { } drawn ? $"{drawn.WidthMm:0.0} × {drawn.DepthMm:0.0} × {drawn.HeightMm:0.0}, face {drawn.Forward}" : "aucune";
+
+        static string Debited(UnitActionResult result) => result.Cost is { } cost ? CostText(cost) : "aucun";
+    }
+
+    /// <summary>
+    /// Marge de la boîte de sélection autour de l'emprise, en millimètres, attendue en clair (présentation validée du
+    /// lot 1R, reprise telle quelle par la correction de l'emprise couchée).
+    /// </summary>
+    private const float SelectionMarginMm = 90f;
+
+    /// <summary>
+    /// Relevé des unités couchées peintes (correction de l'emprise couchée, décision du propriétaire du 12 décembre 2026) :
+    /// à chaque image du contrôle (après chaque attente d'images), dans la scène de bataille, chaque unité couchée peinte,
+    /// corps compris, est comparée aux valeurs du propriétaire écrites ici en clair, et non à la vue : 600 mm de large,
+    /// 1 200 mm de long dans le sens de la face (A8), 500 mm de haut. Sont comparés la forme peinte (largeur, profondeur,
+    /// direction de la face), les sommets de l'emprise peinte au sol, la hauteur peinte (500 mm ; pour un corps, la dalle
+    /// de 0,08 case, HAUTEUR_CORPS de Kowlting, présentation validée) et les dimensions de la vue. Les unités relevées et
+    /// les écarts sont rendus par touche de scénario.
+    /// </summary>
+    private sealed class LyingSurvey
+    {
+        internal const float WidthMm = 600f;
+        internal const float LengthMm = 1200f;
+        internal const float HeightMm = 500f;
+
+        /// <summary>Hauteur de la dalle d'un corps, en cases (HAUTEUR_CORPS de Kowlting), attendue en clair.</summary>
+        private const float CorpseHeightCells = 0.08f;
+
+        private readonly Dictionary<int, SortedDictionary<string, int>> _seen = [];
+        private readonly Dictionary<int, List<string>> _faults = [];
+
+        internal IReadOnlyDictionary<string, int> SeenAt(int key) => _seen.TryGetValue(key, out SortedDictionary<string, int>? seen) ? seen : new SortedDictionary<string, int>();
+
+        internal IReadOnlyList<string> FaultsAt(int key) => _faults.TryGetValue(key, out List<string>? faults) ? faults : [];
+
+        internal static bool Near(float measured, float expected) => Mathf.Abs(measured - expected) < 0.5f;
+
+        /// <summary>Dimensions d'une unité couchée dans la vue : celles du propriétaire, au millimètre.</summary>
+        internal static bool DataMatches(KnownUnit unit) =>
+            unit.Posture == Posture.Prone && unit.WidthMm == (int)WidthMm && unit.DepthMm == (int)LengthMm && unit.HeightMm == (int)HeightMm;
+
+        /// <summary>Sommets attendus d'une emprise : centre ± <paramref name="along"/>·avant ± <paramref name="across"/>·droite.</summary>
+        internal static Vector2[] Corners(Vector2 center, Direction facing, float along, float across)
+        {
+            Vector2 forward = Heading(facing);
+            var right = new Vector2(-forward.Y, forward.X);
+            return [center - (forward * along) - (right * across), center - (forward * along) + (right * across),
+                center + (forward * along) + (right * across), center + (forward * along) - (right * across)];
+        }
+
+        /// <summary>Les quatre sommets peints sont les quatre sommets attendus, à 0,5 mm près, dans un ordre quelconque.</summary>
+        internal static bool SameCorners(Vector2[]? painted, Vector2[] expected) =>
+            painted is { Length: 4 } && expected.All(corner => painted.Any(point => point.DistanceTo(corner) < 0.5f))
+            && painted.All(point => expected.Any(corner => point.DistanceTo(corner) < 0.5f));
+
+        /// <summary>Sommets relatifs au centre, au millimètre, par exemple « (-300,-600) (300,-600) … ».</summary>
+        internal static string Offsets(Vector2[]? points, Vector2 center) =>
+            points is null ? "aucun" : string.Join(" ", points.Select(point => $"({point.X - center.X:0},{point.Y - center.Y:0})"));
+
+        /// <summary>Relève les unités couchées peintes au dernier dessin de la scène et leurs écarts aux valeurs du propriétaire.</summary>
+        internal void Sample(BattleScene scene, string when)
+        {
+            foreach (KnownUnit unit in scene.DrawnUnits.Where(unit => unit.Posture == Posture.Prone))
+            {
+                if (!_seen.TryGetValue(scene.Scenario, out SortedDictionary<string, int>? seen))
+                {
+                    _seen[scene.Scenario] = seen = new SortedDictionary<string, int>(StringComparer.Ordinal);
+                }
+
+                seen[unit.Id.Value] = seen.GetValueOrDefault(unit.Id.Value) + 1;
+                bool body = unit.Condition is UnitCondition.Unconscious or UnitCondition.Dead;
+                float height = body ? CorpseHeightCells * scene.Projection.CellWidthMm : HeightMm;
+                Vector2 center = scene.Projection.CellCenterMm(unit.Position);
+                Vector2[]? foot = scene.DrawnFootprintOf(unit.Id);
+                (float WidthMm, float DepthMm, float HeightMm, Vector2 Forward)? shape = scene.DrawnShapeOf(unit.Id);
+                bool good = DataMatches(unit) && shape is { } painted && Near(painted.WidthMm, WidthMm) && Near(painted.DepthMm, LengthMm)
+                    && Near(painted.HeightMm, height) && Faces(painted.Forward, unit.Orientation)
+                    && SameCorners(foot, Corners(center, unit.Orientation, LengthMm / 2f, WidthMm / 2f));
+                if (!good)
+                {
+                    if (!_faults.TryGetValue(scene.Scenario, out List<string>? faults))
+                    {
+                        _faults[scene.Scenario] = faults = [];
+                    }
+
+                    faults.Add($"{when} : {unit.Id} ({BattleRules.Label(unit.Condition)}) face {unit.Orientation}, vue {unit.WidthMm} × {unit.DepthMm} × {unit.HeightMm}, peinte "
+                        + (shape is { } drawn ? $"{drawn.WidthMm:0} × {drawn.DepthMm:0} × {drawn.HeightMm:0}, face {drawn.Forward}" : "sans forme")
+                        + $", sommets {Offsets(foot, center)}");
+                }
+            }
+        }
     }
 
     /// <summary>Coût d'une action tel que la rangée d'actions l'écrit, attendu en clair : « 4 TU », l'énergie si elle n'est pas nulle.</summary>

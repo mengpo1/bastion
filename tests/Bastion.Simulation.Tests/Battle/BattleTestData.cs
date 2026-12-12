@@ -17,7 +17,8 @@ internal static class BattleTestData
 
     public static readonly UnitBody Kneeling = new(600m, 600m, 1200m);
 
-    public static readonly UnitBody Prone = new(1200m, 600m, 500m);
+    /// <summary>Unité couchée (corps compris) : 600 × 1 200 × 500 mm, longue dans le sens de son orientation (A8).</summary>
+    public static readonly UnitBody Prone = new(600m, 1200m, 500m);
 
     public static readonly UnitBody Wide = new(2400m, 600m, 1800m);
 

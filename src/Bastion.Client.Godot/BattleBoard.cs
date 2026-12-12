@@ -263,6 +263,24 @@ internal sealed class BattleBoard
     internal IReadOnlyDictionary<UnitId, (float WidthMm, float DepthMm, float HeightMm, Vector2 Forward)> LastUnitShapes => _unitShapes;
 
     /// <summary>
+    /// Emprise au sol de chaque unité peinte par le dernier <see cref="Draw"/>, en millimètres (x vers l'est, y vers le
+    /// sud) : les quatre sommets mêmes qui la peignent, relevés avec sa forme (<see cref="LastUnitShapes"/>).
+    /// </summary>
+    internal IReadOnlyDictionary<UnitId, Vector2[]> LastUnitFootprints => _unitFootprints;
+
+    /// <summary>
+    /// Emprise au sol de la boîte de sélection peinte par le dernier <see cref="Draw"/>, en millimètres : les quatre sommets
+    /// mêmes qui la peignent ; <c>null</c> sans sélection.
+    /// </summary>
+    internal Vector2[]? LastSelectionFootprint { get; private set; }
+
+    /// <summary>
+    /// Sommet du secteur du champ de vision peint par le dernier <see cref="Draw"/>, au sol, en millimètres : le point d'où
+    /// partent ses bords ; <c>null</c> s'il n'est pas peint.
+    /// </summary>
+    internal Vector2? LastFieldOfViewApexMm { get; private set; }
+
+    /// <summary>
     /// Champ de vision peint au sol par le dernier <see cref="Draw"/>, mesuré sur les points mêmes de son arc : unité,
     /// axe (du centre de l'unité vers le milieu de l'arc, vecteur unité au sol, x vers l'est, y vers le sud), ouverture
     /// en degrés, rayon en millimètres et nombre de morceaux du secteur découpé aux bords de la carte ; <c>null</c> s'il
@@ -284,6 +302,8 @@ internal sealed class BattleBoard
     private readonly Dictionary<UnitId, (float Face, float Line)> _unitAlphas = [];
 
     private readonly Dictionary<UnitId, (float WidthMm, float DepthMm, float HeightMm, Vector2 Forward)> _unitShapes = [];
+
+    private readonly Dictionary<UnitId, Vector2[]> _unitFootprints = [];
 
     /// <summary>Hauteur des cases infranchissables et des murs, en millimètres (0,95 case, HAUTEUR_MUR).</summary>
     internal float WallHeightMm => WallHeightCells * Projection.CellWidthMm;
@@ -530,6 +550,7 @@ internal sealed class BattleBoard
         // 1 bis. Champ de vision de l'unité sélectionnée, au sol (MEC-0007) : secteur lu dans son profil, sans aucun
         // calcul de visibilité ; sous le curseur, la trace et les volumes.
         LastFieldOfView = null;
+        LastFieldOfViewApexMm = null;
         if (frame.Selected is UnitId viewer && frame.Units.FirstOrDefault(unit => unit.Id == viewer) is { Profile: { } profile } seeing
             && !IsBody(seeing))
         {
@@ -590,8 +611,10 @@ internal sealed class BattleBoard
         var painted = new List<KnownUnit>();
         _unitAlphas.Clear();
         _unitShapes.Clear();
+        _unitFootprints.Clear();
         LastSelectionBoxed = null;
         LastSelectionBoxColor = null;
+        LastSelectionFootprint = null;
         for (int index = 0; index < frame.Units.Count; index++)
         {
             KnownUnit unit = frame.Units[index];
@@ -610,9 +633,11 @@ internal sealed class BattleBoard
             {
                 Action paintSelection = () =>
                 {
-                    PaintWireBox(canvas, Footprint(unit, 1f, SelectionMarginMm), unit.HeightMm * SelectionHeightShare, SelectionColor);
+                    Vector2[] box = Footprint(unit, 1f, SelectionMarginMm);
+                    PaintWireBox(canvas, box, unit.HeightMm * SelectionHeightShare, SelectionColor);
                     LastSelectionBoxed = unit.Id;
                     LastSelectionBoxColor = SelectionColor;
+                    LastSelectionFootprint = box;
                 };
                 items.Add((depth, (int)Rank.Selection, index, paintSelection));
             }
@@ -861,10 +886,14 @@ internal sealed class BattleBoard
 
     /// <summary>
     /// Relève la forme peinte d'une unité, mesurée sur l'emprise même qui la peint : largeur (côté latéral), profondeur
-    /// (côté longitudinal), hauteur du sommet et direction de la face au sol (de l'arrière vers l'avant de l'emprise).
+    /// (côté longitudinal), hauteur du sommet et direction de la face au sol (de l'arrière vers l'avant de l'emprise) ;
+    /// et les sommets de cette emprise (<see cref="LastUnitFootprints"/>).
     /// </summary>
-    private void RecordShape(KnownUnit unit, Vector2[] foot, float heightMm) =>
+    private void RecordShape(KnownUnit unit, Vector2[] foot, float heightMm)
+    {
         _unitShapes[unit.Id] = (foot[0].DistanceTo(foot[1]), foot[0].DistanceTo(foot[3]), heightMm, (foot[3] - foot[0]).Normalized());
+        _unitFootprints[unit.Id] = foot;
+    }
 
     /// <summary>
     /// Nez : un coin sombre posé sur la tête, qui en dépasse du côté de la face. Il est peint par-dessus la tête quelle
@@ -1101,6 +1130,7 @@ internal sealed class BattleBoard
 
         Vector2 axis = arc[segments / 2] - eye;
         float span = 2f * Mathf.RadToDeg(Mathf.Abs(axis.AngleTo(arc[0] - eye)));
+        LastFieldOfViewApexMm = eye;
         return (unit.Id, axis.Normalized(), span, axis.Length(), pieces.Count);
     }
 

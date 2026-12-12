@@ -51,7 +51,11 @@ internal static class BattleScenarios
 
     private static readonly UnitBody Standing = new(600m, 600m, 1800m);
     private static readonly UnitBody Kneeling = new(600m, 600m, 1200m);
-    private static readonly UnitBody Lying = new(1200m, 600m, 500m);
+    /// <summary>
+    /// Unité couchée, consciente ou non (corps compris) : 600 mm de large, 1 200 mm de long dans le sens de son orientation
+    /// (A8), 500 mm de haut, comme le profil couché du fantassin (décision du propriétaire du 12 décembre 2026).
+    /// </summary>
+    private static readonly UnitBody Lying = new(600m, 1200m, 500m);
     private static readonly UnitBody Wide = new(2400m, 600m, 1800m);
     private static readonly UnitBody Long = new(1500m, 600m, 1800m);
 

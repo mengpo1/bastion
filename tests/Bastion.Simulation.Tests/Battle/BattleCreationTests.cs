@@ -308,14 +308,15 @@ public class BattleCreationTests
         AssertOverlapRefused(Pair(square1600, At(1, 1), square1600, At(2, 1)), "1 600 voisines est-ouest");
         AssertOverlapRefused(Pair(square1600, At(1, 1), square1600, At(2, 2)), "1 600 voisines en diagonale");
 
-        // T1K-53 : couchée consciente inapte, 1 200 × 600 orientée N (600 mm à l'est du centre), contre une emprise
-        // debout de 1 800 mm (900 mm) : contact ; contre 1 802 mm : 1 mm de chevauchement.
+        // T1K-53 : couchée consciente inapte, 600 × 1 200 orientée E, longue dans le sens de son orientation (600 mm à
+        // l'est du centre), contre une emprise debout de 1 800 mm (900 mm) : contact ; contre 1 802 mm : 1 mm de
+        // chevauchement.
         AssertAdmitted(
-            Pair(Prone, At(1, 1), w1800, At(2, 1), westCondition: UnitCondition.ConsciousUnfit, westPosture: Posture.Prone),
-            "couchée 1 200 N contre debout 1 800 N");
+            Pair(Prone, At(1, 1), w1800, At(2, 1), Direction.E, westCondition: UnitCondition.ConsciousUnfit, westPosture: Posture.Prone),
+            "couchée 1 200 E contre debout 1 800 N");
         AssertOverlapRefused(
-            Pair(Prone, At(1, 1), new UnitBody(1802m, 600m, 1800m), At(2, 1), westCondition: UnitCondition.ConsciousUnfit, westPosture: Posture.Prone),
-            "couchée 1 200 N contre debout 1 802 N");
+            Pair(Prone, At(1, 1), new UnitBody(1802m, 600m, 1800m), At(2, 1), Direction.E, westCondition: UnitCondition.ConsciousUnfit, westPosture: Posture.Prone),
+            "couchée 1 200 E contre debout 1 802 N");
 
         // Agenouillée sur la case d'une couchée consciente : chevauchement.
         AssertOverlapRefused(

@@ -329,6 +329,19 @@ public partial class BattleScene : Node2D
     internal (float WidthMm, float DepthMm, float HeightMm, Vector2 Forward)? DrawnShapeOf(UnitId id) =>
         _board is not null && _board.LastUnitShapes.TryGetValue(id, out (float WidthMm, float DepthMm, float HeightMm, Vector2 Forward) shape) ? shape : null;
 
+    /// <summary>
+    /// Emprise au sol d'une unité peinte au dernier dessin, en millimètres : les quatre sommets qui la peignent, ou
+    /// <c>null</c> si elle n'est pas peinte.
+    /// </summary>
+    internal Vector2[]? DrawnFootprintOf(UnitId id) =>
+        _board is not null && _board.LastUnitFootprints.TryGetValue(id, out Vector2[]? foot) ? foot : null;
+
+    /// <summary>Emprise au sol de la boîte de sélection peinte au dernier dessin, en millimètres, ou <c>null</c> sans sélection.</summary>
+    internal Vector2[]? SelectionFootprint => _board?.LastSelectionFootprint;
+
+    /// <summary>Sommet du secteur du champ de vision peint au dernier dessin, au sol, en millimètres, ou <c>null</c>.</summary>
+    internal Vector2? FieldOfViewApexMm => _board?.LastFieldOfViewApexMm;
+
     /// <summary>Camp dont le panneau de débogage montre la vue : le Joueur par défaut, à chaque chargement.</summary>
     internal Side ConsultedSide => _consultedSide;
 

@@ -372,8 +372,9 @@ public class ObservationAcceptanceTests
         Assert.Equal(new StepCost(4, 0), prone.Cost);
         AssertSides(oracle, prone.State, "", "");
         AssertOwn(prone.State, "P", At(1, 1), E, Posture.Prone, 48, 100);
+        // Couché : 600 mm de large, 1 200 mm de long dans le sens de son orientation (décision du 12 décembre 2026).
         KnownUnit lying = Own(prone.State, "P");
-        Assert.Equal((1200, 600, 500), (lying.WidthMm, lying.DepthMm, lying.HeightMm));
+        Assert.Equal((600, 1200, 500), (lying.WidthMm, lying.DepthMm, lying.HeightMm));
     }
 
     /// <summary>
@@ -558,7 +559,7 @@ public class ObservationAcceptanceTests
             Member("P", Side.Player, 1, 1, N, body: LongBody),
             Member("H", Side.Hostile, 2, 1, N, body: LongBody),
             Member("N", Side.Neutral, 3, 1, N, body: LongBody),
-            Member("C", Side.Neutral, 6, 1, N, null, Posture.Prone, UnitCondition.Dead, Resources(0, 0), new UnitBody(1200m, 600m, 500m)),
+            Member("C", Side.Neutral, 6, 1, N, null, Posture.Prone, UnitCondition.Dead, Resources(0, 0), new UnitBody(600m, 1200m, 500m)),
             Member("P2", Side.Player, 6, 1, N),
         ]);
         BattleCreation creation = BattleRules.Create(scenario);
@@ -603,11 +604,13 @@ public class ObservationAcceptanceTests
 
     /// <summary>
     /// Composition des sources (M7-C09) et obstruction par un changement de posture refusé (M7-C03, point 4). D est déclaré ;
-    /// K touche P par un coin (contact au repos) ; G, caché, n'est pas touché par P debout mais occupe la place de P couché.
-    /// Couché : refusé faute de place, sans coût, G révélé par obstruction. Tourné vers l'est : D, G et K sont vus en plus
-    /// de leurs autres sources, aucun n'est « repéré » (tous déjà connus). Revenu au nord : chaque source perdue laisse les
-    /// autres. Un pas de marche vers le nord met fin à l'obstruction (premier pas accepté du révélateur) et au contact : G
-    /// et K disparaissent sans trace ; la déclaration reste.
+    /// K touche P par un coin (contact au repos) ; G, caché, n'est pas touché par P debout mais occupe la place de P couché :
+    /// P, orientée W, s'étendrait couchée de 600 mm de part et d'autre de son centre dans le sens de son orientation, donc
+    /// jusqu'à x = 2 100 mm (G : x ≥ 2 000 mm) ; G, D et K sont derrière elle. Couché : refusé faute de place, sans coût, G
+    /// révélé par obstruction. Tourné vers l'est (demi-tour horaire) : D, G et K sont vus en plus de leurs autres sources,
+    /// aucun n'est « repéré » (tous déjà connus). Tourné au nord : chaque source perdue laisse les autres. Un pas de marche
+    /// vers le nord met fin à l'obstruction (premier pas accepté du révélateur) et au contact : G et K disparaissent sans
+    /// trace ; la déclaration reste.
     /// </summary>
     [Fact]
     public void Composition_SightContactObstructionAndDeclaration_OneSourceLostLeavesTheOthers()
@@ -617,7 +620,7 @@ public class ObservationAcceptanceTests
         BattleState state = Start(
             map,
             [
-                Member("P", Side.Player, 1, 1, N, Infantry),
+                Member("P", Side.Player, 1, 1, W, Infantry),
                 Member("G", Side.Hostile, 2, 1, N, body: new UnitBody(2000m, 600m, 1800m)),
                 Member("K", Side.Hostile, 2, 2, N, body: new UnitBody(2400m, 2400m, 1800m)),
                 Member("D", Side.Hostile, 5, 1, W),
@@ -631,10 +634,10 @@ public class ObservationAcceptanceTests
         Assert.Equal("G", Ids(prone.RevealedByObstruction));
         Assert.Equal([KnowledgeBasis.Obstruction], prone.RevealedByObstruction[0].Bases);
         Assert.Equal("D[Declared] G[Obstruction] K[Contact]", Known(prone.State));
-        AssertOwn(prone.State, "P", At(1, 1), N, Posture.Standing, 60, 100);
+        AssertOwn(prone.State, "P", At(1, 1), W, Posture.Standing, 60, 100);
 
         UnitActionResult east = Turn(prone.State, "P", E);
-        Assert.Equal((RotationSense.Clockwise, (StepCost?)new StepCost(2, 0)), (east.Rotation, east.Cost));
+        Assert.Equal((RotationSense.Clockwise, (StepCost?)new StepCost(4, 0)), (east.Rotation, east.Cost));
         Assert.Empty(east.Sighted);
         Assert.Empty(east.Encountered);
         Assert.Equal("D[Declared,Sight] G[Obstruction,Sight] K[Contact,Sight]", Known(east.State));
@@ -753,7 +756,8 @@ public class ObservationAcceptanceTests
 
         // Ajouté après la relecture indépendante : l'ordre « ressources avant la place » n'était gardé ni pour les TU d'une
         // rotation ni pour l'énergie d'une posture. R (profil long, demi-diagonale 761 mm) pivoterait de N vers E à travers
-        // H, cachée (x ≥ 2 200 mm) ; S, couchée (1 200 mm de large), chevaucherait G, cachée (x ≥ 2 000 mm). Faute de TU ou
+        // H, cachée (x ≥ 2 200 mm) ; S, orientée W et couchée (1 200 mm de long dans le sens de son orientation, jusqu'à
+        // x = 2 100 mm), chevaucherait G, cachée (x ≥ 2 000 mm), qu'elle ne voit pas (G est derrière elle). Faute de TU ou
         // d'énergie : refus sans révélation ; témoins avec les ressources : Blocked, unité révélée par obstruction.
         UnitProfile deep = Custom(standing: new UnitBody(600m, 1400m, 1800m));
         BattleUnitSetup hiddenH = Member("H", Side.Hostile, 2, 1, N, body: new UnitBody(1600m, 600m, 1800m));
@@ -770,7 +774,7 @@ public class ObservationAcceptanceTests
 
         UnitProfile tiring = Custom(postureCost: new StepCost(1, 5));
         BattleUnitSetup hiddenG = Member("G", Side.Hostile, 2, 1, N, body: new UnitBody(2000m, 600m, 1800m));
-        BattleUnitSetup lying = Member("S", Side.Player, 1, 1, N, tiring, resources: Resources(60, 2));
+        BattleUnitSetup lying = Member("S", Side.Player, 1, 1, W, tiring, resources: Resources(60, 2));
         BattleState posture = Start(Open(5, 3), [lying, hiddenG]);
         Assert.Equal("", Known(posture));
         UnitActionResult tired = Adopt(posture, "S", Posture.Prone);
@@ -784,32 +788,35 @@ public class ObservationAcceptanceTests
 
     /// <summary>
     /// Place d'un changement de posture (M7-C03, point 4) : bloqué par une case infranchissable (profil dont le volume couché
-    /// fait 1 600 mm de large ; sans le bloc, accepté) ou par une unité consciente connue (rien à révéler) ; ni un mort ni un
-    /// inconscient ne bloquent, et le corps recouvert est alors connu par contact.
+    /// fait 1 600 mm de long ; sans le bloc, accepté) ou par une unité consciente connue (rien à révéler) ; ni un mort ni un
+    /// inconscient ne bloquent, et le corps recouvert est alors connu par contact. P est orientée W : couchée, elle s'étend
+    /// dans le sens de son orientation, donc aussi vers l'est, où sont le bloc et les unités.
     /// </summary>
     [Fact]
     public void PostureSpace_BlockedByFixedObstacleOrKnownUnit_NotByCorpses()
     {
-        UnitProfile wideProne = Custom(prone: new UnitBody(1600m, 600m, 500m));
-        BattleUnitSetup soldier = Member("P", Side.Player, 1, 1, N, wideProne);
+        UnitProfile longProne = Custom(prone: new UnitBody(600m, 1600m, 500m));
+        BattleUnitSetup soldier = Member("P", Side.Player, 1, 1, W, longProne);
         TacticalMap blocked = new TacticalMapBuilder(5, 3, 1500m).Block(At(2, 1)).Build();
         UnitActionResult byBlock = Adopt(Start(blocked, [soldier]), "P", Posture.Prone);
         Assert.Equal(ActionRefusal.Blocked, byBlock.ActionRefusal);
         Assert.Empty(byBlock.RevealedByObstruction);
-        AssertOwn(byBlock.State, "P", At(1, 1), N, Posture.Standing, 60, 100);
+        AssertOwn(byBlock.State, "P", At(1, 1), W, Posture.Standing, 60, 100);
         Assert.True(Adopt(Start(Open(5, 3), [soldier]), "P", Posture.Prone).Accepted);
 
         BattleUnitSetup wide = Member("D", Side.Hostile, 2, 1, N, body: new UnitBody(2000m, 600m, 1800m));
-        BattleState declared = Start(Open(5, 3), [Member("P", Side.Player, 1, 1, N, Infantry), wide], new DeclaredKnowledge(Side.Player, Id("D")));
+        BattleState declared = Start(Open(5, 3), [Member("P", Side.Player, 1, 1, W, Infantry), wide], new DeclaredKnowledge(Side.Player, Id("D")));
         UnitActionResult byUnit = Adopt(declared, "P", Posture.Prone);
         Assert.Equal(ActionRefusal.Blocked, byUnit.ActionRefusal);
         Assert.Empty(byUnit.RevealedByObstruction);
         Assert.Equal("D[Declared]", Known(byUnit.State));
 
+        // Le corps couvre la même emprise que D (x de 2 000 à 4 000 mm), couché dans le sens de son orientation (E).
+        BattleUnitSetup body = wide with { Orientation = E, Body = new UnitBody(600m, 2000m, 500m), Posture = Posture.Prone, Resources = Resources(0, 0) };
         foreach (UnitCondition condition in new[] { UnitCondition.Dead, UnitCondition.Unconscious })
         {
             TacticalMap map = Open(5, 3);
-            BattleState state = Start(map, [Member("P", Side.Player, 1, 1, N, Infantry), wide with { Condition = condition, Posture = Posture.Prone, Resources = Resources(0, 0) }]);
+            BattleState state = Start(map, [Member("P", Side.Player, 1, 1, W, Infantry), body with { Condition = condition }]);
             Assert.Equal("", Known(state));
             UnitActionResult lie = Adopt(state, "P", Posture.Prone);
             Assert.True(lie.Accepted, condition.ToString());
@@ -895,7 +902,7 @@ public class ObservationAcceptanceTests
         BattleState state = Start(map,
         [
             Member("P", Side.Player, 1, 1, N, Infantry),
-            Member("C", Side.Hostile, 2, 1, N, null, Posture.Prone, UnitCondition.Dead, Resources(0, 0), new UnitBody(2300m, 600m, 500m)),
+            Member("C", Side.Hostile, 2, 1, E, null, Posture.Prone, UnitCondition.Dead, Resources(0, 0), new UnitBody(600m, 2300m, 500m)),
         ]);
         AssertSides(oracle, state, "");
 

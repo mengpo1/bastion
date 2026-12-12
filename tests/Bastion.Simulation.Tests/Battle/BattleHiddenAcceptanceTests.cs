@@ -489,9 +489,10 @@ public class BattleHiddenAcceptanceTests
     {
         BattleUnitSetup corps = Corpse("Corps", 2, 1, N);
         BattleUnitSetup gisant = Corpse("Gisant", 5, 3, E, side: Side.Hostile, condition: UnitCondition.Unconscious);
-        BattleUnitSetup dalle = Corpse("Dalle", 1, 3, NE, Slab);
+        BattleUnitSetup dalle = Corpse("Dalle", 1, 3, Direction.SE, Slab);
+        // Corps, couché dans le sens de son orientation (N), s'étend de ± 300 mm en x : P1 le touche à t = 3/5 du pas.
         (OracleInterval Closed, OracleInterval Open) corpsLeg = Leg(600, 600, E, At(1, 1), At(2, 1), Shape(corps));
-        Assert.Equal((0, false), (corpsLeg.Closed.Lower.CompareTo(Frac(2, 5)), corpsLeg.Open.IsEmpty));
+        Assert.Equal((0, false), (corpsLeg.Closed.Lower.CompareTo(Frac(3, 5)), corpsLeg.Open.IsEmpty));
         Assert.Equal(OracleRelation.Overlap, ExactOracles.ClipRelation(Shape(At(5, 3), 600, 600, N), Shape(gisant)));
         Assert.Equal(OracleRelation.Separated, ExactOracles.ClipRelation(Shape(At(6, 3), 600, 600, E), Shape(gisant)));
         (OracleInterval Closed, OracleInterval Open) dalleLeg = Leg(600, 600, E, At(1, 4), At(2, 4), Shape(dalle));
@@ -656,8 +657,9 @@ public class BattleHiddenAcceptanceTests
     /// Lecture littérale d'I3 (« quel que soit son état ») <b>remplacée au LOT-1T par M7-C07 et M7-C09</b> : seul le
     /// contact au repos d'une unité consciente est une source ; une unité inconsciente ou morte n'apporte rien. Constat
     /// m-2 de la relecture (sabotage M09). Q, unité du Joueur consciente inapte (à genoux), inconsciente ou morte
-    /// (couchée), de 2 400 × 600 mm, touche H sans le chevaucher (O2). Consciente inapte, Q fait connaître H par contact
-    /// dès la création ; l'ordre de P1, planifié en connaissant H, la contourne sans obstruction et H reste connue. Inconsciente
+    /// (couchée), longue de 2 400 mm d'ouest en est (à genoux : 2 400 × 600 face N ; couchée : 600 × 2 400 face E, longue
+    /// dans le sens de son orientation, même emprise), touche H sans le chevaucher (O2). Consciente inapte, Q fait
+    /// connaître H par contact dès la création ; l'ordre de P1, planifié en connaissant H, la contourne sans obstruction et H reste connue. Inconsciente
     /// ou morte, Q ne fait rien connaître : P1 révèle H par blocage, puis s'en éloigne ; l'obstruction cesse et H disparaît
     /// (avant : H restait visible par le seul contact de Q, dans les trois états).
     /// </summary>
@@ -668,7 +670,9 @@ public class BattleHiddenAcceptanceTests
             [(UnitCondition.ConsciousUnfit, Posture.Kneeling), (UnitCondition.Unconscious, Posture.Prone), (UnitCondition.Dead, Posture.Prone)];
         foreach ((UnitCondition condition, Posture posture) in maintainers)
         {
-            BattleUnitSetup q = Unit("Q", Side.Player, condition, 2, 1, N, posture, new UnitBody(2400m, 600m, 500m), Profile(0, 0));
+            BattleUnitSetup q = posture == Posture.Prone
+                ? Unit("Q", Side.Player, condition, 2, 1, E, posture, new UnitBody(600m, 2400m, 500m), Profile(0, 0))
+                : Unit("Q", Side.Player, condition, 2, 1, N, posture, new UnitBody(2400m, 600m, 500m), Profile(0, 0));
             BattleUnitSetup h = Foe("H", 3, 1, N);
             Assert.Equal(OracleRelation.Contact, ExactOracles.ClipRelation(Shape(q), Shape(h)));
             Assert.Equal(OracleRelation.Separated, ExactOracles.ClipRelation(Shape(At(3, 3), 600, 600, S), Shape(h)));

@@ -81,15 +81,15 @@ Carte de 8 × 6 cases de 1 500 mm : case infranchissable en (3,1), mur standard 
 | P1 | Joueur | apte | debout | (1,4) | N | 600 × 600 × 1 800 | 30, 50 | propre |
 | P2 | Joueur | apte | debout | (2,4) | NE | 600 × 600 × 1 800 | 60, 100 | propre |
 | P3 | Joueur | apte | agenouillée | (3,5) | E | 600 × 600 × 1 200 | 0, 0 | propre |
-| P4 | Joueur | inapte | couchée | (1,2) | E | 1 200 × 600 × 500 | 10, 10 | propre |
-| P5 | Joueur | morte | couchée | (2,3) | NE | 1 200 × 600 × 500 | 0, 0 | propre |
+| P4 | Joueur | inapte | couchée | (1,2) | E | 600 × 1 200 × 500 | 10, 10 | propre |
+| P5 | Joueur | morte | couchée | (2,3) | NE | 600 × 1 200 × 500 | 0, 0 | propre |
 | H1 | Hostile | apte | debout | (5,1) | S | 600 × 600 × 1 800 | 60, 100 | déclarée |
 | H2 | Hostile | apte | debout | (6,1) | S | 600 × 600 × 1 800 | 60, 100 | **cachée** |
 | H3 | Hostile | apte | debout | (5,4) | N | 2 400 × 600 × 1 800, dépasse sa case | 60, 100 | déclarée |
-| H4 | Hostile | inconsciente | couchée | (6,3) | N | 1 200 × 600 × 500 | 0, 0 | déclarée |
+| H4 | Hostile | inconsciente | couchée | (6,3) | N | 600 × 1 200 × 500 | 0, 0 | déclarée |
 | H5 | Hostile | apte | debout | (4,0) | N | 1 500 × 600 × 1 800 | 60, 100 | déclarée |
 | N1 | Neutre | apte | debout | (7,5) | W | 600 × 600 × 1 800 | 60, 100 | déclarée |
-| N2 | Neutre | morte | couchée | (0,0) | SE | 1 200 × 600 × 500 | 0, 0 | déclarée |
+| N2 | Neutre | morte | couchée | (0,0) | SE | 600 × 1 200 × 500 | 0, 0 | déclarée |
 | N3 | Neutre | apte | debout | (5,0) | N | 1 500 × 600 × 1 800 | 60, 100 | déclarée ; au contact exact de H5 |
 
 **Emplacement de l'unité cachée H2 :** case **(6,1)**, à l'est de H1. Elle figure dans les données, mais pas dans la vue du Joueur : rien ne s'affiche en (6,1), et un clic sur cette case reçoit la même réponse qu'un clic sur une case vide.
@@ -214,7 +214,7 @@ Carte de 8 × 6 cases de 1 500 mm : cases infranchissables en (3,3) et (3,4), mu
 | P6 | Joueur | apte | debout | (7,3) | N | 1 500 × 600 × 1 800 | glisser vers le N le long de P5 et finir au contact exact ; en colonne 7, le bord de la carte l'empêche de tourner |
 | H1 | Hostile | apte | debout | (6,4) | N | 2 700 × 1 200 × 2 000, dépasse sa case de 600 mm à l'est et à l'ouest | ses cases voisines (5,4) et (7,4) sont hors de la zone |
 | H2 | Hostile | apte | debout | (5,2) | NE | 2 700 × 600 × 1 800, orientée en diagonale, dépasse vers le NO et le SE | un pas diagonal voisin change de passage ou devient impossible |
-| H3 | Hostile | morte | couchée | (1,3) | E | 1 200 × 600 × 500 | corps traversable |
+| H3 | Hostile | morte | couchée | (1,3) | E | 600 × 1 200 × 500 | corps traversable |
 | N1 | Neutre | apte | debout | (1,1) | S | 600 × 600 × 1 800 | unité consciente à contourner |
 
 ### Validation manuelle proposée
@@ -283,7 +283,7 @@ Copie de `HiddenBattle()` (`tests/Bastion.Simulation.Tests/Battle/BattleHiddenDe
 | H3 | Hostile | apte | debout | **(0,3)**, cachée | S | 600 × 600 × 1 800 | bloque la première branche du pas NE de P2 |
 | H4 | Hostile | apte | debout | (3,5), déclarée | E | 2 400 × 600 × 1 800 | seule unité non-Joueur connue au départ |
 | N1 | Neutre | inapte | debout | **(1,3)**, cachée | S | 600 × 600 × 1 800 | bloque la seconde branche du pas NE de P2 |
-| N2 | Neutre | morte | couchée | **(2,4)**, cachée | N | 1 200 × 600 × 500 | corps traversable, rencontré par P2 |
+| N2 | Neutre | morte | couchée | **(2,4)**, cachée | N | 600 × 1 200 × 500 | corps traversable, rencontré par P2 |
 
 ### Validation manuelle proposée (mandat LOT-1S, §17)
 
@@ -417,7 +417,7 @@ Plan : 16 × 12 cases de 1 500 mm (24 × 18 m) ; colonne vers l'est, ligne vers 
 | N1 | Neutre | apte | debout | (14,0) | S | civil (profil « civil », mêmes valeurs) dans le potager |
 | C1 | Hostile | mort | couché | (15,1) | E | corps dans le potager |
 
-Profil « fantassin » (contrat §2 ; données expérimentales, configurables, non définitives) : 60 TU (60 récupérées), 100 d'énergie (20 récupérées) ; debout 600 × 600 × 1 800 mm, yeux à 1 650 ; à genou 600 × 600 × 1 200, yeux à 1 050 ; couché 1 200 × 600 × 500, yeux à 350 ; champ de 90°, portée 18 000 mm ; 1 TU par huitième de tour ; debout ↔ à genou 4 TU, à genou ↔ couché 4 TU, debout ↔ couché 8 TU, sans énergie. Barème de marche initial de MEC-0003 (4 TU et 2 d'énergie par pas orthogonal).
+Profil « fantassin » (contrat §2 ; données expérimentales, configurables, non définitives) : 60 TU (60 récupérées), 100 d'énergie (20 récupérées) ; debout 600 × 600 × 1 800 mm, yeux à 1 650 ; à genou 600 × 600 × 1 200, yeux à 1 050 ; couché 600 × 1 200 × 500, le corps dans le sens de la face (décision du propriétaire du 12 décembre 2026), yeux à 350 ; champ de 90°, portée 18 000 mm ; 1 TU par huitième de tour ; debout ↔ à genou 4 TU, à genou ↔ couché 4 TU, debout ↔ couché 8 TU, sans énergie. Barème de marche initial de MEC-0003 (4 TU et 2 d'énergie par pas orthogonal).
 
 À la création, le Joueur ne voit personne : H1 est derrière la ferme, H2 hors de portée (14 cases, 21 m), H3 hors du champ de P3 et masqué à P4 par sa caisse, H4 couché derrière le muret, N1 et C1 hors de portée. H3 voit déjà P3 (vue Hostile, montrée au seul panneau de débogage). Objectifs du contrat §3, que la procédure ci-dessous fait jouer :
 
@@ -442,7 +442,7 @@ Chaque commande appelle `BattleRules.ChangePosture` ou `BattleRules.Rotate` ; la
 **Présentation.**
 
 - Obstacles à leur hauteur réelle (touche 0 seulement) : cases bloquées à `BlockHeightMm`, murs à `FullHeightMm`. Un obstacle bas (caisse, muret) est en brique claire, avec un carré inscrit sur son dessus. Un volume plus haut qui en cache le dessus est atténué, comme un volume qui cache une unité : dans la vue de départ, les murs de clôture devant la caisse de P4. Les touches 5 à 9 gardent la hauteur de présentation validée (0,95 case).
-- Postures : le volume dessiné est celui de la vue (`WidthMm`, `DepthMm`, `HeightMm`, orientation) ; couché, un volume bas et allongé.
+- Postures : le volume dessiné est celui de la vue (`WidthMm`, `DepthMm`, `HeightMm`, orientation) ; couché, un volume bas et allongé dans le sens de la face, la tête du côté de la face. Le même volume orienté sert au dessin, au cadre de sélection et au ciblage ; le moteur l'emploie pour les collisions, le contact, la rotation et les points visés. Aucune rotation n'est ajoutée au dessin.
 - Champ de vision du soldat sélectionné, au sol : secteur ambre très léger, bords et arc dans l'ambre du contour de portée de Kowlting, d'après `Profile.FieldOfViewDegrees` et `Profile.ViewRangeMm`. Simple présentation du profil : aucune ligne de vue n'est calculée.
 - Découvertes : une unité repérée par la vue (`Sighted` d'une action ou d'un pas) reçoit un « ! » dans la couleur de son camp, jusqu'à la commande suivante (pendant la relecture d'un ordre, seules celles du pas montré) ; après une action, le bandeau d'événements titre « H3 repérée par la vue de P4. » (sinon « Événements de l'action de P4 : »), puis reprend les phrases du moteur (`UnitActionResult.Events` : « H3 repérée (vue). », « H3 n'est plus visible. », contacts compris) ; pendant et après un ordre de marche, il reprend aussi les phrases du moteur, « Pas 2 : H2 repérée (vue). ». Survol : « Source : vue ».
 - Marche interrompue (`WalkResult.Interruption`) : la relecture pas à pas (comme en touche 9) s'arrête au pas où l'ennemi est repéré, avec la cause écrite par le moteur, « Marche interrompue après le pas 7 : ennemi repéré (H1). » ; puis le bandeau titre « Marche de P1 interrompue au pas n sur m : ennemi repéré. » (« ennemis repérés » s'ils sont plusieurs), suivi de cette cause, des ressources restantes et des découvertes de chaque pas.
@@ -466,6 +466,8 @@ Chaque essai part de l'état de départ (**R**). Avant chaque clic, attendre la 
 5. **Orienter un soldat** (objectif 6 ; **R**) : **P3** : champ de vision au nord, aucune unité d'un autre camp connue. **X** (ou le bouton « pivoter à droite ») : « P3 tourne vers NE, sens horaire ; coût : 1 TU. », rien de nouveau. **X** : « P3 tourne vers E, sens horaire ; coût : 1 TU. H3 repérée (vue). » ; le champ de vision regarde à l'est, H3 apparaît dans la cour, marqué « ! », bandeau « H3 repérée par la vue de P3. » ; P3 : 58 TU (deux huitièmes, 2 TU). **Z** : « P3 tourne vers NE, sens antihoraire ; coût : 1 TU. H3 n'est plus visible. » ; H3 disparaît. **Q** et **E** tournent la vue, pas le soldat.
 
 **Contrôle fumée.** Après les 329 contrôles antérieurs, dans le même ordre, `ObservationAsync` et `ActionsAsync` (`BattleSmokeTest.cs`) ajoutent 29 contrôles : création du scénario exact ; touche 0 en AZERTY ; unités dessinées = vue ; obstacles à leur hauteur, bas reconnaissables ; abris lisibles (volumes atténués de la vue de départ, ensemble exact) ; boutons et infobulles ; commande sans sélection ; modes de ciblage normal, Terrain et Alt ; vue Hostile et Neutre en débogage, retour au Joueur ; rangée d'actions et coûts du profil ; champ de vision, mesuré sur l'arc peint (axe, ouverture, rayon) ; posture (bouton, C, D, refus « inchangée ») et pivot (bouton, Z) comparés au moteur, chaque forme peinte (emprise, hauteur, face) mesurée au dessin et comparée à la vue, chaque coût affiché comparé au coût débité ; Ctrl+Z sans effet ; puis la procédure ci-dessus, étape par étape, par des clics et des touches : chaque ordre et chaque action comparés au résultat du moteur sur l'état d'avant, chaque pas rejoué vérifié (unités montrées, repères « ! » du seul pas, titre et message du pas, cause de l'interruption au seul pas d'arrêt), les textes, cases, TU et sources écrits ci-dessus comparés en clair, la vue Hostile et la zone de P3 relues ; la non-fuite à chaque point de contrôle (après chaque action, pas rejoué, survol et R : aucun texte de l'interface ne nomme une unité que le Joueur n'a pas connue depuis le dernier R, la vue d'un autre camp consultée au débogage seule exclue) ; touche 8 inchangée et refus « sans profil » ; R et Échap. Captures : `bataille-304-observation-…` à `bataille-367-observation-…` (départ : `bataille-305-observation-touche-0` et `bataille-306-observation-touche-0-abris` ; objectifs : `observation-objectif-…`, de 325 à 360).
+
+**Emprise couchée** (décision du propriétaire du 12 décembre 2026). Une dernière partie, `LyingAsync`, ajoute 19 contrôles qui comparent le client aux valeurs du propriétaire, écrites en clair dans le contrôle (600 mm de large, 1 200 mm de long dans le sens de la face, 500 mm de haut), et non plus aux seules dimensions de la vue. P3 se couche (touche C, comparée au moteur), puis pivote d'un huitième à la fois dans les huit orientations, par X et par le bouton « pivoter à droite » en alternance, chaque pivot comparé au moteur. À chaque orientation, le contrôle vérifie : la forme peinte et la face ; les sommets de l'emprise peinte, centre ± 600 mm devant ± 300 mm à droite ; le cadre de sélection orienté de même, marge comprise ; le secteur du champ de vision, issu du centre de la case et tourné vers la face ; un point du grand axe, à 500 mm devant le centre, qui désigne P3 au survol et au clic ; un point en travers, hors du corps, qui ne la désigne pas. Puis C1 (corps) et H4 (couché) sont peints après deux marches de P1 comparées au moteur. Enfin, toute unité couchée peinte, corps compris, relevée à chaque image de tout le contrôle, est vérifiée touche par touche (5, 6, 7, 8, 9 et 0) : forme, face, sommets et hauteur. Captures : `bataille-368-couche-…` à `bataille-430-couche-…`.
 
 ## Prérequis
 
