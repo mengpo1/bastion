@@ -486,7 +486,15 @@ Captures nouvelles, `docs/reviews/LOT-1T-OBSERVATION-TACTIQUE-CAPTURES/` :
 
 ### 17.9 CI
 
-CI du commit `5a478cf` (relevé de la correction de l'emprise couchée) : [48964613982](https://github.com/mengpo1/bastion/actions/runs/48964613982) (push) et [48964619564](https://github.com/mengpo1/bastion/actions/runs/48964619564) (PR nº 42), en succès ; 465 tests, hooks 75, contrôle fumée 377, déclaration MEC-0007 reconnue. La CI du commit du mandat v1.1 est relevée par un commit qui ne modifie que ce rapport.
+CI du commit `5a478cf` (relevé de la correction de l'emprise couchée) : [48964613982](https://github.com/mengpo1/bastion/actions/runs/48964613982) (push) et [48964619564](https://github.com/mengpo1/bastion/actions/runs/48964619564) (PR nº 42), en succès ; 465 tests, hooks 75, contrôle fumée 377, déclaration MEC-0007 reconnue. Résultats effectifs sur le commit du mandat v1.1, `5d02a6f856ecca9fbd20bad5e15f5977a2ced2a1` (code, tests, registre, rapport et captures), relevés par l'API GitHub et dans les journaux des tâches :
+
+| Exécution | Déclencheur | Conclusion | Relevés |
+|---|---|---|---|
+| [48986038954](https://github.com/mengpo1/bastion/actions/runs/48986038954) | push | succès (14:32:43 à 14:36:23 UTC) | toutes les étapes réussies ; `dotnet test` 529 sur 529 ; hooks 75, 0 échec ; contrôle fumée 404 réussis, 0 échec, « SMOKE : RÉUSSITE » |
+| [48986043659](https://github.com/mengpo1/bastion/actions/runs/48986043659) | PR nº 42 | succès (14:32:45 à 14:37:11 UTC) | idem, et « Traçabilité simulation (PR) » réussie : « Déclaration MEC-0007 reconnue (fiche présente, décision « acceptée ») » |
+| [48986062096](https://github.com/mengpo1/bastion/actions/runs/48986062096) | PR nº 42 (description mise à jour) | succès (14:32:57 à 14:35:52 UTC) | idem |
+
+Ce relevé est publié par un commit qui ne modifie que ce rapport ; la CI de ce dernier commit est relevée dans la notification au propriétaire.
 
 ## 18. Validation du LOT-1T avant fusion (procédure courte)
 
