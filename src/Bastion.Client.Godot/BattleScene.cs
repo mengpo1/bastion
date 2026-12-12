@@ -316,8 +316,18 @@ public partial class BattleScene : Node2D
     /// <summary>Obstacles fixes peints au dernier dessin : case, bord (mur) ou <c>null</c> (case bloquée), hauteur dessinée, couleur.</summary>
     internal IReadOnlyList<(GridPosition Cell, Direction? Edge, float HeightMm, Color Color)> DrawnObstacles => _board?.LastObstacles ?? [];
 
-    /// <summary>Champ de vision peint au dernier dessin (unité, orientation, angle, portée, morceaux visibles), ou <c>null</c>.</summary>
-    internal (UnitId Unit, Direction Facing, int Degrees, int RangeMm, int Pieces)? FieldOfViewDrawn => _board?.LastFieldOfView;
+    /// <summary>
+    /// Champ de vision peint au dernier dessin, mesuré sur son arc (unité, axe au sol, ouverture en degrés, rayon en
+    /// millimètres, morceaux visibles), ou <c>null</c>.
+    /// </summary>
+    internal (UnitId Unit, Vector2 Axis, float SpanDegrees, float RadiusMm, int Pieces)? FieldOfViewDrawn => _board?.LastFieldOfView;
+
+    /// <summary>
+    /// Forme peinte d'une unité au dernier dessin, mesurée sur l'emprise qui la peint (largeur, profondeur, hauteur en
+    /// millimètres, direction de la face au sol), ou <c>null</c> si elle n'est pas peinte.
+    /// </summary>
+    internal (float WidthMm, float DepthMm, float HeightMm, Vector2 Forward)? DrawnShapeOf(UnitId id) =>
+        _board is not null && _board.LastUnitShapes.TryGetValue(id, out (float WidthMm, float DepthMm, float HeightMm, Vector2 Forward) shape) ? shape : null;
 
     /// <summary>Camp dont le panneau de débogage montre la vue : le Joueur par défaut, à chaque chargement.</summary>
     internal Side ConsultedSide => _consultedSide;
@@ -623,7 +633,10 @@ public partial class BattleScene : Node2D
                 return;
 
             // Commandes du soldat sélectionné (lot 1T), reconnues par leur libellé : D (debout), G (à genou), C (couché),
-            // Z et X (pivoter à gauche, à droite). Q et E restent la rotation de la vue.
+            // Z et X (pivoter à gauche, à droite). Q et E restent la rotation de la vue. Avec Ctrl ou Cmd (raccourcis
+            // habituels comme Ctrl+Z ou Ctrl+C), elles ne font rien : une action payante ne part pas par réflexe.
+            case Key.D or Key.G or Key.C or Key.Z or Key.X when key.CtrlPressed || key.MetaPressed:
+                return;
             case Key.D:
                 ChangePosture(Posture.Standing);
                 return;
@@ -940,7 +953,8 @@ public partial class BattleScene : Node2D
 
     /// <summary>
     /// Bandeau d'événements d'un ordre exécuté : en cas d'interruption par la découverte d'un ennemi (MEC-0007, M7-C08),
-    /// « Marche de P1 interrompue au pas n sur m : ennemi repéré. » suivi de la cause écrite par le moteur ; en cas de
+    /// « Marche de P1 interrompue au pas n sur m : ennemi repéré. » (« ennemis repérés » s'ils sont plusieurs) suivi de la
+    /// cause écrite par le moteur ; en cas de
     /// pas refusé, « Déplacement interrompu au pas n : » suivi du message du moteur pour ce pas ; dans les deux cas,
     /// les ressources restantes de l'unité. Ensuite, les événements de connaissance de chaque pas, tels que le moteur
     /// les écrit (révélations par blocage, rencontres, découvertes par la vue, disparitions). Rien si l'ordre s'achève
@@ -953,7 +967,8 @@ public partial class BattleScene : Node2D
         {
             List<string> details = [interruption.Message, .. RemainingResources(result), .. events];
             int planned = result.Order?.Path?.Steps.Count ?? result.Steps.Count;
-            return ($"Marche de {result.Unit} interrompue au pas {interruption.StepIndex + 1} sur {planned} : ennemi repéré.", string.Join("\n", details));
+            string enemies = interruption.Enemies.Count > 1 ? "ennemis repérés" : "ennemi repéré";
+            return ($"Marche de {result.Unit} interrompue au pas {interruption.StepIndex + 1} sur {planned} : {enemies}.", string.Join("\n", details));
         }
 
         if (result.Steps.LastOrDefault(step => !step.Outcome.Accepted) is { } refused)
@@ -1060,33 +1075,22 @@ public partial class BattleScene : Node2D
     }
 
     /// <summary>
-    /// Bandeau d'événements d'une action : les unités repérées par la vue en titre, puis les autres événements de
-    /// connaissance rendus par le moteur (révélations par obstruction, rencontres, disparitions) ; rien sans événement.
+    /// Bandeau d'événements d'une action : en titre, les unités repérées par la vue s'il y en a, sinon « Événements de
+    /// l'action de P4 : » ; puis les événements de connaissance tels que le moteur les écrit
+    /// (<see cref="UnitActionResult.Events"/> : révélations par blocage, rencontres, repérages, contacts, disparitions),
+    /// une phrase par ligne ; rien sans événement.
     /// </summary>
     private static (string Headline, string Details) ActionEvents(UnitActionResult result)
     {
-        List<string> lines = [];
-        if (result.RevealedByObstruction.Count > 0)
+        if (result.Events.Count == 0)
         {
-            lines.Add($"{Names(result.RevealedByObstruction)} {Agreed("révélée", result.RevealedByObstruction.Count)} par blocage.");
+            return (string.Empty, string.Empty);
         }
 
-        if (result.Encountered.Count > 0)
-        {
-            lines.Add($"{Names(result.Encountered)} {Agreed("rencontrée", result.Encountered.Count)} pendant la rotation.");
-        }
-
-        if (result.Disappeared.Count > 0)
-        {
-            lines.Add($"{string.Join(", ", result.Disappeared)} {(result.Disappeared.Count > 1 ? "ne sont plus visibles" : "n'est plus visible")}.");
-        }
-
-        if (result.Sighted.Count > 0)
-        {
-            return ($"{Names(result.Sighted)} {Agreed("repérée", result.Sighted.Count)} par la vue de {result.Unit}.", string.Join("\n", lines));
-        }
-
-        return lines.Count == 0 ? (string.Empty, string.Empty) : ($"Événements de l'action de {result.Unit} :", string.Join("\n", lines));
+        string headline = result.Sighted.Count > 0
+            ? $"{Names(result.Sighted)} {Agreed("repérée", result.Sighted.Count)} par la vue de {result.Unit}."
+            : $"Événements de l'action de {result.Unit} :";
+        return (headline, string.Join("\n", result.Events));
     }
 
     private static string Names(IEnumerable<KnownUnit> units) => string.Join(", ", units.Select(unit => unit.Id));
@@ -1224,7 +1228,7 @@ public partial class BattleScene : Node2D
         }
 
         var hud = new StringBuilder();
-        hud.Append("Bastion — scène de bataille (MEC-0006, tranches I1 à I3)\n");
+        hud.Append("Bastion — scène de bataille (MEC-0006, tranches I1 à I3 ; MEC-0007)\n");
         hud.Append($"Scénario : {BattleScenarios.Title(Scenario)} (touche {Scenario})\n");
         hud.Append($"Tour : {State.Turn}\n");
         hud.Append($"Phase : {(State.Status == BattleStatus.Suspended ? "aucune" : BattleRules.Label(State.ActiveSide))}\n");

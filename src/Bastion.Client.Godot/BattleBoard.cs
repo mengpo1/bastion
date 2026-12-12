@@ -257,10 +257,18 @@ internal sealed class BattleBoard
     internal IReadOnlyList<(GridPosition Cell, Direction? Edge, float HeightMm, Color Color)> LastObstacles => _obstacles;
 
     /// <summary>
-    /// Champ de vision peint au sol par le dernier <see cref="Draw"/> : unité, orientation, angle et portée lus dans son
-    /// profil, et nombre de morceaux du secteur découpé aux bords de la carte ; <c>null</c> s'il n'est pas peint.
+    /// Forme de chaque unité peinte par le dernier <see cref="Draw"/>, mesurée sur l'emprise qui la peint (millimètres) :
+    /// largeur, profondeur, hauteur du sommet et direction de la face au sol (x vers l'est, y vers le sud, vecteur unité).
     /// </summary>
-    internal (UnitId Unit, Direction Facing, int Degrees, int RangeMm, int Pieces)? LastFieldOfView { get; private set; }
+    internal IReadOnlyDictionary<UnitId, (float WidthMm, float DepthMm, float HeightMm, Vector2 Forward)> LastUnitShapes => _unitShapes;
+
+    /// <summary>
+    /// Champ de vision peint au sol par le dernier <see cref="Draw"/>, mesuré sur les points mêmes de son arc : unité,
+    /// axe (du centre de l'unité vers le milieu de l'arc, vecteur unité au sol, x vers l'est, y vers le sud), ouverture
+    /// en degrés, rayon en millimètres et nombre de morceaux du secteur découpé aux bords de la carte ; <c>null</c> s'il
+    /// n'est pas peint.
+    /// </summary>
+    internal (UnitId Unit, Vector2 Axis, float SpanDegrees, float RadiusMm, int Pieces)? LastFieldOfView { get; private set; }
 
     /// <summary>Unités marquées du repère de découverte par le dernier <see cref="Draw"/>.</summary>
     internal IReadOnlyCollection<UnitId> LastSpotted => _spotted;
@@ -274,6 +282,8 @@ internal sealed class BattleBoard
     private readonly Dictionary<UnitId, Color> _labelColors = [];
 
     private readonly Dictionary<UnitId, (float Face, float Line)> _unitAlphas = [];
+
+    private readonly Dictionary<UnitId, (float WidthMm, float DepthMm, float HeightMm, Vector2 Forward)> _unitShapes = [];
 
     /// <summary>Hauteur des cases infranchissables et des murs, en millimètres (0,95 case, HAUTEUR_MUR).</summary>
     internal float WallHeightMm => WallHeightCells * Projection.CellWidthMm;
@@ -393,15 +403,16 @@ internal sealed class BattleBoard
     }
 
     /// <summary>
-    /// Cases infranchissables et murs qui masquent la case survolée ou une unité connue de la vue (corps compris) :
-    /// volumes plus proches de l'observateur dont la silhouette couvre un point de la cible. Ils sont peints atténués
-    /// (POLITIQUE_TRANSPARENT). Les murs sont désignés par leur case et leur arête (E ou S), les cases infranchissables
-    /// par leur case seule.
+    /// Cases infranchissables et murs qui masquent la case survolée, une unité connue de la vue (corps compris) ou, aux
+    /// hauteurs réelles (touche 0), le dessus d'un obstacle bas : volumes plus proches de l'observateur dont la silhouette
+    /// couvre un point de la cible. Ils sont peints atténués (POLITIQUE_TRANSPARENT). Les murs sont désignés par leur case
+    /// et leur arête (E ou S), les cases infranchissables par leur case seule.
     /// </summary>
     internal HashSet<(GridPosition Cell, Direction? Edge)> MaskingVolumes(BoardFrame frame)
     {
         List<(float Depth, Vector2[] Points)> targets = HoveredTarget(frame);
         targets.AddRange(frame.Units.Select(UnitTarget));
+        targets.AddRange(LowObstacleTargets(frame));
         var masking = new HashSet<(GridPosition, Direction?)>();
         foreach ((GridPosition cell, Direction? edge, Vector2[] foot) in StaticVolumes(frame.View.Map))
         {
@@ -461,6 +472,26 @@ internal sealed class BattleBoard
         }
 
         return targets;
+    }
+
+    /// <summary>
+    /// Dessus de chaque obstacle bas, aux hauteurs réelles (MEC-0007) : son centre et le milieu de chaque demi-diagonale,
+    /// à sa hauteur. Un volume plus haut qui le cache est atténué, pour qu'une caisse ou un muret, abris du scénario, se
+    /// lise depuis toutes les vues.
+    /// </summary>
+    private IEnumerable<(float Depth, Vector2[] Points)> LowObstacleTargets(BoardFrame frame)
+    {
+        TacticalMap map = frame.View.Map;
+        foreach ((GridPosition cell, Direction? edge, Vector2[] foot) in StaticVolumes(map))
+        {
+            if (IsLowObstacle(map, cell, edge, frame.TrueHeights))
+            {
+                float height = map.BlockHeightMm(cell);
+                Vector2 center = Centroid(foot);
+                Vector2[] top = [center, .. foot.Select(corner => center.Lerp(corner, 0.5f))];
+                yield return (Projection.Depth(center), [.. top.Select(point => Projection.Project(point, height))]);
+            }
+        }
     }
 
     /// <summary>Points d'une unité : l'axe de sa case, au quart, à 0,6 et à 0,9 de son sommet dessiné.</summary>
@@ -558,6 +589,7 @@ internal sealed class BattleBoard
         HashSet<UnitId> fading = MaskingUnits(frame);
         var painted = new List<KnownUnit>();
         _unitAlphas.Clear();
+        _unitShapes.Clear();
         LastSelectionBoxed = null;
         LastSelectionBoxColor = null;
         for (int index = 0; index < frame.Units.Count; index++)
@@ -788,9 +820,11 @@ internal sealed class BattleBoard
     /// </summary>
     private void PaintUnit(CanvasItem canvas, KnownUnit unit, float faceAlpha, float lineAlpha)
     {
+        Vector2[] foot = Footprint(unit);
         if (IsBody(unit))
         {
-            PaintBox(canvas, Footprint(unit), 0f, TopMm(unit), BodyFill(unit), BodyOutline(unit.Side), faceAlpha, lineAlpha);
+            PaintBox(canvas, foot, 0f, TopMm(unit), BodyFill(unit), BodyOutline(unit.Side), faceAlpha, lineAlpha);
+            RecordShape(unit, foot, TopMm(unit));
             return;
         }
 
@@ -804,7 +838,7 @@ internal sealed class BattleBoard
         Vector2 headGround = center;
         if (unit.Posture == Posture.Prone)
         {
-            PaintBox(canvas, Footprint(unit), 0f, height * ProneBodyShare, fill, outline, faceAlpha, lineAlpha);
+            PaintBox(canvas, foot, 0f, height * ProneBodyShare, fill, outline, faceAlpha, lineAlpha);
             headGround = center + (forward * Mathf.Max(0f, (unit.DepthMm / 2f) - radius));
         }
         else
@@ -812,8 +846,10 @@ internal sealed class BattleBoard
             float legsTop = height * LegsTopShare;
             float torsoTop = height - (1.8f * radius);
             PaintBox(canvas, Footprint(unit, LegsFootprintShare), 0f, legsTop, fill, outline, faceAlpha, lineAlpha);
-            PaintBox(canvas, Footprint(unit), legsTop, torsoTop, fill, outline, faceAlpha, lineAlpha);
+            PaintBox(canvas, foot, legsTop, torsoTop, fill, outline, faceAlpha, lineAlpha);
         }
+
+        RecordShape(unit, foot, height);
 
         Vector2 head = Projection.Project(headGround, height - radius);
         float pixels = radius * Projection.PixelsPerMm * HeadScreenShare;
@@ -822,6 +858,13 @@ internal sealed class BattleBoard
         canvas.DrawArc(head, pixels, 0f, Mathf.Tau, 32, outline with { A = lineAlpha }, 1.5f, antialiased: true);
         PaintNose(canvas, head, direction, pixels, faceAlpha);
     }
+
+    /// <summary>
+    /// Relève la forme peinte d'une unité, mesurée sur l'emprise même qui la peint : largeur (côté latéral), profondeur
+    /// (côté longitudinal), hauteur du sommet et direction de la face au sol (de l'arrière vers l'avant de l'emprise).
+    /// </summary>
+    private void RecordShape(KnownUnit unit, Vector2[] foot, float heightMm) =>
+        _unitShapes[unit.Id] = (foot[0].DistanceTo(foot[1]), foot[0].DistanceTo(foot[3]), heightMm, (foot[3] - foot[0]).Normalized());
 
     /// <summary>
     /// Nez : un coin sombre posé sur la tête, qui en dépasse du côté de la face. Il est peint par-dessus la tête quelle
@@ -1020,9 +1063,10 @@ internal sealed class BattleBoard
     /// orientation et de rayon <see cref="UnitProfile.ViewRangeMm"/>, découpé aux bords de la carte ; voile ambre très
     /// léger, et contour (bords et arc) dans l'ambre du contour de portée de Kowlting. Aucune ligne de vue n'est
     /// calculée : obstacles et unités n'y changent rien, et une unité dans le secteur n'est pas forcément vue (portée
-    /// mesurée en 3D jusqu'aux points visés, ligne de vue) ; la règle est celle du moteur. Rend ce qui est peint.
+    /// mesurée en 3D jusqu'aux points visés, ligne de vue) ; la règle est celle du moteur. Rend ce qui est peint, mesuré
+    /// sur l'arc : axe vers son point du milieu (nombre pair de segments), ouverture, rayon.
     /// </summary>
-    private (UnitId, Direction, int, int, int)? PaintFieldOfView(CanvasItem canvas, TacticalMap map, KnownUnit unit, UnitProfile profile)
+    private (UnitId, Vector2, float, float, int)? PaintFieldOfView(CanvasItem canvas, TacticalMap map, KnownUnit unit, UnitProfile profile)
     {
         if (profile.ViewRangeMm <= 0)
         {
@@ -1033,7 +1077,7 @@ internal sealed class BattleBoard
         float facing = (int)unit.Orientation * Mathf.Pi / 4f;
         float half = profile.FieldOfViewDegrees * Mathf.Pi / 360f;
         bool full = profile.FieldOfViewDegrees >= 360;
-        int segments = Math.Max(12, profile.FieldOfViewDegrees / 3);
+        int segments = 2 * Math.Max(6, profile.FieldOfViewDegrees / 6);
         var arc = new List<Vector2>();
         for (int index = 0; index <= segments; index++)
         {
@@ -1055,7 +1099,9 @@ internal sealed class BattleBoard
             canvas.DrawPolyline([.. line.Select(point => Projection.Project(point))], FieldOfViewLineColor, 2f, antialiased: true);
         }
 
-        return (unit.Id, unit.Orientation, profile.FieldOfViewDegrees, profile.ViewRangeMm, pieces.Count);
+        Vector2 axis = arc[segments / 2] - eye;
+        float span = 2f * Mathf.RadToDeg(Mathf.Abs(axis.AngleTo(arc[0] - eye)));
+        return (unit.Id, axis.Normalized(), span, axis.Length(), pieces.Count);
     }
 
     /// <summary>

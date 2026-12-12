@@ -316,9 +316,6 @@ internal sealed class BattleInterface
     /// <summary>Boutons de posture : debout, à genou, couché.</summary>
     internal IReadOnlyDictionary<Posture, Button> PostureButtons => _postureButtons;
 
-    /// <summary>Coût affiché sous chaque bouton de posture (« 4 TU », ou « actuelle » pour la posture courante).</summary>
-    internal IReadOnlyDictionary<Posture, Label> PostureCostLabels => _postureCosts;
-
     /// <summary>Pivoter le soldat d'un huitième de tour à gauche (sens antihoraire).</summary>
     internal Button PivotLeftButton { get; private set; } = null!;
 

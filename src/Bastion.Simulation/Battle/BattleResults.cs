@@ -253,7 +253,7 @@ public sealed class UnitActionResult
     /// Unités que le Joueur ne connaissait pas avant un changement de posture accepté et qu'il connaît après lui par le
     /// seul contact au repos (M7-C07), sans les voir : cas d'un volume de posture plus grand qui vient toucher une unité
     /// cachée. Pour une rotation, ces unités sont des rencontres (<see cref="Encountered"/>). Interne : elles figurent dans
-    /// la vue (source contact) et le message les cite.
+    /// la vue (source contact), et le message et <see cref="Events"/> les citent.
     /// </summary>
     internal IReadOnlyList<KnownUnit> Touched { get; }
 
@@ -297,30 +297,38 @@ public sealed class UnitActionResult
                     : $"{Unit} tourne vers {RequestedOrientation}, {(Rotation == RotationSense.Clockwise ? "sens horaire" : "sens antihoraire")} ; "
                         + $"coût : {Cost!.Value.Tu} TU.",
             };
-            return text + KnowledgeEvents();
+            return text + string.Concat(Events.Select(sentence => " " + sentence));
         }
     }
 
-    private string KnowledgeEvents()
+    /// <summary>
+    /// Événements de connaissance de l'action, une phrase chacun, tels que <see cref="Message"/> les écrit après son
+    /// compte rendu : révélations par blocage, rencontres, repérages par la vue, contacts, disparitions ; vide sans
+    /// événement. Le client les montre tels quels.
+    /// </summary>
+    public IReadOnlyList<string> Events
     {
-        var text = new System.Text.StringBuilder();
-        Append(text, RevealedByObstruction.Select(unit => unit.Id).ToList(), "révélée", " par blocage");
-        Append(text, Encountered.Select(unit => unit.Id).ToList(), "rencontrée", " (rotation)");
-        Append(text, Sighted.Select(unit => unit.Id).ToList(), "repérée", " (vue)");
-        Append(text, Touched.Select(unit => unit.Id).ToList(), "détectée", " au contact");
-        if (Disappeared.Count > 0)
+        get
         {
-            text.Append($" {string.Join(", ", Disappeared)} {(Disappeared.Count > 1 ? "ne sont plus visibles" : "n'est plus visible")}.");
-        }
+            var sentences = new List<string>();
+            Add(sentences, RevealedByObstruction.Select(unit => unit.Id).ToList(), "révélée", " par blocage");
+            Add(sentences, Encountered.Select(unit => unit.Id).ToList(), "rencontrée", " (rotation)");
+            Add(sentences, Sighted.Select(unit => unit.Id).ToList(), "repérée", " (vue)");
+            Add(sentences, Touched.Select(unit => unit.Id).ToList(), "détectée", " au contact");
+            if (Disappeared.Count > 0)
+            {
+                sentences.Add($"{string.Join(", ", Disappeared)} {(Disappeared.Count > 1 ? "ne sont plus visibles" : "n'est plus visible")}.");
+            }
 
-        return text.ToString();
+            return sentences;
+        }
     }
 
-    private static void Append(System.Text.StringBuilder text, List<UnitId> units, string participle, string how)
+    private static void Add(List<string> sentences, List<UnitId> units, string participle, string how)
     {
         if (units.Count > 0)
         {
-            text.Append($" {string.Join(", ", units)} {(units.Count > 1 ? participle + "s" : participle)}{how}.");
+            sentences.Add($"{string.Join(", ", units)} {(units.Count > 1 ? participle + "s" : participle)}{how}.");
         }
     }
 }

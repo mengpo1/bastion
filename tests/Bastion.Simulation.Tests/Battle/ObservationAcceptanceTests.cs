@@ -165,6 +165,7 @@ public class ObservationAcceptanceTests
         Assert.Equal((UnitActionKind.Posture, (Posture?)Posture.Standing, RotationSense.None), (stand.Kind, stand.RequestedPosture, stand.Rotation));
         Assert.Equal(new StepCost(4, 0), stand.Cost);
         Assert.Equal("H3", Ids(stand.Sighted));
+        Assert.Equal(["H3 repérée (vue)."], stand.Events);
         AssertSides(oracle, stand.State, "H3[Sight]", "P3[Sight] P4[Sight]");
         AssertOwn(stand.State, "P4", At(1, 7), E, Posture.Standing, 56, 100);
         KnownUnit standing = Own(stand.State, "P4");
@@ -176,6 +177,7 @@ public class ObservationAcceptanceTests
         Assert.Equal(new StepCost(4, 0), kneel.Cost);
         Assert.Empty(kneel.Sighted);
         Assert.Equal("H3", Ids(kneel.Disappeared));
+        Assert.Equal(["H3 n'est plus visible."], kneel.Events);
         AssertSides(oracle, kneel.State, "", "P3[Sight]");
         AssertOwn(kneel.State, "P4", At(1, 7), E, Posture.Kneeling, 52, 100);
         Assert.Equal(1200, Own(kneel.State, "P4").HeightMm);

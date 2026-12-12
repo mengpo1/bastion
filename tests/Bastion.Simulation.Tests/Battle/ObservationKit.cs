@@ -345,10 +345,14 @@ internal static class ObservationKit
     {
         SideView viewBefore = before.ViewOf(Side.Player);
         SideView viewAfter = result.View;
+
+        // Événements de connaissance : les phrases que le client montre telles quelles terminent le message, dans l'ordre.
+        Assert.EndsWith(string.Concat(result.Events.Select(sentence => " " + sentence)), result.Message, StringComparison.Ordinal);
         if (result.Refusal != BattleCommandRefusal.None
             || result.ActionRefusal is ActionRefusal.Unchanged or ActionRefusal.InsufficientTu or ActionRefusal.InsufficientEnergy)
         {
             Assert.Same(before, result.State);
+            Assert.Empty(result.Events);
             Assert.Empty(result.Sighted);
             Assert.Empty(result.Disappeared);
             Assert.Empty(result.Encountered);
