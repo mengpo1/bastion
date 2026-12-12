@@ -612,4 +612,12 @@ Exécutées dans le conteneur le 12 décembre 2026 sur l'arbre final, après la 
 
 ### 19.10 CI
 
-CI du commit du mandat v1.1 (`5d02a6f`) et de son relevé (`6332559`) : succès (§17.9). La CI du commit des dernières observations est relevée par un commit qui ne modifie que ce rapport ; celle de ce dernier commit est relevée dans la notification au propriétaire.
+CI du commit du mandat v1.1 (`5d02a6f`) et de son relevé (`6332559`) : succès (§17.9). Résultats effectifs sur le commit des dernières observations, `d5ed5b98a010266be048d5cff1214f578a04c723` (code, tests, registre, rapport et captures), relevés par l'API GitHub et dans les journaux des tâches :
+
+| Exécution | Déclencheur | Conclusion | Relevés |
+|---|---|---|---|
+| [48999000354](https://github.com/mengpo1/bastion/actions/runs/48999000354) | push | succès (16:40:37 à 16:45:14 UTC) | `dotnet test` 563 sur 563 ; hooks 75, 0 échec ; contrôle fumée 412 réussis, « SMOKE : RÉUSSITE » |
+| [48999004960](https://github.com/mengpo1/bastion/actions/runs/48999004960) | PR nº 42 | succès (16:40:39 à 16:43:54 UTC) | idem, et « Déclaration MEC-0007 reconnue (fiche présente, décision « acceptée ») » |
+| [48999031111](https://github.com/mengpo1/bastion/actions/runs/48999031111) | PR nº 42 (description mise à jour) | succès (16:40:55 à 16:44:59 UTC) | idem |
+
+Ce relevé est publié par un commit qui ne modifie que ce rapport ; la CI de ce dernier commit est relevée dans la notification au propriétaire.
