@@ -197,7 +197,15 @@ Résultats effectifs sur le commit `a62429017081220b8cfe4d15fe9c489af7d04fae` (c
 
 Ce relevé a été publié par le commit `67cddcde5ca4af66dcae11217748551e86bc1c06`, qui ne modifiait que ce rapport. Sa CI : [48905313710](https://github.com/mengpo1/bastion/actions/runs/48905313710) (push), [48905317940](https://github.com/mengpo1/bastion/actions/runs/48905317940) et [48905333992](https://github.com/mengpo1/bastion/actions/runs/48905333992) (PR nº 42), toutes en succès (00:22:55 à 00:27:02 UTC).
 
-**Correction de l'emprise couchée** (§16) : la CI du commit de correction est relevée par un commit suivant, qui ne modifie que ce rapport ; la CI de ce dernier est relevée dans la notification au propriétaire.
+**Correction de l'emprise couchée** (§16). Résultats effectifs sur le commit `d02b9b9b53bf28115c7b5bcdf66ea636f187915f` (données, tests, client, registre, rapport et captures), relevés par l'API GitHub et dans les journaux des tâches :
+
+| Exécution | Déclencheur | Conclusion | Relevés |
+|---|---|---|---|
+| [48964265302](https://github.com/mengpo1/bastion/actions/runs/48964265302) | push | succès (10:38:51 à 10:42:08 UTC) | toutes les étapes réussies ; `dotnet test` 465 sur 465 ; hooks 75, 0 échec ; contrôle fumée 377 réussis, 0 échec, « SMOKE : RÉUSSITE » |
+| [48964268829](https://github.com/mengpo1/bastion/actions/runs/48964268829) | PR nº 42 | succès (10:38:54 à 10:41:09 UTC) | idem, et « Traçabilité simulation (PR) » réussie : « Déclaration MEC-0007 reconnue (fiche présente, décision « acceptée ») » |
+| [48964308240](https://github.com/mengpo1/bastion/actions/runs/48964308240) | PR nº 42 (description mise à jour) | succès (10:39:21 à 10:42:06 UTC) | idem |
+
+Ce relevé est publié par un commit qui ne modifie que ce rapport ; la CI de ce dernier commit est relevée dans la notification au propriétaire.
 
 ## 11. Limites et points non vérifiés
 
