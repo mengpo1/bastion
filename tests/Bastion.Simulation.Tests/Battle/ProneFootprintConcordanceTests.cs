@@ -290,8 +290,10 @@ public class ProneFootprintConcordanceTests
     /// <summary>
     /// Œil et points visés d'une unité couchée du profil, dans les huit orientations, par le moteur
     /// (<c>Perception.Eye</c>, <c>Perception.AimPoints</c>) puis, contre-vérification indépendante, par l'oracle
-    /// (<see cref="ObservationOracle.Eye"/>, <see cref="ObservationOracle.AimPoints"/>) : œil sur l'axe du centre de la case à
-    /// 350 mm ; centre du dessus à 500 mm, centre à mi-hauteur à 250 mm, quatre coins du dessus aux sommets attendus.
+    /// (<see cref="ObservationOracle.Eye"/>, <see cref="ObservationOracle.AimPoints"/>) : œil à la tête, 450 mm devant le
+    /// centre de la case le long de l'avant, à 350 mm (M7-C02 modifiée par le mandat LOT-1T v1.1, §4), pour le moteur comme
+    /// pour l'oracle, mis à jour par les tests d'acceptation du même mandat ; centre du dessus à 500 mm, centre à mi-hauteur
+    /// à 250 mm, quatre coins du dessus aux sommets attendus.
     /// </summary>
     [Theory]
     [InlineData(Direction.N)]
@@ -310,14 +312,15 @@ public class ProneFootprintConcordanceTests
         BattleUnit unit = Real(Created(map, setup), "P");
         Vec center = Center(cell);
 
+        Vec head = center + (Ahead(heading) * 450);
         EnginePoint eye = Perception.Eye(unit, Cell);
-        Assert.True(Same(V(eye.X, eye.Y), center) && eye.Z.CompareTo(350) == 0, $"{heading} : œil du moteur en {Text(V(eye.X, eye.Y))} à {eye.Z} mm.");
+        Assert.True(Same(V(eye.X, eye.Y), head) && eye.Z.CompareTo(350) == 0, $"{heading} : œil du moteur en {Text(V(eye.X, eye.Y))} à {eye.Z} mm.");
         AssertEngineAimPoints(Perception.AimPoints(unit, Cell), cell, heading, $"moteur, face {heading}");
 
         var oracle = new ObservationOracle(map);
         ObservedUnit observed = ObservedUnit.From(setup);
         Point3 oracleEye = oracle.Eye(observed);
-        Assert.True(Same(V(oracleEye.X, oracleEye.Y), center) && oracleEye.Z.CompareTo(350) == 0, $"{heading} : œil de l'oracle {oracleEye}.");
+        Assert.True(Same(V(oracleEye.X, oracleEye.Y), head) && oracleEye.Z.CompareTo(350) == 0, $"{heading} : œil de l'oracle {oracleEye}.");
         (string Name, Point3 Position)[] points = oracle.AimPoints(observed);
         Assert.Equal(["dessus", "mi-hauteur", "coin 0", "coin 1", "coin 2", "coin 3"], points.Select(point => point.Name));
         Assert.True(Same(V(points[0].Position.X, points[0].Position.Y), center) && points[0].Position.Z.CompareTo(500) == 0, $"{heading} : oracle, dessus {points[0].Position}.");

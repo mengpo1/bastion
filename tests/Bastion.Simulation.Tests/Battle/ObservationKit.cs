@@ -1,5 +1,6 @@
 using Bastion.Simulation.Battle;
 using Bastion.Simulation.Movement;
+using Bastion.Simulation.Movement.Geometry;
 
 namespace Bastion.Simulation.Tests.Battle;
 
@@ -333,6 +334,64 @@ internal static class ObservationKit
         UnitActionResult result = BattleRules.Rotate(state, Id(id), orientation);
         CheckAction(state, result);
         return result;
+    }
+
+    /// <summary>Rotation directe vers une case (mandat LOT-1T v1.1, §5), suivie des contrôles génériques d'une action.</summary>
+    public static UnitActionResult Toward(BattleState state, string id, GridPosition cell)
+    {
+        UnitActionResult result = BattleRules.RotateToward(state, Id(id), cell);
+        CheckAction(state, result);
+        return result;
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // Position d'observation rendue au client (M7-C02 modifiée, M7-C10)
+    // ------------------------------------------------------------------------------------------------
+
+    /// <summary>Conversion d'affichage, propre aux tests, d'un nombre exact a + b√2 en <see cref="double"/>.</summary>
+    public static double Display(Surd value) =>
+        ((double)value.A.Numerator / (double)value.A.Denominator) + ((double)value.B.Numerator / (double)value.B.Denominator * Math.Sqrt(2));
+
+    /// <summary>
+    /// Positions d'observation rendues au client (<see cref="BattleRules.ObservationPoint"/>) pour chaque unité de chaque
+    /// vue : pour une unité du camp observateur dotée d'un profil, l'œil de l'oracle, converti pour l'affichage, à 10⁻⁶ mm
+    /// près ; pour toute autre unité, ni profil dans la vue ni position (non-fuite, M7-C10). Rend la liste des écarts.
+    /// </summary>
+    public static List<string> ObservationPointDifferences(ObservationOracle oracle, BattleState state, string context)
+    {
+        var differences = new List<string>();
+        foreach (Side side in Enum.GetValues<Side>())
+        {
+            foreach (KnownUnit unit in state.ViewOf(side).Units)
+            {
+                ObservationPoint? shown = BattleRules.ObservationPoint(unit, oracle.CellMm);
+                if (unit.Side != side || unit.Profile is null)
+                {
+                    if (unit.Side != side && unit.Profile is not null)
+                    {
+                        differences.Add($"{context} — vue {side} : profil de {unit.Id}, d'un autre camp, divulgué.");
+                    }
+
+                    if (shown is not null)
+                    {
+                        differences.Add($"{context} — vue {side} : position d'observation de {unit.Id} rendue sans profil : {shown}.");
+                    }
+
+                    continue;
+                }
+
+                Point3 eye = oracle.Eye(ObservedUnit.From(unit));
+                if (shown is not ObservationPoint point
+                    || Math.Abs(point.XMm - Display(eye.X)) > 1e-6
+                    || Math.Abs(point.YMm - Display(eye.Y)) > 1e-6
+                    || Math.Abs(point.HeightMm - Display(eye.Z)) > 1e-6)
+                {
+                    differences.Add($"{context} — vue {side} : position d'observation de {unit.Id} {shown?.ToString() ?? "absente"}, œil de l'oracle {eye}.");
+                }
+            }
+        }
+
+        return differences;
     }
 
     /// <summary>

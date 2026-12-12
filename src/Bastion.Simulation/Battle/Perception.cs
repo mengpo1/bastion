@@ -97,14 +97,23 @@ internal sealed class Perception
     internal static bool Sees(TacticalMap map, BattleUnit observer, BattleUnit target) =>
         Sees(new Context(map), observer, target);
 
-    /// <summary>Œil d'une unité dotée d'un profil (M7-C02) : axe vertical du centre de sa case, hauteur des yeux de sa posture.</summary>
+    /// <summary>Œil d'une unité dotée d'un profil (M7-C02) : position d'observation de sa posture, pour sa case et son orientation.</summary>
     internal static Point3 Eye(BattleUnit unit, int cellWidthMm)
     {
         UnitProfile profile = unit.Profile ?? throw new InvalidOperationException($"L'unité {unit.Id} n'a pas de profil : elle n'a pas d'yeux.");
-        return new Point3(
-            (long)unit.Position.Column * cellWidthMm,
-            (long)unit.Position.Row * cellWidthMm,
-            profile.ShapeOf(unit.Posture).EyeHeightMm);
+        return Eye(unit.Position, unit.Orientation, profile.ShapeOf(unit.Posture), cellWidthMm);
+    }
+
+    /// <summary>
+    /// Œil (M7-C02, modifiée par le mandat LOT-1T v1.1, §4), seul calcul de la position d'observation, pour la perception
+    /// comme pour l'affichage (<see cref="BattleRules.ObservationPoint"/>) : centre de la case, plus
+    /// <see cref="PostureShape.EyeForwardMm"/> le long de la face et <see cref="PostureShape.EyeLateralMm"/> le long de la
+    /// droite de l'orientation, exact dans ℚ(√2) ; hauteur <see cref="PostureShape.EyeHeightMm"/>.
+    /// </summary>
+    internal static Point3 Eye(GridPosition cell, Direction orientation, PostureShape shape, int cellWidthMm)
+    {
+        Vec at = UnitFootprints.Center(cell, cellWidthMm) + UnitFootprints.Offset(orientation, shape.EyeForwardMm, shape.EyeLateralMm);
+        return new Point3(at.X, at.Y, shape.EyeHeightMm);
     }
 
     /// <summary>
@@ -154,8 +163,12 @@ internal sealed class Perception
         }
 
         // Préfiltre exact en entiers : tout point visé est, sur chaque axe, à au plus (largeur + profondeur) / 2 du centre
-        // de la cible ; au-delà de la portée de ce décalage près en distance de Tchebychev du plan, aucun point n'est à portée.
-        long reach2 = (long)target.Body.WidthMm + target.Body.DepthMm;
+        // de la cible, et l'œil à au plus |avant| + |latéral| du centre de la case de l'observateur (les composantes des
+        // vecteurs de face et de droite valent au plus 1 en valeur absolue) ; au-delà de la portée de ces décalages près en
+        // distance de Tchebychev du plan, aucun point n'est à portée. Distances doublées, en demi-millimètres entiers.
+        PostureShape shape = profile.ShapeOf(observer.Posture);
+        long reach2 = (long)target.Body.WidthMm + target.Body.DepthMm
+            + (2 * (Math.Abs((long)shape.EyeForwardMm) + Math.Abs((long)shape.EyeLateralMm)));
         long chebyshev = (long)context.Width * Math.Max(
             Math.Abs(target.Position.Column - observer.Position.Column),
             Math.Abs(target.Position.Row - observer.Position.Row));

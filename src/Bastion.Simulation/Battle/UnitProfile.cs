@@ -3,10 +3,21 @@ using Bastion.Simulation.Movement;
 namespace Bastion.Simulation.Battle;
 
 /// <summary>
-/// Volume réel et hauteur des yeux d'un type d'unité dans une posture (MEC-0007, M7-C02) : l'œil est sur l'axe vertical
-/// du centre de l'unité, à <paramref name="EyeHeightMm"/> millimètres au-dessus du sol, de 1 à la hauteur du volume.
+/// Volume réel et position d'observation (« œil ») d'un type d'unité dans une posture (MEC-0007, M7-C02 modifiée par le
+/// mandat LOT-1T v1.1, §4) : l'œil est à <paramref name="EyeHeightMm"/> millimètres au-dessus du sol, de 1 à la hauteur du
+/// volume, décalé du centre de l'emprise de <paramref name="EyeForwardMm"/> le long de la face (positif vers l'avant) et
+/// de <paramref name="EyeLateralMm"/> le long de la droite (positif à droite), strictement à l'intérieur de l'emprise
+/// horizontale. Les décalages suivent les huit orientations de l'unité (cadre A8 de l'emprise). Sans décalage, l'œil est
+/// sur l'axe vertical du centre : positions actuelles debout et agenouillé.
 /// </summary>
-public sealed record PostureShape(UnitBody Body, int EyeHeightMm);
+public sealed record PostureShape(UnitBody Body, int EyeHeightMm, int EyeForwardMm = 0, int EyeLateralMm = 0);
+
+/// <summary>
+/// Position d'observation d'une unité (M7-C02), pour l'affichage seulement : abscisse vers l'est et ordonnée vers le sud,
+/// dans le repère de la carte (centre de la case (c, l) en (c × W, l × W)), et hauteur au-dessus du sol, en millimètres.
+/// Calculée exactement par le moteur puis convertie en <see cref="double"/> ; aucune règle ne la relit.
+/// </summary>
+public readonly record struct ObservationPoint(double XMm, double YMm, double HeightMm);
 
 /// <summary>
 /// Coûts des six transitions directes de posture (MEC-0007, M7-C03 ; paquet D, D1 et D2), en TU et en énergie, positifs
@@ -37,7 +48,7 @@ public sealed record PostureCosts(
 }
 
 /// <summary>
-/// Profil d'un type d'unité (MEC-0007) : volume et hauteur des yeux par posture (Q1.2, QO-11, C1), champ de vision
+/// Profil d'un type d'unité (MEC-0007) : volume et position des yeux par posture (Q1.2, QO-11, C1), champ de vision
 /// orienté (B1), portée visuelle (E4), coût d'une rotation volontaire par huitième de tour (B2) et coûts des
 /// changements de posture (D2). Ce sont des données de scénario, expérimentales et configurables, et non un
 /// équilibrage définitif. Une unité sans profil ne voit rien, ne change pas de posture et ne tourne pas sur place ; elle

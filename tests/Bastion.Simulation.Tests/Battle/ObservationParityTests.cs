@@ -10,6 +10,9 @@ namespace Bastion.Simulation.Tests.Battle;
 /// sources « vue » et « contact » des vues des trois camps doivent être celles que l'oracle déduit de l'état physique
 /// (<see cref="ObservationKit.Differences"/>) ; pour chaque pas de marche, celles de la vue du Joueur. Deux familles : le
 /// scénario jouable sous une suite de commandes, et des batailles tirées au hasard avec des graines fixes (déterministes).
+/// Le mandat LOT-1T v1.1 ajoute à chacune des positions d'observation hors du centre (§4 : soldats couchés du scénario,
+/// profils aléatoires à yeux décalés), la rotation directe vers une case (§5) et les positions d'observation rendues au
+/// client.
 /// </summary>
 /// <remarks>
 /// Le générateur produit des cas fréquents en arithmétique exacte : obstacles de hauteurs égales à des hauteurs d'yeux
@@ -28,6 +31,14 @@ public class ObservationParityTests(ITestOutputHelper output)
     private static readonly int[] Ranges = [0, 1500, 3000, 6000, 18000];
     private static readonly UnitBody LongBody = new(1500m, 600m, 1800m);
     private static readonly UnitBody LyingBody = new(600m, 1200m, 500m);
+
+    /// <summary>
+    /// Positions d'observation (vers la face ; vers la droite) tirées pour les familles « yeux décalés » (M7-C01 complétée,
+    /// M7-C02 modifiée), de signes variés et jusqu'au bord de l'emprise : 2|f| &lt; 600 et 2|l| &lt; 600 debout et
+    /// agenouillé ; 2|f| &lt; 1 200 et 2|l| &lt; 600 couché (la position du fantassin, 450 ; 0, comprise).
+    /// </summary>
+    private static readonly (int Forward, int Lateral)[] UprightEyeOffsets = [(0, 0), (299, 0), (-299, 0), (150, -200), (-100, 299)];
+    private static readonly (int Forward, int Lateral)[] ProneEyeOffsets = [(450, 0), (599, 0), (-599, 0), (300, 299), (-450, -150), (0, -299)];
 
     /// <summary>
     /// Le scénario jouable sous une suite de commandes qui touche chaque moment de réévaluation (création, pas acceptés,
@@ -169,12 +180,238 @@ public class ObservationParityTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// Le scénario jouable avec des soldats couchés, dont l'œil est à la tête, 450 mm devant le centre (section 6 de
+    /// MEC-0007), qui pivotent par la rotation directe vers des cases (mandat LOT-1T v1.1, §§ 4 et 5) : moteur et oracle
+    /// concordent pour les trois camps après chaque commande et pour le Joueur après chaque pas ; la position
+    /// d'observation de chaque unité de chaque vue est l'œil de l'oracle, ou absente pour une unité d'un autre camp
+    /// (<see cref="ObservationKit.ObservationPointDifferences"/>). Le parcours est discriminant : dans quatre des états
+    /// atteints, l'oracle aux yeux ramenés au centre (ancienne règle) prévoit d'autres vues. P2, couché en (3,10) face au
+    /// nord-est puis au sud-est, a H2 plein est : sur la limite de son champ vu du centre (comprise), hors du champ vu de
+    /// la tête ; de même C1 pour P1, couché en (8,1) face au sud-est puis au nord-est.
+    /// </summary>
+    [Fact]
+    public void Scenario_ProneSoldiersRotatingTowardCells_EngineMatchesOracle()
+    {
+        BattleScenario scenario = ObservationScenario.Build();
+        var oracle = new ObservationOracle(scenario.Map);
+        BattleState state = Start(scenario);
+        var differences = new List<string>(ObservationPointDifferences(oracle, state, "début"));
+        var sensitive = new List<string>();
+
+        (string Label, Func<BattleState, object> Command)[] commands =
+        [
+            ("P2 vers (3,10)", s => Walk(s, "P2", At(3, 10))),
+            ("P2 couché", s => Adopt(s, "P2", Posture.Prone)),
+            ("P2 vers (5,8)", s => Toward(s, "P2", At(5, 8))),
+            ("P2 vers (5,12)", s => Toward(s, "P2", At(5, 12))),
+            ("P2 vers (15,10)", s => Toward(s, "P2", At(15, 10))),
+            ("P3 couché", s => Adopt(s, "P3", Posture.Prone)),
+            ("P3 vers (12,7)", s => Toward(s, "P3", At(12, 7))),
+            ("P3 vers (1,0)", s => Toward(s, "P3", At(1, 0))),
+            ("P4 couché", s => Adopt(s, "P4", Posture.Prone)),
+            ("P4 vers (1,0)", s => Toward(s, "P4", At(1, 0))),
+            ("P4 vers (5,11)", s => Toward(s, "P4", At(5, 11))),
+            ("P1 vers (11,1)", s => Walk(s, "P1", At(11, 1))),
+            ("P1 couché", s => Adopt(s, "P1", Posture.Prone)),
+            ("P1 vers (9,2)", s => Toward(s, "P1", At(9, 2))),
+            ("P1 vers (9,0)", s => Toward(s, "P1", At(9, 0))),
+            ("P1 vers (15,3)", s => Toward(s, "P1", At(15, 3))),
+            ("P1 vers (8,0)", s => Toward(s, "P1", At(8, 0))),
+        ];
+        foreach ((string label, Func<BattleState, object> command) in commands)
+        {
+            object result = command(state);
+            BattleState before = state;
+            state = result switch
+            {
+                UnitActionResult action => action.State,
+                WalkResult walk => walk.State,
+                _ => throw new InvalidOperationException(label),
+            };
+            if (result is WalkResult walked)
+            {
+                foreach (WalkStepReport step in walked.Steps)
+                {
+                    differences.AddRange(StepDifferences(oracle, before, step, label));
+                }
+            }
+
+            differences.AddRange(Differences(oracle, state, label));
+            differences.AddRange(ObservationPointDifferences(oracle, state, label));
+            if (EyeSensitive(oracle, state))
+            {
+                sensitive.Add(label);
+            }
+        }
+
+        differences.AddRange(Differences(oracle, BattleRules.EndPlayerPhase(state).State, "fin de phase"));
+        output.WriteLine($"{commands.Length} commandes, {differences.Count} écarts ; états sensibles à la position de l'œil : {string.Join(" ; ", sensitive)}.");
+        Assert.True(differences.Count == 0, string.Join("\n", differences));
+        Assert.Equal(["P2 vers (5,8)", "P2 vers (5,12)", "P1 vers (9,2)", "P1 vers (9,0)"], sensitive);
+    }
+
+    /// <summary>
+    /// 400 batailles tirées au hasard avec des positions d'observation décalées (graines 2 000 à 2 399) : à la création,
+    /// moteur et oracle concordent pour les trois camps, et la position d'observation de chaque unité de chaque vue est
+    /// l'œil de l'oracle, ou absente (non-fuite). Le jeu est discriminant : dans 38 batailles (30 au moins exigées),
+    /// l'oracle aux yeux ramenés au centre prévoit d'autres vues, si bien qu'un moteur qui laisserait l'œil au centre y
+    /// divergerait de l'oracle.
+    /// </summary>
+    [Fact]
+    public void RandomBattles_WithOffsetEyes_AtCreation_EngineMatchesOracle()
+    {
+        var differences = new List<string>();
+        int units = 0;
+        int sensitive = 0;
+        for (int seed = 2000; seed < 2400; seed++)
+        {
+            BattleScenario scenario = RandomBattle(new Random(seed), offsetEyes: true);
+            BattleCreation creation = BattleRules.Create(scenario);
+            Assert.True(creation.Succeeded, $"graine {seed} : {BattleTestData.Describe(creation.Errors)}");
+            units += scenario.Units.Count;
+            var oracle = new ObservationOracle(scenario.Map);
+            differences.AddRange(Differences(oracle, creation.State!, $"graine {seed}"));
+            differences.AddRange(ObservationPointDifferences(oracle, creation.State!, $"graine {seed}"));
+            sensitive += EyeSensitive(oracle, creation.State!) ? 1 : 0;
+        }
+
+        output.WriteLine($"400 batailles, {units} unités, {sensitive} sensibles à la position de l'œil, {differences.Count} écarts.");
+        Assert.True(differences.Count == 0, string.Join("\n", differences.Take(40)));
+        Assert.True(sensitive >= 30, $"Jeu peu discriminant : {sensitive} batailles sensibles à la position de l'œil.");
+    }
+
+    /// <summary>
+    /// 150 batailles tirées au hasard avec des positions d'observation décalées (graines 3 000 à 3 149), chacune sous quatre
+    /// commandes du Joueur tirées au hasard : rotation, changement de posture, marche vers une case de la zone, ou rotation
+    /// directe vers une case tirée dans la carte ou jusqu'à deux cases hors d'elle. Moteur et oracle concordent après chaque
+    /// commande pour les trois camps, et après chaque pas pour le Joueur ; positions d'observation conformes à l'oracle. Une
+    /// rotation directe dont la commande est acceptée rend exactement le résultat de la rotation volontaire vers
+    /// l'orientation attendue par le test (<see cref="Sector"/>), ou vers l'orientation courante pour sa propre case. Jeu
+    /// discriminant : 61 états atteints (40 au moins exigés) sont sensibles à la position de l'œil.
+    /// </summary>
+    [Fact]
+    public void RandomBattles_WithOffsetEyes_UnderRandomCommands_IncludingRotateToward_EngineMatchesOracle()
+    {
+        var differences = new List<string>();
+        int commands = 0;
+        int towards = 0;
+        int steps = 0;
+        int sensitive = 0;
+        for (int seed = 3000; seed < 3150; seed++)
+        {
+            var random = new Random(seed);
+            BattleScenario scenario = RandomBattle(random, offsetEyes: true);
+            var oracle = new ObservationOracle(scenario.Map);
+            BattleState state = Start(scenario);
+            differences.AddRange(Differences(oracle, state, $"graine {seed}, début"));
+            for (int index = 0; index < 4; index++)
+            {
+                KnownUnit[] mine = state.ViewOf(Side.Player).Units.Where(unit => unit.Side == Side.Player).ToArray();
+                KnownUnit actor = mine[random.Next(mine.Length)];
+                string context = $"graine {seed}, commande {index} ({actor.Id})";
+                BattleState before = state;
+                switch (random.Next(4))
+                {
+                    case 0:
+                        state = Turn(state, actor.Id.Value, (Direction)random.Next(8)).State;
+                        break;
+                    case 1:
+                        state = Adopt(state, actor.Id.Value, (Posture)random.Next(3)).State;
+                        break;
+                    case 2:
+                        var cell = new GridPosition(random.Next(-2, scenario.Map.Columns + 2), random.Next(-2, scenario.Map.Rows + 2));
+                        UnitActionResult toward = Toward(state, actor.Id.Value, cell);
+                        if (toward.Refusal == BattleCommandRefusal.None)
+                        {
+                            Direction expected = cell == actor.Position ? actor.Orientation : Sector(actor.Position, cell);
+                            UnitActionResult rotation = BattleRules.Rotate(state, actor.Id, expected);
+                            if (BattleTestData.Observe(rotation) != BattleTestData.Observe(toward) || !Physical(rotation.State).SequenceEqual(Physical(toward.State)))
+                            {
+                                differences.Add($"{context} : vers {cell}, « {toward.Message} » au lieu de « {rotation.Message} » (vers {expected}).");
+                            }
+
+                            towards++;
+                        }
+
+                        state = toward.State;
+                        break;
+                    default:
+                        ReachableZone zone = BattleRules.ComputeReachableZone(state, actor.Id);
+                        if (zone.Cells.Count == 0)
+                        {
+                            continue;
+                        }
+
+                        WalkResult walk = Walk(state, actor.Id.Value, zone.Cells[random.Next(zone.Cells.Count)]);
+                        foreach (WalkStepReport step in walk.Steps)
+                        {
+                            differences.AddRange(StepDifferences(oracle, before, step, context));
+                            steps++;
+                        }
+
+                        state = walk.State;
+                        break;
+                }
+
+                commands++;
+                differences.AddRange(Differences(oracle, state, context));
+                differences.AddRange(ObservationPointDifferences(oracle, state, context));
+                sensitive += EyeSensitive(oracle, state) ? 1 : 0;
+            }
+        }
+
+        output.WriteLine($"150 batailles, {commands} commandes dont {towards} rotations directes acceptées comme commandes, {steps} pas, "
+            + $"{sensitive} états sensibles à la position de l'œil, {differences.Count} écarts.");
+        Assert.True(differences.Count == 0, string.Join("\n", differences.Take(40)));
+        Assert.True(sensitive >= 40, $"Jeu peu discriminant : {sensitive} états sensibles à la position de l'œil.");
+    }
+
+    /// <summary>
+    /// Vrai si l'oracle prévoit, pour au moins un camp, d'autres vues quand toutes les positions d'observation sont
+    /// ramenées sur l'axe du centre de la case (règle antérieure à la modification de M7-C02) : l'état discrimine alors un
+    /// moteur qui laisserait l'œil au centre.
+    /// </summary>
+    private static bool EyeSensitive(ObservationOracle oracle, BattleState state)
+    {
+        ObservedUnit[] physical = Physical(state);
+        ObservedUnit[] centred = physical.Select(unit => unit with { Profile = Centred(unit.Profile) }).ToArray();
+        Dictionary<Side, SortedDictionary<string, ExpectedSources>> now = oracle.Expect(physical);
+        Dictionary<Side, SortedDictionary<string, ExpectedSources>> before = oracle.Expect(centred);
+        return Enum.GetValues<Side>().Any(side => ObservationOracle.Describe(now[side]) != ObservationOracle.Describe(before[side]));
+    }
+
+    private static UnitProfile? Centred(UnitProfile? profile) =>
+        profile is null
+            ? null
+            : profile with
+            {
+                Standing = profile.Standing with { EyeForwardMm = 0, EyeLateralMm = 0 },
+                Kneeling = profile.Kneeling with { EyeForwardMm = 0, EyeLateralMm = 0 },
+                Prone = profile.Prone with { EyeForwardMm = 0, EyeLateralMm = 0 },
+            };
+
+    /// <summary>
+    /// Orientation attendue par le test pour une case désignée, calculée en flottants, indépendamment du moteur : angle depuis
+    /// le nord (lignes décroissantes), sens horaire, arrondi au multiple de 45° le plus proche. Sans ambiguïté pour les
+    /// écarts tirés ici (au plus 10 colonnes et 8 lignes) : une limite de secteur a une pente irrationnelle
+    /// (tan 22,5° = √2 − 1) dont aucun de ces vecteurs n'approche à moins d'un centième de radian.
+    /// </summary>
+    private static Direction Sector(GridPosition from, GridPosition to)
+    {
+        double degrees = Math.Atan2(to.Column - from.Column, from.Row - to.Row) * 180 / Math.PI;
+        return (Direction)((((int)Math.Round(degrees / 45) % 8) + 8) % 8);
+    }
+
+    /// <summary>
     /// Bataille aléatoire valide : carte de 5 à 8 colonnes et de 4 à 6 lignes ; blocs de hauteurs variées ; murs standard ;
     /// de deux à six unités (au moins un soldat du Joueur et un Hostile) : conscientes à profil aléatoire (posture,
     /// orientation, yeux, champ, portée), longues sans profil (1 500 × 600, face au nord, jamais contre un mur ni au bord),
-    /// ou corps (morts ou inconscients, couchés, avec ou sans profil) qui peuvent partager une case.
+    /// ou corps (morts ou inconscients, couchés, avec ou sans profil) qui peuvent partager une case. Avec
+    /// <paramref name="offsetEyes"/>, chaque profil tiré reçoit en plus des positions d'observation décalées
+    /// (<see cref="UprightEyeOffsets"/>, <see cref="ProneEyeOffsets"/>) ; sans lui, la suite des tirages est inchangée, et
+    /// avec elle les batailles des graines existantes.
     /// </summary>
-    internal static BattleScenario RandomBattle(Random random)
+    internal static BattleScenario RandomBattle(Random random, bool offsetEyes = false)
     {
         int columns = random.Next(5, 9);
         int rows = random.Next(4, 7);
@@ -237,7 +474,7 @@ public class ObservationParityTests(ITestOutputHelper output)
                 if (kind < 3 && index > 0)
                 {
                     UnitCondition condition = random.Next(2) == 0 ? UnitCondition.Dead : UnitCondition.Unconscious;
-                    UnitProfile? profile = random.Next(2) == 0 ? RandomProfile(random) : null;
+                    UnitProfile? profile = random.Next(2) == 0 ? RandomProfile(random, offsetEyes) : null;
                     units.Add(Member(id, side, cell.Column, cell.Row, orientation, profile, Posture.Prone, condition, Resources(0, 0), LyingBody));
                     break;
                 }
@@ -260,7 +497,7 @@ public class ObservationParityTests(ITestOutputHelper output)
                 else
                 {
                     UnitCondition condition = random.Next(8) == 0 ? UnitCondition.ConsciousUnfit : UnitCondition.ConsciousFit;
-                    units.Add(Member(id, side, cell.Column, cell.Row, orientation, RandomProfile(random), (Posture)random.Next(3), condition));
+                    units.Add(Member(id, side, cell.Column, cell.Row, orientation, RandomProfile(random, offsetEyes), (Posture)random.Next(3), condition));
                 }
 
                 occupied.Add(cell);
@@ -271,11 +508,27 @@ public class ObservationParityTests(ITestOutputHelper output)
         return NewScenario(builder.Build(), units);
     }
 
-    private static UnitProfile RandomProfile(Random random) =>
-        Custom(
+    private static UnitProfile RandomProfile(Random random, bool offsetEyes)
+    {
+        UnitProfile profile = Custom(
             standingEye: StandingEyes[random.Next(StandingEyes.Length)],
             fieldDegrees: Fields[random.Next(Fields.Length)],
             rangeMm: Ranges[random.Next(Ranges.Length)],
             kneelingEye: KneelingEyes[random.Next(KneelingEyes.Length)],
             proneEye: ProneEyes[random.Next(ProneEyes.Length)]);
+        if (!offsetEyes)
+        {
+            return profile;
+        }
+
+        (int standingForward, int standingLateral) = UprightEyeOffsets[random.Next(UprightEyeOffsets.Length)];
+        (int kneelingForward, int kneelingLateral) = UprightEyeOffsets[random.Next(UprightEyeOffsets.Length)];
+        (int proneForward, int proneLateral) = ProneEyeOffsets[random.Next(ProneEyeOffsets.Length)];
+        return profile with
+        {
+            Standing = profile.Standing with { EyeForwardMm = standingForward, EyeLateralMm = standingLateral },
+            Kneeling = profile.Kneeling with { EyeForwardMm = kneelingForward, EyeLateralMm = kneelingLateral },
+            Prone = profile.Prone with { EyeForwardMm = proneForward, EyeLateralMm = proneLateral },
+        };
+    }
 }

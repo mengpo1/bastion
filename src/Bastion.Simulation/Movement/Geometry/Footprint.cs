@@ -80,8 +80,12 @@ internal sealed class Footprint
 
     private static Vec Opposite(Vec vector) => new(-vector.X, -vector.Y);
 
-    /// <summary>Vecteur de face et vecteur latéral droit de l'orientation.</summary>
-    private static (Vec Forward, Vec Right) Frame(Direction heading)
+    /// <summary>
+    /// Vecteur de face et vecteur latéral droit de l'orientation, unitaires, exacts dans ℚ(√2). Interne, pour que la table
+    /// des huit cadres de l'emprise serve aussi à placer l'œil d'une unité (M7-C02, <c>UnitFootprints.Offset</c>).
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Orientation hors des valeurs de <see cref="Direction"/>.</exception>
+    internal static (Vec Forward, Vec Right) Frame(Direction heading)
     {
         Surd h = Surd.HalfRoot2;
         (Surd sin, Surd cos) = heading switch

@@ -60,6 +60,18 @@ namespace Bastion.Client;
 /// journal et par un repère « ! » ; le champ de vision du soldat sélectionné est une simple présentation de son profil.
 /// Le panneau de débogage, seul, consulte la vue d'un autre camp (<see cref="BattleState.ViewOf"/>).
 /// </para>
+/// <para>
+/// Orienter vers une case (LOT-1T v1.1, §5) : la touche F ou le bouton « Orienter » de la rangée d'actions ouvre, pour
+/// l'unité sélectionnée, un mode distinct du déplacement, du ciblage du terrain (Alt) et de la rotation de la vue (Q, E) :
+/// le prochain clic gauche sur une case, unité comprise, n'est ni une sélection ni un ordre de marche, mais la commande
+/// <see cref="BattleRules.RotateToward"/>, dont le moteur décide (orientation, sens, coût, refus). Le mode est visible :
+/// bouton enfoncé, consigne au bandeau d'événements, case survolée et flèche de l'orientation visée
+/// (<see cref="BattleRules.DirectionToward"/>, simple aperçu) dans une teinte propre, zone atteignable masquée. Il se
+/// ferme à la commande envoyée, acceptée ou refusée : un clic ne vaut qu'une rotation, et le clic suivant retrouve son
+/// sens habituel, si bien qu'aucune action payante ne part d'un clic fait par habitude ; refaire F pour une autre case.
+/// Échap, le clic droit (qui garde la sélection), F ou le bouton l'annulent sans rien envoyer ; toute autre commande
+/// (posture, pivot, fin de phase) ou tout changement de sélection (chargement, R) le ferment aussi.
+/// </para>
 /// </remarks>
 public partial class BattleScene : Node2D
 {
@@ -264,8 +276,12 @@ public partial class BattleScene : Node2D
     /// <summary>Projection courante du plateau : orientation, zoom et panoramique.</summary>
     internal ViewProjection Projection => _board.Projection;
 
-    /// <summary>Hauteur de la dalle d'un corps sur le plateau, en millimètres.</summary>
-    internal float CorpseHeightMm => _board.CorpseHeightMm;
+    /// <summary>
+    /// Figure peinte d'une unité au dernier dessin (LOT-1T v1.1, §3) : style (couché volontaire, inconscient, mort…),
+    /// couleurs du corps et de la tête, nez, marque, hauteurs peinte et de ciblage ; <c>null</c> si elle n'est pas peinte.
+    /// </summary>
+    internal PaintedFigure? DrawnFigureOf(UnitId id) =>
+        _board is not null && _board.LastUnitFigures.TryGetValue(id, out PaintedFigure figure) ? figure : null;
 
     /// <summary>Vrai tant que l'utilisateur n'a ni zoomé ni déplacé la vue : un redimensionnement recadre alors le plateau.</summary>
     internal bool ViewFitted { get; private set; } = true;
@@ -281,14 +297,16 @@ public partial class BattleScene : Node2D
 
     internal string MessageText => _ui.Message.Text;
 
-    /// <summary>Zone utile du plateau : la fenêtre, moins le haut des messages et le bandeau.</summary>
+    /// <summary>
+    /// Zone utile du plateau : la fenêtre, moins le haut des messages, le bandeau et, au-dessus de lui, la bande de
+    /// commandes (rangée d'actions et bandeau d'événements, LOT-1T v1.1, §6) : le plateau cadré n'y passe jamais dessous.
+    /// </summary>
     internal Rect2 BoardArea
     {
         get
         {
             Vector2 size = GetViewportRect().Size;
-            return new Rect2(AreaSideMargin, AreaTop, size.X - (2f * AreaSideMargin),
-                size.Y - AreaTop - BattleInterface.BannerHeight - BattleInterface.Margin);
+            return new Rect2(AreaSideMargin, AreaTop, size.X - (2f * AreaSideMargin), size.Y - AreaTop - BattleInterface.BottomReserve);
         }
     }
 
@@ -339,8 +357,23 @@ public partial class BattleScene : Node2D
     /// <summary>Emprise au sol de la boîte de sélection peinte au dernier dessin, en millimètres, ou <c>null</c> sans sélection.</summary>
     internal Vector2[]? SelectionFootprint => _board?.LastSelectionFootprint;
 
-    /// <summary>Sommet du secteur du champ de vision peint au dernier dessin, au sol, en millimètres, ou <c>null</c>.</summary>
+    /// <summary>
+    /// Sommet du secteur du champ de vision peint au dernier dessin, au sol, en millimètres, dans le repère du plateau
+    /// (centre de la case (c, l) en ((c + ½)·W, (l + ½)·W)), ou <c>null</c> : l'aplomb de l'œil du moteur (LOT-1T v1.1, §4).
+    /// </summary>
     internal Vector2? FieldOfViewApexMm => _board?.LastFieldOfViewApexMm;
+
+    /// <summary>
+    /// Vrai tant que le mode « orienter vers une case » de l'unité sélectionnée est actif (LOT-1T v1.1, §5) : le prochain
+    /// clic gauche sur une case envoie <see cref="BattleRules.RotateToward"/>.
+    /// </summary>
+    internal bool Orienting { get; private set; }
+
+    /// <summary>
+    /// Aperçu du mode « orienter vers une case » peint au dernier dessin (unité, orientation visée, direction de la flèche
+    /// au sol), ou <c>null</c> hors du mode.
+    /// </summary>
+    internal (UnitId Unit, Direction? Facing, Vector2 Arrow)? OrientPreview => _board?.LastOrientPreview;
 
     /// <summary>Camp dont le panneau de débogage montre la vue : le Joueur par défaut, à chaque chargement.</summary>
     internal Side ConsultedSide => _consultedSide;
@@ -363,6 +396,7 @@ public partial class BattleScene : Node2D
             TerrainToggled: TargetingChanged,
             ChangePosture: ChangePosture,
             Pivot: Pivot,
+            ToggleOrient: ToggleOrient,
             ConsultSide: ConsultSide));
         GetViewport().SizeChanged += OnViewportResized;
         Load(BattleScenarios.Main, "Bataille principale chargée (touche 5).");
@@ -375,10 +409,12 @@ public partial class BattleScene : Node2D
     /// d'un pas se mesure à l'horloge monotone, à partir de la première image où il est montré : le temps passé à traiter
     /// l'ordre, avant la première image de la relecture, n'est pas compté, et une image lente ne fait jamais sauter un pas
     /// (au plus un pas par image). Chaque pas reste donc affiché au moins <see cref="ReplayStepSeconds"/> secondes, durée
-    /// arrondie à l'image suivante.
+    /// arrondie à l'image suivante. Au début de chaque image, relecture ou non, la hauteur du bandeau d'événements suit son
+    /// contenu mis en page (<see cref="BattleInterface.UpdateEventLayout"/>), largeur de la fenêtre comprise.
     /// </summary>
     public override void _Process(double delta)
     {
+        _ui.UpdateEventLayout();
         if (_replay is null || !ReplayClockRunning)
         {
             return;
@@ -464,8 +500,17 @@ public partial class BattleScene : Node2D
                 }
 
                 break;
+            // Clic droit : désélectionne ; en mode « orienter vers une case », annule seulement le mode, sélection gardée.
             case InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true }:
-                Deselect();
+                if (Orienting)
+                {
+                    CancelOrient("clic droit");
+                }
+                else
+                {
+                    Deselect();
+                }
+
                 break;
             case InputEventMouseButton { ButtonIndex: MouseButton.Middle } middle:
                 _middlePressed = middle.Pressed;
@@ -563,11 +608,17 @@ public partial class BattleScene : Node2D
             : _ui.TerrainPressed ? "Ciblage : terrain"
             : $"Ciblage : terrain ({AltKeyName} maintenue)";
         bool trueHeights = BattleScenarios.TrueHeights(Scenario);
+
+        // Mode « orienter vers une case » : orientation visée par la case survolée, lue par DirectionToward (simple aperçu,
+        // rien n'est décidé ici) ; la zone atteignable n'est pas dessinée, un clic n'étant alors pas un ordre de marche.
+        OrientMark? orient = Orienting && Selected is UnitId turner && View.Units.FirstOrDefault(unit => unit.Id == turner) is { } turning
+            ? new OrientMark(turner, Hovered is GridPosition aimed ? BattleRules.DirectionToward(turning.Position, aimed) : null)
+            : null;
         return _replay is { } replay
             ? new BoardFrame(View, replay.Units, null, replay.Trace, Selected, Hovered, DebugVisible, area.Position, area.Size, replay.Portions, note,
                 targeting, targetingNote, trueHeights, replay.Spotted)
-            : new BoardFrame(View, View.Units, Zone, Trace, Selected, Hovered, DebugVisible, area.Position, area.Size, [], note, targeting, targetingNote,
-                trueHeights, _spotted);
+            : new BoardFrame(View, View.Units, orient is null ? Zone : null, Trace, Selected, Hovered, DebugVisible, area.Position, area.Size, [], note,
+                targeting, targetingNote, trueHeights, _spotted, orient);
     }
 
     /// <summary>Note l'état d'Alt ; si le mode de ciblage effectif en change, la case survolée est relue aussitôt.</summary>
@@ -616,6 +667,10 @@ public partial class BattleScene : Node2D
 
         switch (key.Keycode)
         {
+            // Échap : annule d'abord le mode « orienter vers une case » s'il est actif ; sinon, retour au prototype.
+            case Key.Escape when Orienting:
+                CancelOrient("Échap");
+                return;
             case Key.Escape:
                 GetTree().ChangeSceneToFile(PrototypePath);
                 return;
@@ -646,9 +701,13 @@ public partial class BattleScene : Node2D
                 return;
 
             // Commandes du soldat sélectionné (lot 1T), reconnues par leur libellé : D (debout), G (à genou), C (couché),
-            // Z et X (pivoter à gauche, à droite). Q et E restent la rotation de la vue. Avec Ctrl ou Cmd (raccourcis
-            // habituels comme Ctrl+Z ou Ctrl+C), elles ne font rien : une action payante ne part pas par réflexe.
-            case Key.D or Key.G or Key.C or Key.Z or Key.X when key.CtrlPressed || key.MetaPressed:
+            // Z et X (pivoter à gauche, à droite) ; depuis le LOT-1T v1.1 (§5), F (« faire face » : orienter vers une
+            // case). Q et E restent la rotation de la vue. Avec Ctrl ou Cmd (raccourcis habituels comme Ctrl+Z, Ctrl+C ou
+            // Ctrl+F), elles ne font rien : une action payante ne part pas par réflexe.
+            case Key.D or Key.G or Key.C or Key.Z or Key.X or Key.F when key.CtrlPressed || key.MetaPressed:
+                return;
+            case Key.F:
+                ToggleOrient();
                 return;
             case Key.D:
                 ChangePosture(Posture.Standing);
@@ -794,6 +853,7 @@ public partial class BattleScene : Node2D
         Scenario = scenario;
         State = begun.State;
         Selected = null;
+        Orienting = false;
         LastWalk = null;
         LastAction = null;
         _consultedSide = Side.Player;
@@ -838,6 +898,7 @@ public partial class BattleScene : Node2D
             return;
         }
 
+        Orienting = false;
         ClearEvents();
         BattleProgress progress = BattleRules.EndPlayerPhase(State);
         State = progress.State;
@@ -856,7 +917,9 @@ public partial class BattleScene : Node2D
     /// Clic gauche sur une case. Une case de la zone atteignable de l'unité sélectionnée reçoit un ordre de marche ;
     /// sinon, une case qui porte des unités connues est une demande de sélection ; sinon, la case vide reçoit un ordre
     /// de marche, que le moteur refuse et dont le refus s'affiche, sauf si la bataille n'a pas de marche : le clic garde
-    /// alors son effet de la tranche I1.
+    /// alors son effet de la tranche I1. En mode « orienter vers une case » (LOT-1T v1.1, §5), toute case de la carte,
+    /// unité comprise, reçoit la commande <see cref="BattleRules.RotateToward"/> de l'unité sélectionnée, et rien d'autre :
+    /// ni sélection, ni ordre de marche ; hors de la carte, rien n'est envoyé et le mode reste actif.
     /// </summary>
     private void LeftClick(GridPosition? target)
     {
@@ -864,8 +927,14 @@ public partial class BattleScene : Node2D
         ClearEvents();
         if (target is not GridPosition cell || !View.Map.Contains(cell))
         {
-            LastResult = "Clic hors de la carte : aucune sélection.";
+            LastResult = Orienting ? "Clic hors de la carte : aucune orientation." : "Clic hors de la carte : aucune sélection.";
             Refresh();
+            return;
+        }
+
+        if (Orienting && Selected is UnitId turner)
+        {
+            Act(BattleRules.RotateToward(State, turner, cell));
             return;
         }
 
@@ -1037,6 +1106,45 @@ public partial class BattleScene : Node2D
     }
 
     /// <summary>
+    /// Touche F ou bouton « Orienter » (LOT-1T v1.1, §5) : ouvre le mode « orienter vers une case » pour l'unité
+    /// sélectionnée, ou le ferme s'il est actif. Rien n'est envoyé au moteur ici : la commande part au clic sur une case
+    /// (<see cref="LeftClick"/>), et c'est le moteur qui l'accepte ou la refuse (unité sans profil des touches 5 à 9
+    /// comprise, comme pour Z et X). Sans sélection, le message habituel s'affiche et le mode reste fermé. À l'ouverture,
+    /// le bandeau d'événements est replié et montre la consigne du mode ; les événements de la commande précédente
+    /// reviennent si le mode est annulé.
+    /// </summary>
+    private void ToggleOrient()
+    {
+        if (Orienting)
+        {
+            CancelOrient(null);
+            return;
+        }
+
+        if (ActingUnit() is UnitId)
+        {
+            Orienting = true;
+            _ui.ResetEventView();
+            Refresh();
+        }
+
+        _ui.ShowOrienting(Orienting);
+    }
+
+    /// <summary>
+    /// Annule le mode « orienter vers une case » sans rien envoyer au moteur (Échap, clic droit, touche F ou bouton) : la
+    /// sélection est gardée, un message le dit, et le clic gauche retrouve son sens habituel.
+    /// </summary>
+    private void CancelOrient(string? cause)
+    {
+        Orienting = false;
+        LastResult = Selected is UnitId unit
+            ? $"Orientation de {unit} annulée{(cause is null ? string.Empty : $" ({cause})")}."
+            : "Orientation annulée.";
+        Refresh();
+    }
+
+    /// <summary>
     /// Unité à qui s'adresse une action, ou <c>null</c> : pendant la relecture, l'action la termine seulement (garde,
     /// l'entrée étant déjà retenue) ; sans sélection, un message l'explique et rien n'est envoyé au moteur.
     /// </summary>
@@ -1065,9 +1173,11 @@ public partial class BattleScene : Node2D
     /// s'il en diffère (action acceptée, ou révélation par obstruction d'un refus faute de place) ; une commande acceptée
     /// par le moteur, action refusée comprise, entre au journal ; ses événements de connaissance passent au bandeau
     /// d'événements, et les unités repérées par la vue reçoivent le repère « ! ». Un refus ne change que ce que le moteur rend.
+    /// Toute action ferme le mode « orienter vers une case » (LOT-1T v1.1, §5), la sienne comprise.
     /// </summary>
     private void Act(UnitActionResult result)
     {
+        Orienting = false;
         Trace = [];
         ClearEvents();
         LastAction = result;
@@ -1143,12 +1253,16 @@ public partial class BattleScene : Node2D
         _replay = null;
     }
 
-    /// <summary>Efface le bandeau d'événements et les repères « repérée » : chaque commande repart d'un bandeau vide.</summary>
+    /// <summary>
+    /// Efface le bandeau d'événements et les repères « repérée » : chaque commande repart d'un bandeau vide, replié, qui
+    /// montre de nouveau les événements et non le journal (LOT-1T v1.1, §6).
+    /// </summary>
     private void ClearEvents()
     {
         _eventHeadline = string.Empty;
         _eventDetails = string.Empty;
         _spotted.Clear();
+        _ui.ResetEventView();
     }
 
     /// <summary>Cases visitées par le centre de l'unité : départ, case intermédiaire du passage d'un pas diagonal, arrivée de chaque pas.</summary>
@@ -1214,6 +1328,9 @@ public partial class BattleScene : Node2D
     private void Refresh()
     {
         View = State.ViewOf(Side.Player);
+
+        // Le mode « orienter vers une case » n'existe qu'avec une unité sélectionnée, hors relecture.
+        Orienting &= Selected is not null && _replay is null;
         if (Selected is not UnitId walker)
         {
             Zone = null;
@@ -1234,6 +1351,12 @@ public partial class BattleScene : Node2D
         if (_replay is { } replay)
         {
             _ui.ShowEvents(replay.Headline, replay.Details);
+        }
+        else if (Orienting && Selected is UnitId turner)
+        {
+            // Consigne du mode, à la place des événements de la commande précédente, qui ne sont pas effacés.
+            _ui.ShowEvents($"Orienter {turner} vers une case : clic gauche sur la case visée.",
+                "La flèche montre la face visée ; le moteur décide du coût et des refus. Échap, clic droit ou F : annuler.");
         }
         else
         {
@@ -1275,11 +1398,13 @@ public partial class BattleScene : Node2D
         hud.Append("0 : observation tactique\n");
         hud.Append("D / G / C : mettre le soldat sélectionné debout, à genou, couché\n");
         hud.Append("Z / X : pivoter le soldat sélectionné à gauche, à droite\n");
+        hud.Append("F : orienter le soldat sélectionné vers une case (puis clic gauche ; Échap ou clic droit : annuler)\n");
         hud.Append("Échap : retour au prototype");
         _ui.Hud.Text = hud.ToString();
         _ui.ConsultedView.Text = ConsultedText();
 
         _ui.Journal.Text = "Journal du Joueur (événements visibles) :\n" + string.Join("\n", _journal.TakeLast(JournalLines));
+        _ui.ShowHistory(_journal);
         UpdateHover();
         QueueRedraw();
     }
@@ -1309,6 +1434,7 @@ public partial class BattleScene : Node2D
         }
 
         _ui.ShowActions(ActionsOf(Selected is UnitId chosen ? DisplayedUnits.FirstOrDefault(unit => unit.Id == chosen) : null));
+        _ui.ShowOrienting(Orienting);
     }
 
     /// <summary>

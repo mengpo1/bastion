@@ -149,6 +149,27 @@ internal static class BattleActions
     }
 
     /// <summary>
+    /// Rotation directe vers une case (mandat LOT-1T v1.1, §5) : les refus de commande de <see cref="Rotate"/>, dans le même
+    /// ordre, sans orientation demandée (elle dépend de la case de l'unité, qui n'est pas encore reconnue) ; la case de
+    /// l'unité elle-même : <see cref="ActionRefusal.Unchanged"/> ; sinon la rotation volontaire vers
+    /// <see cref="BattleRules.DirectionToward"/>, par <see cref="Rotate"/> sans aucune autre règle. Géométrie pure : la case
+    /// n'est pas contrôlée contre la carte.
+    /// </summary>
+    internal static UnitActionResult RotateToward(BattleState state, UnitId unit, GridPosition cell)
+    {
+        BattleCommandRefusal refusal = Check(state, unit);
+        if (refusal != BattleCommandRefusal.None)
+        {
+            return new Request(state, unit, UnitActionKind.Rotation, null, null).Refused(refusal);
+        }
+
+        BattleUnit actor = state.Units.Single(candidate => candidate.Id == unit);
+        return BattleRules.DirectionToward(actor.Position, cell) is Direction orientation
+            ? Rotate(state, unit, orientation)
+            : new Request(state, unit, UnitActionKind.Rotation, null, actor.Orientation).Without(ActionRefusal.Unchanged, null);
+    }
+
+    /// <summary>
     /// Refus de commande, dans cet ordre : ceux de <see cref="BattleRules.CheckSelection"/> (une unité cachée reçoit la
     /// réponse d'une unité inexistante, M6-C16), puis <see cref="BattleCommandRefusal.NoProfile"/>. Aucun ne révèle rien.
     /// </summary>

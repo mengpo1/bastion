@@ -1,4 +1,5 @@
 using Bastion.Simulation.Movement;
+using Bastion.Simulation.Movement.Geometry;
 
 namespace Bastion.Simulation.Battle;
 
@@ -133,6 +134,80 @@ public static class BattleRules
         return BattleActions.Rotate(state, unit, orientation);
     }
 
+    /// <summary>
+    /// Rotation directe d'une unité du Joueur vers la case <paramref name="cell"/> (mandat LOT-1T v1.1, §5) : la rotation
+    /// volontaire de <see cref="Rotate"/> (M7-C04) vers <see cref="DirectionToward"/> de la case de l'unité à
+    /// <paramref name="cell"/>, avec toutes ses règles et aucune autre (sens le plus court, demi-tour, coût par huitième de
+    /// tour, volume balayé, refus sans coût, révélation par obstruction, rencontres, perception réévaluée). Refus de
+    /// commande de <see cref="Rotate"/>, dans le même ordre, sans orientation demandée ; puis, si <paramref name="cell"/> est
+    /// la case de l'unité, <see cref="ActionRefusal.Unchanged"/> sans coût. La case n'est pas contrôlée contre la carte.
+    /// </summary>
+    public static UnitActionResult RotateToward(BattleState state, UnitId unit, GridPosition cell)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return BattleActions.RotateToward(state, unit, cell);
+    }
+
+    /// <summary>
+    /// Orientation de <paramref name="from"/> vers <paramref name="to"/> (mandat LOT-1T v1.1, §5) : <c>null</c> si les cases
+    /// sont égales ; sinon l'orientation dont le secteur de 45° (± 22,5° autour de sa face ; N vers les lignes
+    /// décroissantes) contient le vecteur <paramref name="to"/> − <paramref name="from"/>. Arithmétique entière exacte. Avec
+    /// a et b les écarts absolus de colonnes et de lignes, le vecteur est à moins de 22,5° de l'axe des lignes si et
+    /// seulement si b &gt; (1 + √2) a, soit b − a &gt; 0 et (b − a)² &gt; 2a² ; de même pour l'axe des colonnes ; sinon il
+    /// est diagonal. Un vecteur entier non nul n'est jamais sur une limite de secteur : il y faudrait a/b ou b/a égal à
+    /// tan 22,5° = √2 − 1, irrationnel, ou une composante nulle, qui place le vecteur sur un axe, au milieu d'un secteur.
+    /// </summary>
+    public static Direction? DirectionToward(GridPosition from, GridPosition to)
+    {
+        long columns = (long)to.Column - from.Column;
+        long rows = (long)to.Row - from.Row;
+        if (columns == 0 && rows == 0)
+        {
+            return null;
+        }
+
+        long across = Math.Abs(columns);
+        long along = Math.Abs(rows);
+        if (WithinHalfEighth(along, across))
+        {
+            return rows < 0 ? Direction.N : Direction.S;
+        }
+
+        if (WithinHalfEighth(across, along))
+        {
+            return columns > 0 ? Direction.E : Direction.W;
+        }
+
+        return (columns > 0, rows < 0) switch
+        {
+            (true, true) => Direction.NE,
+            (true, false) => Direction.SE,
+            (false, false) => Direction.SW,
+            (false, true) => Direction.NW,
+        };
+    }
+
+    /// <summary>
+    /// Position d'observation d'une unité connue (M7-C02 ; mandat LOT-1T v1.1, §4), pour le dessin du champ de vision : l'œil
+    /// même de la perception, pour la case, l'orientation et la posture de l'unité, calculé exactement puis converti en
+    /// <see cref="double"/>. <c>null</c> si la vue ne donne pas de profil à l'unité, ce qui est le cas de toute unité d'un
+    /// autre camp que l'observateur (non-fuite, M6-C16).
+    /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="unit"/> est nulle.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Largeur de case nulle ou négative, posture ou orientation inconnue.</exception>
+    public static ObservationPoint? ObservationPoint(KnownUnit unit, int cellWidthMm)
+    {
+        ArgumentNullException.ThrowIfNull(unit);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(cellWidthMm);
+        if (unit.Profile is not UnitProfile profile)
+        {
+            return null;
+        }
+
+        Point3 eye = Perception.Eye(unit.Position, unit.Orientation, profile.ShapeOf(unit.Posture), cellWidthMm);
+        return new ObservationPoint(Display(eye.X), Display(eye.Y), Display(eye.Z));
+    }
+
     /// <summary>Message d'une commande refusée, en français.</summary>
     public static string RefusalMessage(BattleCommandRefusal refusal) => refusal switch
     {
@@ -185,4 +260,19 @@ public static class BattleRules
         BattleCommandRefusal.None => "aucun refus",
         _ => throw new ArgumentOutOfRangeException(nameof(refusal), refusal, "Refus inconnu."),
     };
+
+    /// <summary>
+    /// Le vecteur d'écarts absolus <paramref name="axis"/>, le long d'un axe, et <paramref name="other"/>, le long de
+    /// l'autre, est-il à moins de 22,5° du premier axe : axis − other &gt; √2 × other ? Exact en entiers de 128 bits.
+    /// </summary>
+    private static bool WithinHalfEighth(long axis, long other)
+    {
+        Int128 gap = axis - other;
+        return gap > 0 && gap * gap > 2 * (Int128)other * other;
+    }
+
+    /// <summary>Conversion d'affichage, après le calcul exact, d'un nombre a + b√2 en <see cref="double"/>.</summary>
+    private static double Display(Surd value) => Display(value.A) + (Display(value.B) * Math.Sqrt(2));
+
+    private static double Display(Rational value) => (double)value.Numerator / (double)value.Denominator;
 }

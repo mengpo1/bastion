@@ -76,7 +76,8 @@ internal readonly record struct ExpectedSources(bool Sight, bool Contact);
 /// <summary>
 /// Oracle d'observation, écrit dans les tests seulement et indépendant du moteur (aucun appel de <c>StepGeometry</c>,
 /// <c>UnitFootprints</c>, <c>ContactGeometry</c>, <c>Collision</c> ni du code de perception). Il réalise, à partir des seuls
-/// textes du contrat du LOT-1T : M7-C02 (œil et points visés), M7-C05 (ligne de vue 3D, frôlement admis, jonctions
+/// textes du contrat du LOT-1T : M7-C02 (œil, à la position d'observation modifiée par le mandat LOT-1T v1.1, §4, et
+/// points visés), M7-C05 (ligne de vue 3D, frôlement admis, jonctions
 /// bloquantes), M7-C06 (champ, portée, partage dans le camp) et M7-C07 (contact au repos).
 /// </summary>
 /// <remarks>
@@ -151,12 +152,30 @@ internal sealed class ObservationOracle
 
     public Vec Center(GridPosition cell) => new((Rational)((long)cell.Column * CellMm), (Rational)((long)cell.Row * CellMm));
 
-    /// <summary>Œil : sur l'axe vertical du centre de la case, à la hauteur des yeux du profil pour la posture courante.</summary>
+    /// <summary>
+    /// Œil (M7-C02 modifiée par le mandat LOT-1T v1.1, §4 ; annotation du 12 décembre 2026) : position d'observation de la
+    /// posture courante, à la hauteur des yeux du profil, décalée depuis le centre de la case du décalage longitudinal vers
+    /// la face et du décalage latéral vers la droite, dans le repère de l'orientation (<see cref="EyeOffset"/>). Sans
+    /// décalage (debout et agenouillé du fantassin), l'œil reste sur l'axe vertical du centre.
+    /// </summary>
     public Point3 Eye(ObservedUnit observer)
     {
         UnitProfile profile = observer.Profile ?? throw new InvalidOperationException($"{observer.Id} n'a pas de profil : pas d'œil.");
-        Vec center = Center(observer.Cell);
-        return new Point3(center.X, center.Y, (Rational)profile.ShapeOf(observer.Posture).EyeHeightMm);
+        PostureShape shape = profile.ShapeOf(observer.Posture);
+        Vec at = Center(observer.Cell) + EyeOffset(observer.Orientation, shape.EyeForwardMm, shape.EyeLateralMm);
+        return new Point3(at.X, at.Y, (Rational)shape.EyeHeightMm);
+    }
+
+    /// <summary>
+    /// Décalage horizontal de l'œil, exact dans ℚ(√2). Calcul propre à l'oracle, sans le cadre de l'emprise du moteur : le
+    /// décalage est écrit face au nord, (latéral ; −avant) (la droite est alors l'est, la face le nord, y vers le sud), puis
+    /// tourné de θ = rang × 45°, sens horaire à l'écran, par composition de rotations élémentaires
+    /// (<see cref="ExactOracles.EighthTurns"/>, <see cref="ExactOracles.Rotate"/>), comme les coins des emprises de l'oracle.
+    /// </summary>
+    public static Vec EyeOffset(Direction heading, int forwardMm, int lateralMm)
+    {
+        (Surd cos, Surd sin) = ExactOracles.EighthTurns((int)heading);
+        return ExactOracles.Rotate(new Vec(lateralMm, -forwardMm), cos, sin);
     }
 
     /// <summary>

@@ -2,7 +2,7 @@
 
 **Date :** 12 décembre 2026.
 
-**Mandat :** `docs/mandates/BASTION-MANDAT-LOT-1T-v1.0-transcription.md` (message du propriétaire du 11 décembre 2026, 21:15:33 UTC). **Autorisation de nuit :** `docs/mandates/BASTION-MANDAT-LOT-1T-v1.0-AUTORISATION-NUIT-transcription.md` (21:18:58 UTC). **Correction de l'emprise couchée :** `docs/mandates/BASTION-MANDAT-LOT-1T-v1.0-CORRECTION-EMPRISE-COUCHEE-transcription.md` (message du 12 décembre 2026, 09:26:25 UTC ; §16).
+**Mandat :** `docs/mandates/BASTION-MANDAT-LOT-1T-v1.0-transcription.md` (message du propriétaire du 11 décembre 2026, 21:15:33 UTC). **Autorisation de nuit :** `docs/mandates/BASTION-MANDAT-LOT-1T-v1.0-AUTORISATION-NUIT-transcription.md` (21:18:58 UTC). **Correction de l'emprise couchée :** `docs/mandates/BASTION-MANDAT-LOT-1T-v1.0-CORRECTION-EMPRISE-COUCHEE-transcription.md` (message du 12 décembre 2026, 09:26:25 UTC ; §16). **Correctif final et clôture (mandat v1.1) :** `docs/mandates/BASTION-MANDAT-LOT-1T-v1.1-transcription.md` (message du 12 décembre 2026, 12:15:01 UTC ; §17, procédure de validation avant fusion : §18).
 
 **Branche :** `claude/lot-1t-observation-tactique`, créée depuis `origin/main` = `0b0fcb97a1e07affa2914e7237ab09ce0cd54298` (fusion de la PR nº 41).
 
@@ -10,7 +10,7 @@
 
 **Captures :** `docs/reviews/LOT-1T-OBSERVATION-TACTIQUE-CAPTURES/`. **Proposition pour l'incrément suivant (priorité 3) :** `docs/reviews/LOT-1T-PROPOSITION-INCREMENT-COMBAT.md`.
 
-Traçabilité simulation : MEC-0007 — postures, rotation sur place, ligne de vue 3D exacte, champ et portée, contact au repos, interruption de marche à la découverte d'un ennemi, non-fuite
+Traçabilité simulation : MEC-0007 — postures, rotation sur place, ligne de vue 3D exacte, champ et portée, contact au repos, interruption de marche à la découverte d'un ennemi, non-fuite ; mandat v1.1 : position d'observation configurable (œil du couché à la tête), rotation directe vers une case
 
 Quatre états sont distingués : **exécuté et réussi**, **exécuté et échoué**, **inspecté seulement**, **non vérifié**.
 
@@ -29,6 +29,8 @@ Le propriétaire peut, dans Godot, touche 5 puis **0** (« à » en AZERTY), jou
 **Tests et contrôles** (§8) : `dotnet test` 465 sur 465 ; contrôle fumée 377 contrôles, 0 échec ; hooks 75, 0 échec ; compilations sans avertissement ; format propre ; harnais intact. Relectures indépendantes de la simulation, du client, puis de la correction de l'emprise couchée : aucun défaut bloquant ; constats corrigés (§9).
 
 **Anomalie de la validation manuelle** (§16) : le personnage couché était dessiné perpendiculairement à son emprise physique. Par décision du propriétaire du 12 décembre 2026, l'emprise couchée du profil expérimental est de 600 mm de large, 1 200 mm de long dans le sens de l'orientation, 500 mm de haut, corps morts ou inconscients compris. La correction porte sur les données, sans rotation graphique ; la concordance du dessin, de l'emprise, des collisions, du cadre de sélection, du ciblage, des points de perception et de la rotation dans les huit orientations est prouvée par des tests et des contrôles nouveaux.
+
+**Mandat v1.1** (§17) : le propriétaire tranche les points du §12. L'œil du soldat couché passe à sa tête (M7-C02 modifiée : position d'observation configurable par type et posture, exacte dans les huit orientations ; couché : 350 mm de haut, 450 mm devant le centre). Une commande oriente le soldat vers une case désignée (touche **F**), par la rotation existante. Les corps sont peints et ciblés à leur volume, en trois états distincts (couché, inconscient, mort). Le bandeau d'événements tient dans une bande réservée sous le plateau, repliable, avec un bouton Journal. Les paramètres expérimentaux sont confirmés. `dotnet test` 529 sur 529 ; contrôle fumée 404 sans affichage. Procédure courte de validation de tout le lot avant fusion : §18.
 
 **Hors périmètre (mandat §12) :** combat, IA, radio, mémoire de dernière position, sons ; aucun changement de direction artistique.
 
@@ -77,6 +79,7 @@ Le propriétaire peut, dans Godot, touche 5 puis **0** (« à » en AZERTY), jou
 - **Client** : nouveau `ObservationScenario.cs` (copie identique, au code près, de celui des tests : `diff` vide hors commentaires et espace de noms) ; modifiés `BattleBoard.cs`, `BattleInterface.cs`, `BattleScene.cs`, `BattleScenarios.cs`, `BattleSmokeTest.cs`, `README.md`.
 - **Rapports** : ce rapport, ses captures, la proposition de l'incrément suivant.
 - **Correction de l'emprise couchée** (12 décembre 2026, §16) : transcription et index ; registre ; données (`ObservationScenario.cs` des tests et du client, `BattleScenarios.cs`, données d'essai d'I3) ; tests adaptés ; nouveau `ProneFootprintConcordanceTests` ; contrôle fumée (`BattleSmokeTest.cs`) et accesseurs de relevé (`BattleBoard.cs`, `BattleScene.cs`) ; README du client ; captures `03` (remplacée), `09` et `10`. `src/Bastion.Simulation/` inchangé.
+- **Mandat v1.1** (12 décembre 2026, §17) : transcription et index ; registre ; simulation (`UnitProfile.cs`, `Perception.cs`, `UnitFootprints.cs`, `BattleValidation.cs`, `BattleActions.cs`, `BattleRules.cs`, `BattleResults.cs`, `Movement/Geometry/Footprint.cs`) ; données (`ObservationScenario.cs` des tests et du client) ; tests (nouveaux `ObservationEyeEngineTests`, `ObservationEyeAcceptanceTests` ; modifiés `ObservationOracle`, `ObservationOracleTests`, `ObservationKit`, `ObservationParityTests`, `ProneFootprintConcordanceTests`) ; client (`BattleBoard.cs`, `BattleInterface.cs`, `BattleScene.cs`, `BattleSmokeTest.cs`, `README.md`) ; captures `11` à `16`.
 
 ## 5. Tests
 
@@ -217,6 +220,8 @@ Ce relevé est publié par un commit qui ne modifie que ce rapport ; la CI de ce
 
 ## 12. Points soumis au propriétaire
 
+*Tous tranchés par le mandat v1.1 du 12 décembre 2026, sauf le point 7 ; suites : §17.1.*
+
 1. **Emprise couchée** — *tranché le 12 décembre 2026, corrigé (§16).* Point d'origine : Q1.6 donne « couché 1 200 × 600 × 500, orienté selon le corps » en largeur × profondeur × hauteur, et A8 met la largeur perpendiculaire à la face. Appliquée à la lettre, un soldat couché avait 1 200 mm en travers de sa face. La recommandation était une profondeur de 1 200 mm, le long de la face. Le propriétaire a retenu 600 × 1 200 × 500, « La longueur du corps doit suivre l'orientation du personnage. »
 2. **Valeurs expérimentales** choisies par le coordinateur (fiche §6) : portée 18 m, 1 TU par huitième, caisses 1 300 mm, murets 1 000 mm.
 3. **Interface de rotation** : une commande pivote d'un huitième ; la rotation directe de 2 à 4 huitièmes (M7-C04) n'est pas offerte. Garder, ou ajouter une rotation vers une case visée ?
@@ -229,6 +234,8 @@ Ce relevé est publié par un commit qui ne modifie que ce rapport ; la CI de ce
 10. **P4 de la touche 5** (extension à confirmer, §16.4) : P4 est une unité consciente inapte, couchée, sans profil. Elle n'est donc ni du profil expérimental ni un corps. Le mandat LOT-1Q-I1 lui donnait 1 200 × 600 × 500 ; elle passe à 600 × 1 200 × 500, comme les autres unités couchées des scénarios. Elle est dessinée avec une tête : gardée en travers, elle montrerait l'anomalie que vous avez constatée. Ce choix applique « La longueur du corps doit suivre l'orientation du personnage » au-delà de la lettre de la décision. Le registre ne l'inscrit pas. Le confirmez-vous, ou faut-il rendre à P4 son emprise d'origine ?
 
 ## 13. Validation manuelle (scénario jouable)
+
+*Depuis le mandat v1.1 : procédure courte de tout le lot avant fusion au §18 ; étapes détaillées nouvelles au README du client (étapes 6 et 7 de « Validation manuelle (touche 0) » ; section « Œil et orienter vers une case »).*
 
 Procédure complète, pas à pas, avec les messages attendus : README du client, section « Validation manuelle (touche 0) ». En bref, chaque essai depuis **R** :
 1. **Départ** : touche 5, puis 0. Seuls P1 à P4 sont dessinés ; la caisse de P4 se lit au travers des murs atténués (Q / E pour la voir de face). Capture `01`.
@@ -351,3 +358,150 @@ Sabotages, sur copies hors dépôt, un à la fois :
 - **Deux contrôles du client sont faibles** (relecture, R-3). Le sommet du secteur de vision est comparé au centre de la case par deux calculs proches. Le point « en travers » face E n'est qu'à 3,4 px hors de la silhouette attendue, pour une tolérance de 3 px du curseur ; le résultat est juste et déterministe.
 - **Captures.** `03` reprise, le corps C1 y étant peint avec l'emprise corrigée ; nouvelles `09` (huit orientations) et `10` (touche 5). Les autres captures ne montrent aucune unité couchée. Captures du contrôle sous Xvfb : `bataille-368-couche-…` à `bataille-430-couche-…`, hors dépôt.
 - **Relecture indépendante** de la correction : §9.3.
+
+## 17. Mandat LOT-1T v1.1 : correctif final et clôture (12 décembre 2026)
+
+Mandat : `docs/mandates/BASTION-MANDAT-LOT-1T-v1.1-transcription.md`, message du propriétaire du 12 décembre 2026, 12:15:01 UTC, archivé et indexé (`docs/mandates/README.md`). Le propriétaire « valide les derniers arbitrages relatifs à MEC-0007 et autorise leur implémentation » : terminer le LOT-1T, sans refonte générale, sans combat. `git fetch origin main` au démarrage : `origin/main` = `0b0fcb9`, ancêtre de la branche.
+
+### 17.1 Arbitrages du propriétaire et suites
+
+| Point du §12 | Arbitrage (mandat v1.1) | Suite |
+|---|---|---|
+| 1. Emprise couchée | confirmée (§2) ; étendue à « toutes les unités humaines couchées utilisant ce gabarit, avec ou sans profil, conscientes, inconscientes ou mortes » ; autres morphologies possibles | données déjà conformes (§16) ; registre : `MEC-0007` §6, annotations sous Q1.6 et GE-03 |
+| 2. Valeurs expérimentales | confirmées (§7), « configurables et expérimentales » | registre : `MEC-0007` §6 ; aucune valeur changée |
+| 3. Interface de rotation | « Ajouter une commande permettant d'orienter directement le personnage sélectionné vers une case désignée. » ; Z et X conservés | `BattleRules.RotateToward` ; mode « orienter », touche **F** (17.3) ; registre : M7-C04 complétée |
+| 4. Bandeau | ne plus masquer la zone tactique utile (§6) | bande de commandes réservée sous le plateau (17.3) |
+| 5. Touches 5 à 9 | présentation validée conservée, sauf corrections autorisées (§8) | conservée ; seuls les corps et le bandeau changent |
+| 6. Demi-tour | « Ne pas modifier la règle actuelle du demi-tour. » | inchangée |
+| 7. Incrément suivant | non tranché : « engager le développement du combat » après l'essai du propriétaire | ouvert |
+| 8. Hauteur peinte des corps | corps dessinés et ciblés à leur volume ; trois états distincts (§3) | 17.3 |
+| 9. Œil du soldat couché | « Modifier explicitement M7-C02. » : vision depuis la tête, position configurable par type et posture (§4) | 17.2 ; registre : M7-C01, M7-C02, M7-C06, §6 |
+| 10. P4 de la touche 5 | « La correction de P4 dans le scénario de la touche 5 est explicitement validée. » | inchangée (§16.4) |
+
+### 17.2 Simulation et registre
+
+- **Position d'observation** (M7-C02 modifiée). `PostureShape` porte, outre la hauteur des yeux, un décalage longitudinal (vers la face) et un décalage latéral (vers la droite), nuls par défaut : les profils existants ne changent pas. L'œil est le centre de la case plus ces décalages dans le cadre de l'orientation (A8), exact dans ℚ(√2), et suit donc les huit orientations. Un seul calcul (`Perception.Eye`) sert à la perception et à l'affichage. La création refuse un œil qui n'est pas strictement à l'intérieur de l'emprise de sa posture (`InvalidProfile`) : l'œil reste dans le volume de l'unité, donc jamais dans un obstacle.
+- **Valeur expérimentale du couché** : yeux à 350 mm, 450 mm devant le centre, sans décalage latéral, dans les deux `ObservationScenario.cs` (fantassin et civil). Le volume de 1 200 mm représente le corps de la tête aux pieds, la tête du côté de la face : l'œil est à 150 mm en retrait de l'avant du volume, là où le client dessine la tête (rayon 150 mm, sommet à 500 mm). Ce n'est pas une constante : chaque profil donne la sienne ; debout et agenouillé restent sur l'axe, à 1 650 et 1 050 mm.
+- **Préfiltre de portée** élargi de l'écart de l'œil, |avant| + |latéral| sur chaque axe : sans cela, une cible à portée de la tête mais pas du centre serait écartée à tort (test dédié).
+- **`BattleRules.ObservationPoint(KnownUnit, largeur de case)`** : l'œil exact converti en `double`, pour l'affichage seulement ; `null` quand la vue ne donne pas de profil, donc pour toute unité d'un autre camp (non-fuite).
+- **`BattleRules.DirectionToward`** : l'orientation dont le secteur de 45° contient la direction d'une case vers une autre, en entiers exacts ; aucune direction entre centres de cases ne tombe sur une limite (tan 22,5° = √2 − 1, irrationnel).
+- **`BattleRules.RotateToward`** : refus de commande de `Rotate`, dans le même ordre, sans orientation demandée ; la propre case de l'unité : « orientation inchangée », sans coût ; sinon `Rotate` vers `DirectionToward`, sans autre règle (sens, demi-tour, coût par huitième, volume balayé, refus sans coût, révélation par obstruction, rencontres, perception). La case n'est contrôlée ni contre la carte ni contre la connaissance.
+- **Inchangés** : demi-tour, collisions, franchissement, règles des corps, points visés, ordre des contrôles, coûts.
+- **Registre** (instruction « Mettre à jour MEC-0007 et les décisions concernées, en conservant leur historique ») : décision complémentaire dans la ligne « Décision du propriétaire » ; tableau « Décisions du 12 décembre 2026 » en section 2, extraits exacts du mandat ; annotations datées de M7-C01 (décalages, validation), M7-C02 (**modifiée**, règle en vigueur), M7-C04 (rotation vers une case), M7-C06 (origine du champ, de la portée et de la ligne de vue) ; section 6 (valeurs confirmées, emprise étendue, positions d'observation) ; annotations sous Q1.6 et GE-03. Aucun texte antérieur n'est effacé.
+
+### 17.3 Client Godot
+
+- **Corps** (§3) : la dalle de 120 mm est abandonnée ; toute unité couchée, corps compris, est peinte et ciblée à son volume (600 × 1 200 × 500 mm, orienté). Même forme pour les trois états ; la peinture les distingue, dans les palettes existantes, selon la direction de Kowlting (« la perte de couleur dit la mort ») : **couché volontaire**, couleur du camp, tête crème et nez (inchangé) ; **inconscient**, couleur à demi perdue, tête éteinte, sans nez, un « z » cerné d'encre ; **mort**, couleur de corps seule (gris, sarcelle sombre, bleu sombre), tête grise, sans nez, croix d'encre sur le buste. Aucune règle de ciblage n'est changée : la priorité M2 du clic s'applique à la nouvelle silhouette.
+- **Bandeau d'événements** (§6) : une bande de commandes de 88 px est réservée entre le plateau et le bandeau d'unité, et le cadrage y fait tenir le plateau, qui ne passe plus sous le bandeau, à aucune taille de fenêtre. Dans la bande : la rangée d'actions, le bandeau d'événements, replié par défaut (titre et premières lignes, molette pour le reste), dépliable vers le haut par un chevron, et un bouton **Journal** qui y montre le journal du Joueur. Contenu inchangé : phrases du moteur, découvertes, cause d'interruption, ressources.
+- **Œil** (§4) : le secteur de vision part de `ObservationPoint` ; la tête du couché, de 150 mm de rayon, est centrée sur l'œil (au bout du corps, au même endroit, quand l'œil n'est pas connu : autre camp, touches 5 à 9). Debout et à genou : inchangés.
+- **Orienter vers une case** (§5) : touche **F** (« faire face », libre, à côté de D et G en AZERTY comme en QWERTY) ou bouton « Orienter » ; mode visible (bouton enfoncé, consigne et case survolée en cyan, cartouche « (5,3) → NE », flèche d'aperçu par `DirectionToward`, zone atteignable masquée) ; un clic gauche sur une case envoie `RotateToward`, sans marche ni sélection, même sur une case occupée ; mode à un coup (il se ferme après la commande : un clic d'habitude ne déclenche jamais une rotation payante) ; Échap, clic droit, F ou toute autre commande l'annulent. Z, X, Q, E, Alt / Option et la marche sont inchangés. Le client ne calcule ni coût, ni refus, ni orientation retenue.
+
+### 17.4 Choix techniques (`CLAUDE.md` §2)
+
+| Choix | Raison |
+|---|---|
+| Décalages de l'œil dans `PostureShape`, paramètres facultatifs nuls | position configurable par type et posture (§4), sans toucher les profils existants |
+| Œil strictement dans l'emprise | l'œil ne peut être ni dans un obstacle ni au-delà d'un mur, l'emprise n'en chevauchant aucun |
+| Cadre unique des huit orientations (`Footprint.Frame`, rendu interne) pour l'emprise et l'œil | l'œil et l'emprise ne peuvent pas diverger ; frontière du noyau respectée (`KernelBoundaryTests`) |
+| `ObservationPoint` en `double`, calculé par le moteur | le client dessine depuis l'œil fourni (§4) sans rien calculer ; aucune règle ne relit ce `double` |
+| `DirectionToward` et `RotateToward` dans le moteur | le client ne calcule aucune règle ; même chemin que `Rotate` |
+| `RequestedOrientation` nulle sur un refus de commande de `RotateToward` | l'orientation dépendrait de la case d'une unité peut-être cachée (M6-C16) |
+| Couché : 450 mm devant le centre | tête au bout du corps de 1 200 mm, cohérente avec le dessin ; les 420 mm relevés précédemment ne sont pas repris (§4) |
+| Bande réservée plutôt que bandeau superposé | seule disposition où le bandeau ne peut jamais couvrir le plateau, à toute taille ; taille du plateau stable pendant une relecture (curseur stable) |
+| Mode orienter à un coup, touche F | sécurité contre une rotation payante involontaire ; touche libre, proche des autres actions |
+
+### 17.5 Tests et contrôles
+
+- **Tests** : 529 sur 529 (465 avant v1.1). 16 cas du développeur du moteur (`ObservationEyeEngineTests` : validation, œil dans les 8 orientations, préfiltre, `DirectionToward`, `RotateToward` comparé à `Rotate`, non-fuite de `ObservationPoint`) ; 48 cas d'un agent indépendant, écrits à partir du contrat avec des attendus à la main : `ObservationEyeAcceptanceTests` (45 cas : œil dans les 8 orientations pour deux profils, champ et portée depuis l'œil comparés à un jumeau à l'œil centré, dans les deux sens ; couché derrière l'extrémité d'un mur et derrière un muret de 1 000 mm ; découverte en se couchant ; marche interrompue un pas plus tôt par un œil avancé ; rotation directe : coût, demi-tour, blocage avec et sans révélation, TU insuffisantes, propre case, tous les refus de commande, rencontres, objectif 6 ; aucun déplacement, posture, zone ni chemin changés ; jumeaux de non-fuite) et 3 tests de parité (scénario avec couchés et rotations directes ; batailles aléatoires à yeux décalés ; rotations directes aléatoires), qui exigent des situations où l'œil décalé change la perception.
+- **Oracle** : `ObservationOracle.Eye` suit M7-C02 modifiée, par sa propre rotation exacte (`ExactOracles.EighthTurns`), sans le code du moteur.
+- **Adaptations** (intention conservée) : `ObservationOracleTests`, œil couché attendu en (1 500 + 225√2, 3 000 − 225√2, 350) au lieu du centre (soldat face NE) ; `ProneFootprintConcordanceTests`, œil du moteur et de l'oracle attendu à la tête (450 mm devant le centre, 8 orientations) au lieu du centre. Prémisses du scénario certifié inchangées : aucun objectif ne change.
+- **Contrôle fumée** : 404 contrôles sans affichage (377 avant v1.1). Adaptés, avec un commentaire : le relevé des couchés attend 500 mm pour un corps et la figure de son état ; le contrôle M2 sur un corps (touche 8) vise un point du volume ; le secteur du couché part de l'œil (9 contrôles). Ajoutés : 7 pour les corps et le bandeau (`BodiesAndEventsAsync` : trois états, ciblage des corps, bandeau à chaque pas d'une relecture, repli et dépliage, sept tailles de fenêtre, journal) ; 20 pour l'œil et l'orientation (`OrientAndEyeAsync` : debout et à genou inchangés, mode et annulations, huit cases désignées comparées au moteur avec œil, secteur et tête mesurés, rotations de 4 et 2 huitièmes, refus, non-fuite à 61 points de contrôle, touche 8 ; relevé des couchés réaffirmé à la fin, constat M1 de la relecture, §17.6). Aucun contrôle antérieur n'est réordonné.
+- **Sabotages** (copies hors dépôt, suite complète à chaque fois) :
+
+| Sabotage | Détecté par |
+|---|---|
+| œil laissé au centre (moteur) | 53 tests en échec, dont 34 d'acceptation et de parité, 11 du développeur |
+| signe du décalage latéral, puis avant, inversé | 19 ; 54 |
+| préfiltre non élargi | 6 |
+| validation de l'œil à la limite incluse | 1 |
+| propre case tournée au nord ; secteur voisin ; seuil de secteur approché | 3 ; 16 ; 4 |
+| `RotateToward` sans contrôle de commande | 3 |
+| corps revenus à la dalle de 120 mm (client) | 9 contrôles en échec |
+| plateau remis sous la bande (client) | 6 |
+| secteur remis au centre de la case (client) | 17 |
+| clic du mode orienter qui marche ou sélectionne (client) | 12 |
+
+### 17.6 Relecture indépendante
+
+Agent distinct des producteurs (moteur, client, tests d'acceptation) ; il n'a pas modifié le dépôt. **Verdict** : « CONFORME AVEC RÉSERVES (mineures) », aucun constat important. Il a refait les commandes du dépôt et du client (529 tests, hooks 75, contrôle fumée 403 réussis avant la correction de M1, harnais intact, `ObservationScenario` identiques), vérifié la transcription contre le message du propriétaire et les 38 citations du registre octet pour octet, et appliqué 13 sabotages, tous détectés : 8 du moteur (œil au centre : 53 échecs ; préfiltre : 6 ; seuil de secteur : 4 ; fuite de l'orientation demandée sur un refus de commande : 2 ; propre case avant les refus de commande : 3 ; limite de la validation : 1 ; latéral inversé : 19 ; affichage sans √2 : 15) et 5 du client (secteur au centre : 17 ; clic du mode qui sélectionne : 7 ; inconscient peint comme mort : 4 ; plateau sous le bandeau : 6 ; mode non refermé après une commande : 14).
+
+Constats et suites :
+- **M1** le relevé des couchés du contrôle fumée n'était affirmé qu'à la fin de `LyingAsync` : les images des deux parties du LOT-1T v1.1 étaient relevées sans être vérifiées. Corrigé : contrôle réaffirmé à la fin d'`OrientAndEyeAsync`. Sabotage de vérification : emprise couchée peinte en travers seulement en mode orienter ; voir §17.7.
+- **M2** parenthèse technique de M7-C02 écrite comme une règle générale (« debout ou agenouillée … décalages nuls »), alors que le profil admet des décalages à toute posture : reformulée, « avec les données expérimentales de la section 6 ».
+- **R2** « 8 TU de debout à couché » : « entre debout et couché », comme le mandat.
+- **R1** la validation de l'œil à l'intérieur strict de l'emprise est inscrite comme précision technique (M7-C01) : à confirmer par le propriétaire (§17.8).
+- **R7** croix et « z » ajoutés à la perte de couleur de Kowlting : choix graphique du développeur, que le mandat lui laisse (§3), soumis au jugement du propriétaire (§17.8).
+- **R3** homonymie du type et de la méthode `ObservationPoint` ; **R4, R5** couverture étroite mais suffisante du préfiltre et de la limite de validation ; **R6** touche F dans les touches 5 à 9, refus du moteur au clic, comme Z et X ; **R9** blocage d'une rotation testé au moteur seulement : notés, sans action.
+
+### 17.7 Commandes et relevés
+
+Exécutées dans le conteneur le 12 décembre 2026 sur l'arbre final, après la correction des constats de la relecture ; ce rapport et ses captures exceptés.
+
+| Commande | Résultat |
+|---|---|
+| `dotnet build` | 0 avertissement, 0 erreur ; code 0 |
+| `dotnet test` | 529 réussis sur 529 (2 min 35 s) ; code 0 |
+| `dotnet format --verify-no-changes` | code 0 |
+| `bash scripts/harness/test-hooks.sh` | 75 tests, 0 échec ; code 0 |
+| `git diff --quiet 0b0fcb9 -- .claude scripts/harness .github CLAUDE.md` | code 0 (harnais et `CLAUDE.md` inchangés) |
+| `diff` des deux `ObservationScenario.cs`, commentaires, `using` et espace de noms retirés | vide ; code 0 |
+| client : `dotnet build -c Release`, `dotnet build` | 0 avertissement, 0 erreur ; codes 0 |
+| client : `dotnet format --verify-no-changes` | code 0 |
+| client : `godot --headless --path src/Bastion.Client.Godot -- --smoke-test` | 404 contrôles réussis, 0 échec, « SMOKE : RÉUSSITE » ; code 0 |
+| client : même contrôle sous `xvfb-run`, avec `--capture` (dossier créé avant) | 999 contrôles réussis (mesures de pixels en plus), 0 échec, 595 captures ; code 0 |
+| sabotage de vérification de M1 (emprise couchée peinte en travers en mode orienter seulement), sans affichage | avant la correction : 403 réussis, 0 échec (non vu) ; après : 1 échec, le relevé réaffirmé (touche 8 : 1 écart, touche 0 : 11) ; code 1 |
+
+Captures nouvelles, `docs/reviews/LOT-1T-OBSERVATION-TACTIQUE-CAPTURES/` :
+
+| Capture | Contenu |
+|---|---|
+| `11-v11-trois-etats-couches-touche-5.png` | touche 5 : P4 couché volontaire (jaune terni, tête crème, nez), H4 inconsciente (couleur à demi perdue, tête éteinte, « z »), P5 et N2 morts (gris et bleu sombre, tête grise, croix), chacun à son volume |
+| `12-v11-bandeau-replie-interruption.png` | touche 0, marche de P1 interrompue au pas 7 : bandeau replié dans la bande sous le plateau, chevron, Journal ; corps C1 à son volume |
+| `13-v11-bandeau-deplie.png` | même situation, bandeau déplié : cause, ressources, trois découvertes |
+| `14-v11-fenetre-portrait-900x1200.png` | fenêtre en portrait, après Origine : le plateau tient au-dessus de la bande |
+| `15-v11-mode-orienter.png` | P3, touche F : bouton enfoncé, consigne et case en cyan, cartouche « (5,3) → NE », flèche d'aperçu |
+| `16-v11-couche-oeil-rotation-vers-h3.png` | P3 couché, tourné vers (12,7) par la rotation directe : « P3 tourne vers E, sens horaire ; coût : 1 TU. H3 repérée (vue). » ; secteur issu de la tête |
+
+### 17.8 Limites et points à décider
+
+- **Non vérifié** : souris, clavier et écran réels ; vrai plein écran (F11) et redimensionnement à la main, simulés par la taille de la fenêtre ; macOS et Windows. Les contrôles injectent des événements.
+- **Plateau plus petit** : la bande réservée au bandeau réduit la zone du plateau de 708 à 620 px de haut à 1 280 × 900 (environ 12 %), dans tous les scénarios, touches 5 à 9 comprises, même quand le bandeau est vide. C'est le prix d'un bandeau qui ne recouvre jamais le plateau ; déplié à la demande, il en couvre le bas jusqu'au repli ou à la commande suivante. À juger à l'essai.
+- **Lisibilité, à juger à l'essai** : les trois états couchés, dont la croix et le « z » ajoutés à la perte de couleur (R7) ; le cyan du mode orienter ; la tête du couché, plus petite (150 mm de rayon).
+- **Valeur expérimentale** de l'œil du couché (350 mm de haut, 450 mm devant le centre) et **validation** de l'œil à l'intérieur strict de l'emprise (R1) : à confirmer en jeu.
+- **Rotation bloquée** : aucune situation simple de la touche 0 ne la produit (le balayage d'un soldat reste dans sa case) ; elle est couverte par les tests du moteur.
+- En mode orienter, l'étiquette d'une unité survolée garde sa bordure jaune, alors que le curseur passe au cyan : détail de présentation, sans effet.
+- La parité aléatoire attribue les secteurs par `atan2`, en flottants, dans les tests seulement : sûr pour les petits écarts tirés, à plus de 0,01 rad de toute limite.
+- **Captures** `01` à `10` : état antérieur au mandat v1.1 (corps en dalle, bandeau au-dessus de la rangée d'actions, secteur issu du centre), conservées comme trace ; l'état final est montré par `11` à `16`.
+- **Ouvert** : décisions D1 à D11 de l'incrément de combat (§12, point 7).
+
+### 17.9 CI
+
+CI du commit `5a478cf` (relevé de la correction de l'emprise couchée) : [48964613982](https://github.com/mengpo1/bastion/actions/runs/48964613982) (push) et [48964619564](https://github.com/mengpo1/bastion/actions/runs/48964619564) (PR nº 42), en succès ; 465 tests, hooks 75, contrôle fumée 377, déclaration MEC-0007 reconnue. La CI du commit du mandat v1.1 est relevée par un commit qui ne modifie que ce rapport.
+
+## 18. Validation du LOT-1T avant fusion (procédure courte)
+
+Une quinzaine de minutes, dans Godot (section « Ouverture et lancement » du README du client). Chaque essai part de **R**. Les messages entre guillemets sont ceux du moteur, constatés par le contrôle fumée ; le détail pas à pas est au README du client (« Validation manuelle (touche 0) », dont les sections du LOT-1T v1.1). Un écart à l'une de ces étapes est une anomalie à signaler.
+
+1. **Départ** : **5**, puis **0** (« à »). Seuls P1 à P4 sont dessinés ; la ferme et le mur à pleine hauteur, caisses et muret plus bas.
+2. **Découverte à distance** : **P2**, puis **(3,10)** : au pas 2, H2 apparaît (« ! »), sans interruption.
+3. **Interruption, bandeau, corps** : **P1**, puis **(11,1)**. N1 (pas 1) et le corps C1 (pas 2) n'arrêtent rien ; au pas 7, H1 apparaît et la marche s'arrête (32 / 60 TU). Le bandeau reste sous le plateau, replié : chevron pour le déplier puis le replier, molette pour défiler, bouton **Journal** pour le journal. C1 est peint à son volume, en sarcelle sombre, tête grise, croix.
+4. **Postures et partage** : **P4**, **D** : H3 apparaît par-dessus la caisse ; **P3** ne le voit pas et la case de H3 sort de sa zone ; **P4**, **G** : H3 disparaît, sans trace.
+5. **Pivot (Z, X)** : **P3**, **X**, **X** : « P3 tourne vers E, sens horaire ; coût : 1 TU. H3 repérée (vue). » ; **Z** : H3 disparaît. **Q** / **E** tournent la vue, pas le soldat.
+6. **Orienter vers une case (F)** : **P3**, **F** : bouton enfoncé, consigne et case survolée en cyan, flèche d'aperçu. Clic sur **(5,3)** : « P3 tourne vers NE, sens horaire ; coût : 1 TU. » ; P3 ne bouge pas et reste sélectionné, le mode se ferme. **F**, **Échap** : annulé, sans coût. **F**, clic sur la case de P3 : « P3 est déjà orientée NE : aucune rotation, aucun coût. ».
+7. **Œil du couché** : **P3**, **C** (8 TU). Le secteur de vision part de la tête, 450 mm devant le centre de la case, et la tête est dessinée sur ce point. **F**, **(5,3)** : NE, 1 TU ; **F**, **(12,7)**, case de H3 encore caché (le survol n'en montre rien) : « P3 tourne vers E, sens horaire ; coût : 1 TU. H3 repérée (vue). » ; tête et secteur suivent la face, dans toutes les orientations essayées.
+8. **Trois états couchés** : touche **5**. P4 couché volontairement (jaune terni, tête crème, nez) ; H4 inconsciente (couleur à demi perdue, tête éteinte, « z ») ; P5 et N2 morts (gris et bleu sombre, tête grise, croix). Chaque corps est long dans le sens de sa face et se vise par tout son volume.
+9. **Acquis des touches 5 à 9** : touche **8**. Présentation inchangée, hormis le plateau un peu plus petit (bande réservée) et les corps ; **Terrain** ou **Alt** / **Option** tenue : les cases masquées se visent ; le curseur reste stable. **P1**, **F**, clic sur une case voisine : refus « sans profil », ni marche ni débit.
+10. **Fenêtre** : redimensionner (plus petite, plus large, portrait), puis **F11** : le bandeau ne recouvre jamais le plateau.
+11. **Débogage** : **DEBUG**, puis **Hostile** : la vue adverse n'apparaît qu'au panneau ; le plateau garde la vue du Joueur.
+
+Si tout est conforme, le LOT-1T peut être clos ; la fusion de la PR nº 42 reste une décision distincte du propriétaire.

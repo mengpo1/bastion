@@ -79,15 +79,21 @@ internal static class ObservationScenario
     /// <summary>
     /// Largeur × profondeur × hauteur (A8) : debout 600 × 600 × 1 800, yeux 1 650 ; agenouillé 600 × 600 × 1 200, yeux
     /// 1 050 ; couché 600 × 1 200 × 500, le corps dans le sens de l'orientation (décision du propriétaire du 12 décembre
-    /// 2026), yeux 350 ; champ 90° ; portée 18 000 mm ; 1 TU par huitième de tour ; debout ↔ agenouillé 4 TU, agenouillé
-    /// ↔ couché 4 TU, debout ↔ couché 8 TU, sans énergie.
+    /// 2026), yeux 350, 450 mm devant le centre (mandat LOT-1T v1.1, §4) ; champ 90° ; portée 18 000 mm ; 1 TU par
+    /// huitième de tour ; debout ↔ agenouillé 4 TU, agenouillé ↔ couché 4 TU, debout ↔ couché 8 TU, sans énergie.
     /// </summary>
+    /// <remarks>
+    /// Debout et agenouillé, les yeux restent sur l'axe du centre. Couché, le volume de 1 200 mm représente le corps de la
+    /// tête aux pieds, la tête du côté de la face : les yeux sont à environ 150 mm en arrière de l'avant du volume (dessus
+    /// du crâne), soit 450 mm devant le centre, sans décalage latéral, et le client dessine la tête à cet endroit. Valeur
+    /// expérimentale, cohérente avec cette morphologie, et non une constante universelle.
+    /// </remarks>
     public static UnitProfile Profile(string typeName) =>
         new(
             typeName,
             new PostureShape(new UnitBody(600m, 600m, 1800m), 1650),
             new PostureShape(new UnitBody(600m, 600m, 1200m), 1050),
-            new PostureShape(new UnitBody(600m, 1200m, 500m), 350),
+            new PostureShape(new UnitBody(600m, 1200m, 500m), 350, 450),
             FieldOfViewDegrees: 90,
             ViewRangeMm: 18000,
             RotationTuPerEighth: 1,

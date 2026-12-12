@@ -192,7 +192,8 @@ internal static class BattleValidation
 
     /// <summary>
     /// Profil (MEC-0007, M7-C01), s'il y en a un : une erreur <see cref="BattleSetupErrorCode.InvalidProfile"/> qui liste
-    /// tous ses défauts (nom vide ou blanc ; yeux hors de 1 à la hauteur du volume, pour chaque posture ; champ autre que
+    /// tous ses défauts (nom vide ou blanc ; yeux hors de 1 à la hauteur du volume, ou décalés hors de l'intérieur strict de
+    /// l'emprise horizontale (2 × |avant| &lt; profondeur, 2 × |latéral| &lt; largeur), pour chaque posture ; champ autre que
     /// 90, 180, 270 ou 360 degrés ; portée, coût de rotation, TU ou énergie d'une transition négatifs), puis une erreur
     /// <see cref="BattleSetupErrorCode.BodyInconsistentWithProfile"/> si l'emprise de l'unité n'est pas le volume du
     /// profil pour sa posture (contrôlée seulement pour une posture connue). Une unité sans profil n'est pas contrôlée.
@@ -217,6 +218,15 @@ internal static class BattleValidation
             {
                 defects.Add($"yeux à {shape.EyeHeightMm} mm en posture {BattleRules.Label(posture)} "
                     + $"(de 1 à {shape.Body.HeightMm} mm, hauteur du volume, attendus)");
+            }
+
+            // L'œil reste strictement dans l'emprise horizontale, donc dans le volume de l'unité : jamais dans un obstacle
+            // fixe ni de l'autre côté d'un mur, puisque l'emprise n'en chevauche aucun (mandat LOT-1T v1.1, §4).
+            if (2 * Math.Abs((long)shape.EyeForwardMm) >= shape.Body.DepthMm || 2 * Math.Abs((long)shape.EyeLateralMm) >= shape.Body.WidthMm)
+            {
+                defects.Add($"yeux décalés de {shape.EyeForwardMm} mm vers l'avant et de {shape.EyeLateralMm} mm vers la droite en "
+                    + $"posture {BattleRules.Label(posture)} (strictement à l'intérieur de l'emprise de {shape.Body.WidthMm} × "
+                    + $"{shape.Body.DepthMm} mm, largeur × profondeur, attendus)");
             }
         }
 

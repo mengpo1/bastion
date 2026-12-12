@@ -59,8 +59,8 @@ public enum BattleSetupErrorCode
     InvalidRelations,
 
     /// <summary>
-    /// Profil invalide (MEC-0007) : nom de type vide, hauteur des yeux hors de 1 à la hauteur du volume, champ de vision
-    /// autre que 90, 180, 270 ou 360 degrés, portée ou coût négatifs.
+    /// Profil invalide (MEC-0007) : nom de type vide, hauteur des yeux hors de 1 à la hauteur du volume, yeux décalés hors
+    /// de l'intérieur strict de l'emprise, champ de vision autre que 90, 180, 270 ou 360 degrés, portée ou coût négatifs.
     /// </summary>
     InvalidProfile,
 

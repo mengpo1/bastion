@@ -247,7 +247,8 @@ public class ObservationOracleTests
     /// <summary>
     /// Points visés (M7-C02) : centre du dessus, centre à mi-hauteur, quatre coins du dessus du volume orienté ; orienté
     /// au nord-est, un soldat de 600 × 600 a ses coins sur les axes, à 300√2 du centre (calcul exact dans ℚ(√2)). L'œil est
-    /// sur l'axe, à la hauteur des yeux de la posture.
+    /// à la hauteur des yeux de la posture : sur l'axe debout ; couché, à la tête, 450 mm devant le centre le long de la face
+    /// (M7-C02 modifiée par le mandat LOT-1T v1.1, §4 ; adaptation de l'assertion qui l'attendait sur l'axe).
     /// </summary>
     [Fact]
     public void AimPointsAndEye_FollowPostureAndOrientation_Exactly()
@@ -267,7 +268,10 @@ public class ObservationOracleTests
         Assert.Equal(expected, points.Skip(2).Select(point => point.Position.ToString()).ToHashSet());
         Assert.Equal(new Point3(1500, 3000, 900).ToString(), points[1].Position.ToString());
         Assert.Equal(new Point3(1500, 3000, 1650).ToString(), oracle.Eye(soldier).ToString());
-        Assert.Equal(new Point3(1500, 3000, 350).ToString(), oracle.Eye(soldier.InPosture(Posture.Prone)).ToString());
+
+        // Face NE, la face est (√2/2 ; −√2/2) : 450 mm le long d'elle donnent (225√2 ; −225√2).
+        Surd head = new(Rational.Zero, 225);
+        Assert.Equal(new Point3(1500 + head, 3000 - head, 350).ToString(), oracle.Eye(soldier.InPosture(Posture.Prone)).ToString());
         Assert.Equal(new Point3(1500, 3000, 250).ToString(), oracle.AimPoints(soldier.InPosture(Posture.Prone))[1].Position.ToString());
     }
 
