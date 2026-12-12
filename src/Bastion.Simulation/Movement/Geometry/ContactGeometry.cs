@@ -8,12 +8,20 @@ namespace Bastion.Simulation.Movement.Geometry;
 /// <remarks>
 /// <para>
 /// Toutes les quantités appartiennent à ℚ(√2) et toutes les comparaisons passent par <see cref="Surd.Sign"/>
-/// ou <see cref="Surd.CompareTo(Surd)"/> : aucune marge numérique, aucune racine extraite (seul R² sert).
+/// ou <see cref="Surd.CompareTo(Surd)"/> : aucune marge numérique, aucune racine extraite (seuls les carrés R_j² des
+/// rayons servent).
 /// </para>
 /// <para>
 /// Les fonctions sont pures et déterministes : aucun état, aucun préfiltre de proximité (D-9). Les axes de
 /// projection sont les normales réelles des arêtes des deux polygones (D-4, V-1), jamais une liste figée.
 /// Le noyau est indépendant du moteur de pas existant.
+/// </para>
+/// <para>
+/// Extension LOT-1T : une rotation se fait autour du pivot de l'emprise (<see cref="Footprint.Pivot"/>), qui peut
+/// être décalé du centre le long de la face, strictement à l'intérieur. Chaque coin j décrit alors un arc de rayon
+/// propre R_j. D-2, CE-1 et P-CE1 valent coin par coin, chacun avec son R_j² (démonstration :
+/// <c>docs/reviews/LOT-1T-NOYAU-PIVOT-DECENTRE-DEMONSTRATION.md</c>). Avec un décalage nul, tous les R_j² valent
+/// R² et les résultats sont ceux d'avant l'extension.
 /// </para>
 /// </remarks>
 internal static class ContactGeometry
@@ -136,13 +144,13 @@ internal static class ContactGeometry
 
     /// <summary>
     /// Vrai si et seulement s'il existe θ ∈ I avec int K(θ) ∩ int Q ≠ ∅, pour la rotation de
-    /// <paramref name="start"/> autour de son centre jusqu'au cap <paramref name="end"/>, dans le sens
+    /// <paramref name="start"/> autour de son pivot jusqu'au cap <paramref name="end"/>, dans le sens
     /// <paramref name="sense"/>.
     /// </summary>
     /// <remarks>
     /// D-2 : pour chaque huitième de tour, la surface balayée est la réunion des deux poses extrêmes et des
-    /// quatre secteurs fermés S_j de sommet c et de rayon R parcourus par les coins ; l'identité vaut aussi
-    /// pour les intérieurs face à un Q convexe d'intérieur non vide. Chaque pose est testée par
+    /// quatre secteurs fermés S_j de sommet c (le pivot) et de rayon R_j parcourus par les coins ; l'identité vaut
+    /// aussi pour les intérieurs face à un Q convexe d'intérieur non vide. Chaque pose est testée par
     /// <see cref="Classify"/> avec ses propres normales ; chaque secteur par la version ouverte de CE-1.
     /// </remarks>
     /// <exception cref="ArgumentNullException">L'emprise ou le polygone est nul.</exception>
@@ -167,11 +175,11 @@ internal static class ContactGeometry
     /// sans doublon, triés par cos décroissant (NV-3).
     /// </summary>
     /// <remarks>
-    /// P-CE1 (c) : pour un coin j de décalage initial o_j et un point candidat w,
-    /// cos θ* = o_j·(w − c)/R² et sin θ* = (o_j × (w − c))/R², avec u × v = u_x v_y − u_y v_x. L'angle est
-    /// intérieur à I si et seulement si sin θ* est du signe de σ et, quand θ_f &lt; π, cos θ* > cos θ_f.
-    /// Quand un type (i) et un type (ii) donnent le même angle, seul <see cref="RotationContactKind.CornerOnVertex"/>
-    /// est gardé.
+    /// P-CE1 (c) : pour un coin j de décalage initial o_j depuis le pivot c, de rayon R_j, et un point candidat w
+    /// tel que |w − c|² = R_j², cos θ* = o_j·(w − c)/R_j² et sin θ* = (o_j × (w − c))/R_j², avec
+    /// u × v = u_x v_y − u_y v_x. L'angle est intérieur à I si et seulement si sin θ* est du signe de σ et, quand
+    /// θ_f &lt; π, cos θ* > cos θ_f. Quand un type (i) et un type (ii) donnent le même angle, seul
+    /// <see cref="RotationContactKind.CornerOnVertex"/> est gardé.
     /// </remarks>
     /// <exception cref="ArgumentNullException">L'emprise ou le polygone est nul.</exception>
     /// <exception cref="ArgumentOutOfRangeException">Voir <see cref="RotationOverlaps"/>.</exception>
@@ -252,7 +260,8 @@ internal static class ContactGeometry
 
             for (int corner = 0; corner < 4; corner++)
             {
-                if (SectorOverlaps(start.Center, from.CornerOffsets[corner], to.CornerOffsets[corner], start.RadiusSquared, fixedShape))
+                if (SectorOverlaps(
+                    start.Pivot, from.PivotCornerOffsets[corner], to.PivotCornerOffsets[corner], start.PivotRadiiSquared[corner], fixedShape))
                 {
                     return true;
                 }
@@ -294,24 +303,19 @@ internal static class ContactGeometry
     private static List<RotationContactAngle> InteriorContacts(
         Footprint start, int sigma, int eighths, Surd endCos, ConvexPolygon fixedShape)
     {
-        Vec center = start.Center;
-        Surd radiusSquared = start.RadiusSquared;
+        Vec center = start.Pivot;
         IReadOnlyList<Vec> vertices = fixedShape.Vertices;
         var found = new List<RotationContactAngle>();
 
-        // Type (i) : sommet q de Q avec |q − c|² = R².
+        // Type (i) : sommet q de Q avec |q − c|² = R_j² pour un coin j (le filtre par coin est dans AddCornerCandidates).
         foreach (Vec vertex in vertices)
         {
-            Vec relative = vertex - center;
-            if (relative.Dot(relative).CompareTo(radiusSquared) == 0)
-            {
-                AddCornerCandidates(found, start, relative, vertex, RotationContactKind.CornerOnVertex, sigma, eighths, endCos);
-            }
+            AddCornerCandidates(found, start, vertex - center, vertex, RotationContactKind.CornerOnVertex, sigma, eighths, endCos);
         }
 
         // Type (ii) : pied p de la perpendiculaire abaissée de c sur la droite de l'arête [q₁, q₂],
         // p = q₁ + λ(q₂ − q₁) avec λ = (c − q₁)·(q₂ − q₁)/|q₂ − q₁|², exigé dans l'arête (0 ≤ λ ≤ 1),
-        // et dist² = |p − c|² = R².
+        // et dist² = |p − c|² = R_j² pour un coin j.
         for (int index = 0; index < vertices.Count; index++)
         {
             Vec first = vertices[index];
@@ -323,11 +327,7 @@ internal static class ContactGeometry
             }
 
             Vec foot = first + edge * lambda;
-            Vec relative = foot - center;
-            if (relative.Dot(relative).CompareTo(radiusSquared) == 0)
-            {
-                AddCornerCandidates(found, start, relative, foot, RotationContactKind.CornerOnEdge, sigma, eighths, endCos);
-            }
+            AddCornerCandidates(found, start, foot - center, foot, RotationContactKind.CornerOnEdge, sigma, eighths, endCos);
         }
 
         // NV-3 : sur I, l'ordre de parcours est l'ordre décroissant de cos ; après fusion des doublons,
@@ -337,8 +337,8 @@ internal static class ContactGeometry
     }
 
     /// <summary>
-    /// Pour chaque coin j, angle auquel le coin atteint w = c + <paramref name="relative"/> (P-CE1 (c)), gardé
-    /// s'il est intérieur à I (P-CE1, exactitude).
+    /// Pour chaque coin j de rayon R_j égal à |w − c|, angle auquel le coin atteint w = c + <paramref name="relative"/>
+    /// (P-CE1 (c)), gardé s'il est intérieur à I (P-CE1, exactitude).
     /// </summary>
     private static void AddCornerCandidates(
         List<RotationContactAngle> found,
@@ -350,10 +350,16 @@ internal static class ContactGeometry
         int eighths,
         Surd endCos)
     {
-        Surd radiusSquared = start.RadiusSquared;
+        Surd distanceSquared = relative.Dot(relative);
         for (int corner = 0; corner < 4; corner++)
         {
-            Vec offset = start.CornerOffsets[corner];
+            Surd radiusSquared = start.PivotRadiiSquared[corner];
+            if (distanceSquared.CompareTo(radiusSquared) != 0)
+            {
+                continue;
+            }
+
+            Vec offset = start.PivotCornerOffsets[corner];
             Surd cos = offset.Dot(relative) / radiusSquared;
             Surd sin = offset.Cross(relative) / radiusSquared;
             bool interior = sin.Sign == sigma && (eighths == 4 || cos.CompareTo(endCos) > 0);
@@ -424,8 +430,9 @@ internal static class ContactGeometry
         return (cos, sigma > 0 ? sin : -sin);
     }
 
+    /// <summary>Pose de même pivot et de même décalage au cap <paramref name="heading"/>.</summary>
     private static Footprint Pose(Footprint start, Direction heading) =>
-        new(start.Center, start.HalfWidth, start.HalfDepth, heading);
+        Footprint.AroundPivot(start.Pivot, start.HalfWidth, start.HalfDepth, heading, start.PivotOffset);
 
     /// <summary>Projection [min, max] des points sur un axe non normalisé.</summary>
     private static (Surd Min, Surd Max) Project(IReadOnlyList<Vec> points, Vec axis)
