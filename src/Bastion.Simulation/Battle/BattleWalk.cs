@@ -47,6 +47,25 @@ internal static class BattleWalk
     }
 
     /// <summary>
+    /// Aperçu de l'ordre (M9-C07) : mêmes refus que <see cref="Order"/>, puis la planification même de l'ordre, sans
+    /// exécution, donc sans pas tenté, sans révélation et sans modification de l'état.
+    /// </summary>
+    internal static WalkPreview Preview(BattleState state, UnitId unit, GridPosition destination)
+    {
+        BattleCommandRefusal refusal = Check(state, unit);
+        if (refusal != BattleCommandRefusal.None)
+        {
+            return new WalkPreview(unit, destination, refusal);
+        }
+
+        BattleUnit walker = state.Units.Single(candidate => candidate.Id == unit);
+        WalkPlan? plan = Plan(state, unit, destination);
+        return plan is null
+            ? new WalkPreview(unit, destination, BattleCommandRefusal.DestinationOutsideZone)
+            : new WalkPreview(unit, destination, walker.Posture, ModeOf(state, walker)!.Value, plan.Path, plan.Passages, walker.Position, walker.Resources);
+    }
+
+    /// <summary>
     /// Planification seule, sur la vue du Joueur : chemin vers <paramref name="destination"/> et passages retenus, ou
     /// <c>null</c> hors de la zone (Z1). Précondition : l'ordre a passé les refus de <see cref="Check"/>.
     /// </summary>
@@ -202,8 +221,10 @@ internal static class BattleWalk
     /// <summary>
     /// Refus d'un ordre de marche, dans cet ordre : absence de barème (motif qui ne dépend que d'elle) ; refus de la
     /// sélection (M6-C07 : bataille non commencée ou suspendue, unité inconnue, d'un autre camp ou non apte ; une unité
-    /// cachée reçoit la même réponse qu'une unité inexistante, M6-C16) ; posture non debout (B-8), sans redressement
-    /// automatique (1Q-T1). Aucun de ces refus ne tente de pas, donc aucun ne révèle quoi que ce soit (1P-C-3).
+    /// cachée reçoit la même réponse qu'une unité inexistante, M6-C16) ; absence de mode de déplacement pour la posture
+    /// de l'unité (B-8, MEC-0009 M9-C01) : debout, la marche ; à genou, la marche basse si le profil en définit le barème ;
+    /// sinon « posture non debout », sans redressement automatique (1Q-T1). Aucun de ces refus ne tente de pas, donc
+    /// aucun ne révèle quoi que ce soit (1P-C-3).
     /// </summary>
     private static BattleCommandRefusal Check(BattleState state, UnitId unit)
     {
@@ -218,10 +239,27 @@ internal static class BattleWalk
             return selection;
         }
 
-        return state.Units.Single(candidate => candidate.Id == unit).Posture == Posture.Standing
-            ? BattleCommandRefusal.None
-            : BattleCommandRefusal.NotStanding;
+        return RulesOf(state, state.Units.Single(candidate => candidate.Id == unit)) is null
+            ? BattleCommandRefusal.NotStanding
+            : BattleCommandRefusal.None;
     }
+
+    /// <summary>
+    /// Barème du mode de déplacement de l'unité dans sa posture courante (MEC-0009, M9-C01) : la marche du scénario
+    /// debout, la marche basse du profil à genou ; <c>null</c> si la posture n'a pas de mode (couchée ; à genou sans
+    /// barème dans le profil). Précondition : le scénario fournit un barème de marche.
+    /// </summary>
+    internal static MovementRules? RulesOf(BattleState state, BattleUnit walker) => walker.Posture switch
+    {
+        Posture.Standing => state.MovementRules,
+        Posture.Kneeling => walker.Profile?.KneelingWalk,
+        _ => null,
+    };
+
+    /// <summary>Mode de déplacement de l'unité, ou <c>null</c> si sa posture n'en a pas (voir <see cref="RulesOf"/>).</summary>
+    internal static LocomotionMode? ModeOf(BattleState state, BattleUnit walker) => RulesOf(state, walker) is null
+        ? null
+        : walker.Posture == Posture.Kneeling ? LocomotionMode.LowWalk : LocomotionMode.Walk;
 
     /// <summary>
     /// Rencontres d'un pas accepté (M6-C13) : unités non-Joueur cachées avant le pas, conscientes ou non, que le volume
@@ -372,5 +410,5 @@ internal static class BattleWalk
     }
 
     private static MovementModel Model(BattleState state, BattleUnit walker, IEnumerable<(GridPosition, Direction, UnitBody)> occupants) =>
-        new(state.Map, state.MovementRules!, walker.Body, new UnitOccupants(occupants, walker.Body, state.Map.CellWidthMm));
+        new(state.Map, RulesOf(state, walker)!, walker.Body, new UnitOccupants(occupants, walker.Body, state.Map.CellWidthMm));
 }

@@ -158,7 +158,10 @@ public class ObservationAcceptanceTests
     {
         BattleState state = Scenario();
         ObservationOracle oracle = ScenarioOracle();
-        Assert.Equal(BattleCommandRefusal.NotStanding, Walk(state, "P4", At(1, 8)).Refusal);
+        WalkResult lowWalk = Walk(state, "P4", At(1, 8));
+        Assert.True(lowWalk.Accepted);
+        AssertOwn(lowWalk.State, "P4", At(1, 8), Direction.S, Posture.Kneeling, 54, 97);
+        AssertOwn(state, "P4", At(1, 7), E, Posture.Kneeling, 60, 100);
 
         UnitActionResult stand = Adopt(state, "P4", Posture.Standing);
 

@@ -104,8 +104,9 @@ public enum BattleCommandRefusal
     UnitNotFit,
 
     /// <summary>
-    /// Ordre de marche d'une unité apte agenouillée ou couchée : « posture non debout » (B-8). Aucun redressement
-    /// automatique (1Q-T1) ; aucun débit, aucune modification de l'état.
+    /// Ordre de marche d'une unité apte dont la posture n'a pas de mode de déplacement : couchée, ou agenouillée dont le
+    /// profil ne définit pas de barème de marche basse : « posture non debout » (B-8, MEC-0009 M9-C01). Aucun
+    /// redressement automatique (1Q-T1) ; aucun débit, aucune modification de l'état, aucune révélation.
     /// </summary>
     NotStanding,
 

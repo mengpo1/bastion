@@ -75,8 +75,9 @@ public static class BattleRules
     /// vue du Joueur, selon les règles de MEC-0003 ; les unités conscientes connues, déclarées ou révélées, bloquent
     /// selon leurs volumes réels, les corps sont traversables ; une unité cachée n'a aucun effet (M6-C16). Refus, dans
     /// cet ordre : <see cref="BattleCommandRefusal.NoMovementRules"/> si le scénario n'a pas de barème ; ceux de
-    /// <see cref="CheckSelection"/> ; <see cref="BattleCommandRefusal.NotStanding"/> pour une unité agenouillée ou
-    /// couchée.
+    /// <see cref="CheckSelection"/> ; <see cref="BattleCommandRefusal.NotStanding"/> pour une unité dont la posture n'a
+    /// pas de mode de déplacement : couchée, ou agenouillée dont le profil ne définit pas de barème de marche basse
+    /// (MEC-0009, M9-C01). Une unité agenouillée dont le profil le définit se déplace à genou, sans changer de posture.
     /// </summary>
     public static ReachableZone ComputeReachableZone(BattleState state, UnitId unit)
     {
@@ -100,6 +101,19 @@ public static class BattleRules
     {
         ArgumentNullException.ThrowIfNull(state);
         return BattleWalk.Order(state, unit, destination);
+    }
+
+    /// <summary>
+    /// Aperçu du trajet et du coût de l'ordre de marche d'une unité du Joueur vers <paramref name="destination"/>
+    /// (MEC-0009, M9-C07), sans rien modifier : les mêmes refus que <see cref="OrderWalk"/>, puis le chemin que la
+    /// planification de l'ordre retiendrait sur la vue du Joueur, avec ses passages, son coût en TU et en énergie, les
+    /// ressources restantes, l'orientation finale et le mode de déplacement. L'aperçu n'anticipe ni découverte, ni
+    /// obstruction cachée, ni interruption, et ne révèle aucune unité inconnue du Joueur (M6-C16).
+    /// </summary>
+    public static WalkPreview PreviewWalk(BattleState state, UnitId unit, GridPosition destination)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return BattleWalk.Preview(state, unit, destination);
     }
 
     /// <summary>
@@ -275,6 +289,14 @@ public static class BattleRules
         Posture.Kneeling => "agenouillée",
         Posture.Prone => "couchée",
         _ => throw new ArgumentOutOfRangeException(nameof(posture), posture, "Posture inconnue."),
+    };
+
+    /// <summary>Libellé d'un mode de déplacement, en français.</summary>
+    public static string Label(LocomotionMode mode) => mode switch
+    {
+        LocomotionMode.Walk => "marche",
+        LocomotionMode.LowWalk => "marche basse",
+        _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "Mode de déplacement inconnu."),
     };
 
     /// <summary>Raison d'un refus autre que la suspension, en minuscules et sans point final.</summary>

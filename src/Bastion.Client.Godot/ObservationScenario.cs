@@ -87,7 +87,9 @@ internal static class ObservationScenario
     /// le propriétaire le 12 décembre 2026, dernières observations du LOT-1T, §1), ancré par la tête : centre du volume
     /// 750 mm derrière le centre de la case (décision du propriétaire du 12 décembre 2026) ; yeux 350, 750 mm devant le
     /// centre du volume (§2), donc au centre de la case ; champ 90° ; portée 18 000 mm ; 1 TU par huitième de tour ;
-    /// debout ↔ agenouillé 4 TU, agenouillé ↔ couché 4 TU, debout ↔ couché 8 TU, sans énergie.
+    /// debout ↔ agenouillé 4 TU, agenouillé ↔ couché 4 TU, debout ↔ couché 8 TU, sans énergie ; marche basse (MEC-0009, U1) :
+    /// 6 TU et 3 d'énergie par pas orthogonal, 9 TU et 5 d'énergie par pas diagonal sur terrain normal (valeurs
+    /// expérimentales de la section 4 de la fiche), contre 4 TU et 2 d'énergie, 6 TU et 3 d'énergie debout.
     /// </summary>
     /// <remarks>
     /// Debout et agenouillé, les yeux restent sur l'axe du centre. Couché, le volume de 1 800 mm représente le corps de
@@ -113,7 +115,8 @@ internal static class ObservationScenario
                 StandingToProne: new StepCost(8, 0),
                 ProneToStanding: new StepCost(8, 0),
                 KneelingToProne: new StepCost(4, 0),
-                ProneToKneeling: new StepCost(4, 0)));
+                ProneToKneeling: new StepCost(4, 0)),
+            KneelingWalk: new MovementRules(6, 3, 1.5m));
 
     /// <summary>Carte de 16 × 12 cases de 1 500 mm : ferme, mur de clôture, caisses et muret du potager.</summary>
     public static TacticalMap Map()
