@@ -1,0 +1,424 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="970" height="846" viewBox="0 0 970 846">
+<defs><marker id="fleche" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1f3f73"/></marker><marker id="cote" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M5,0 L5,10" stroke="#1f3f73" stroke-width="1.5"/></marker></defs>
+<rect width="970" height="846" fill="#ffffff"/>
+<text x="16" y="24" font-size="16" font-weight="bold" fill="#222" font-family="DejaVu Sans, Arial, sans-serif">Pas NE du couché depuis (0,0) : en L (A2) ou en ligne droite (extension du noyau), selon le cap</text>
+<text x="16" y="42" font-size="11" fill="#444" font-family="DejaVu Sans, Arial, sans-serif">Cap N : la ligne droite exige les deux cases latérales ; cap NE (déplacement dans l'axe du corps) : elle n'exige rien de plus que la pose d'arrivée.</text>
+<text x="16.0" y="71.0" font-size="13" font-weight="bold" fill="#222" font-family="DejaVu Sans, Arial, sans-serif">Cap N : en L par N (A3)</text>
+<rect x="136.0" y="140.0" width="60.0" height="60.0" fill="#f0a23a" fill-opacity="0.3"/>
+<rect x="196.0" y="140.0" width="60.0" height="60.0" fill="#f0a23a" fill-opacity="0.3"/>
+<rect x="196.0" y="200.0" width="60.0" height="60.0" fill="#f0a23a" fill-opacity="0.3"/>
+<rect x="16.0" y="80.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="19.0" y="91.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-2,-2</text>
+<rect x="16.0" y="140.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="19.0" y="151.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-2,-1</text>
+<rect x="16.0" y="200.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="19.0" y="211.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-2,0</text>
+<rect x="16.0" y="260.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="19.0" y="271.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-2,1</text>
+<rect x="16.0" y="320.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="19.0" y="331.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-2,2</text>
+<rect x="76.0" y="80.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="79.0" y="91.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-1,-2</text>
+<rect x="76.0" y="140.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="79.0" y="151.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-1,-1</text>
+<rect x="76.0" y="200.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="79.0" y="211.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-1,0</text>
+<rect x="76.0" y="260.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="79.0" y="271.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-1,1</text>
+<rect x="76.0" y="320.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="79.0" y="331.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-1,2</text>
+<rect x="136.0" y="80.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="139.0" y="91.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">0,-2</text>
+<rect x="136.0" y="140.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="139.0" y="151.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">0,-1</text>
+<rect x="136.0" y="200.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="139.0" y="211.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">0,0</text>
+<rect x="136.0" y="260.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="139.0" y="271.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">0,1</text>
+<rect x="136.0" y="320.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="139.0" y="331.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">0,2</text>
+<rect x="196.0" y="80.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="199.0" y="91.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">1,-2</text>
+<rect x="196.0" y="140.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="199.0" y="151.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">1,-1</text>
+<rect x="196.0" y="200.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="199.0" y="211.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">1,0</text>
+<rect x="196.0" y="260.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="199.0" y="271.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">1,1</text>
+<rect x="196.0" y="320.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="199.0" y="331.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">1,2</text>
+<rect x="256.0" y="80.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="259.0" y="91.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">2,-2</text>
+<rect x="256.0" y="140.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="259.0" y="151.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">2,-1</text>
+<rect x="256.0" y="200.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="259.0" y="211.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">2,0</text>
+<rect x="256.0" y="260.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="259.0" y="271.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">2,1</text>
+<rect x="256.0" y="320.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="259.0" y="331.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">2,2</text>
+<line x1="196.0" y1="140.0" x2="196.0" y2="200.0" stroke="#f0a23a" stroke-width="4"/>
+<line x1="136.0" y1="200.0" x2="196.0" y2="200.0" stroke="#f0a23a" stroke-width="4"/>
+<line x1="196.0" y1="200.0" x2="196.0" y2="260.0" stroke="#f0a23a" stroke-width="4"/>
+<line x1="196.0" y1="200.0" x2="256.0" y2="200.0" stroke="#f0a23a" stroke-width="4"/>
+<polygon points="154.0,164.0 178.0,164.0 178.0,296.0 154.0,296.0" fill="#4a7fd0" stroke="#4a7fd0" stroke-width="1" fill-opacity="0.22"/>
+<polygon points="154.0,164.0 238.0,164.0 238.0,236.0 154.0,236.0" fill="#4a7fd0" stroke="#4a7fd0" stroke-width="1" fill-opacity="0.22"/>
+<polygon points="178.0,224.0 178.0,296.0 154.0,296.0 154.0,224.0" fill="none" stroke="#1f3f73" stroke-width="1.6" fill-opacity="1.0" stroke-dasharray="5,3"/>
+<polygon points="238.0,164.0 238.0,236.0 214.0,236.0 214.0,164.0" fill="#1f3f73" stroke="#1f3f73" stroke-width="2" fill-opacity="0.12"/>
+<circle cx="166.0" cy="230.0" r="3.2" fill="#1f3f73"/>
+<line x1="166.0" y1="230.0" x2="166.0" y2="212.0" stroke="#1f3f73" stroke-width="1.6" marker-end="url(#fleche)"/>
+<circle cx="226.0" cy="170.0" r="3.2" fill="#1f3f73"/>
+<line x1="226.0" y1="170.0" x2="226.0" y2="152.0" stroke="#1f3f73" stroke-width="1.6" marker-end="url(#fleche)"/>
+<circle cx="166.0" cy="170.0" r="2.6" fill="none" stroke="#1f3f73" stroke-width="1.2"/>
+<text x="334.0" y="71.0" font-size="13" font-weight="bold" fill="#222" font-family="DejaVu Sans, Arial, sans-serif">Cap N : en L par E</text>
+<rect x="514.0" y="140.0" width="60.0" height="60.0" fill="#f0a23a" fill-opacity="0.3"/>
+<rect x="514.0" y="200.0" width="60.0" height="60.0" fill="#f0a23a" fill-opacity="0.3"/>
+<rect x="514.0" y="260.0" width="60.0" height="60.0" fill="#f0a23a" fill-opacity="0.3"/>
+<rect x="334.0" y="80.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="337.0" y="91.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-2,-2</text>
+<rect x="334.0" y="140.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="337.0" y="151.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-2,-1</text>
+<rect x="334.0" y="200.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="337.0" y="211.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-2,0</text>
+<rect x="334.0" y="260.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="337.0" y="271.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-2,1</text>
+<rect x="334.0" y="320.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="337.0" y="331.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-2,2</text>
+<rect x="394.0" y="80.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="397.0" y="91.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-1,-2</text>
+<rect x="394.0" y="140.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="397.0" y="151.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-1,-1</text>
+<rect x="394.0" y="200.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="397.0" y="211.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-1,0</text>
+<rect x="394.0" y="260.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="397.0" y="271.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-1,1</text>
+<rect x="394.0" y="320.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="397.0" y="331.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-1,2</text>
+<rect x="454.0" y="80.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="457.0" y="91.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">0,-2</text>
+<rect x="454.0" y="140.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="457.0" y="151.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">0,-1</text>
+<rect x="454.0" y="200.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="457.0" y="211.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">0,0</text>
+<rect x="454.0" y="260.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="457.0" y="271.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">0,1</text>
+<rect x="454.0" y="320.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="457.0" y="331.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">0,2</text>
+<rect x="514.0" y="80.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="517.0" y="91.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">1,-2</text>
+<rect x="514.0" y="140.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="517.0" y="151.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">1,-1</text>
+<rect x="514.0" y="200.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="517.0" y="211.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">1,0</text>
+<rect x="514.0" y="260.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="517.0" y="271.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">1,1</text>
+<rect x="514.0" y="320.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="517.0" y="331.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">1,2</text>
+<rect x="574.0" y="80.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="577.0" y="91.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">2,-2</text>
+<rect x="574.0" y="140.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="577.0" y="151.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">2,-1</text>
+<rect x="574.0" y="200.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="577.0" y="211.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">2,0</text>
+<rect x="574.0" y="260.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="577.0" y="271.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">2,1</text>
+<rect x="574.0" y="320.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="577.0" y="331.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">2,2</text>
+<line x1="514.0" y1="200.0" x2="514.0" y2="260.0" stroke="#f0a23a" stroke-width="4"/>
+<line x1="514.0" y1="260.0" x2="514.0" y2="320.0" stroke="#f0a23a" stroke-width="4"/>
+<line x1="514.0" y1="200.0" x2="574.0" y2="200.0" stroke="#f0a23a" stroke-width="4"/>
+<line x1="514.0" y1="260.0" x2="574.0" y2="260.0" stroke="#f0a23a" stroke-width="4"/>
+<polygon points="472.0,224.0 556.0,224.0 556.0,296.0 472.0,296.0" fill="#4a7fd0" stroke="#4a7fd0" stroke-width="1" fill-opacity="0.22"/>
+<polygon points="532.0,164.0 556.0,164.0 556.0,296.0 532.0,296.0" fill="#4a7fd0" stroke="#4a7fd0" stroke-width="1" fill-opacity="0.22"/>
+<polygon points="496.0,224.0 496.0,296.0 472.0,296.0 472.0,224.0" fill="none" stroke="#1f3f73" stroke-width="1.6" fill-opacity="1.0" stroke-dasharray="5,3"/>
+<polygon points="556.0,164.0 556.0,236.0 532.0,236.0 532.0,164.0" fill="#1f3f73" stroke="#1f3f73" stroke-width="2" fill-opacity="0.12"/>
+<circle cx="484.0" cy="230.0" r="3.2" fill="#1f3f73"/>
+<line x1="484.0" y1="230.0" x2="484.0" y2="212.0" stroke="#1f3f73" stroke-width="1.6" marker-end="url(#fleche)"/>
+<circle cx="544.0" cy="170.0" r="3.2" fill="#1f3f73"/>
+<line x1="544.0" y1="170.0" x2="544.0" y2="152.0" stroke="#1f3f73" stroke-width="1.6" marker-end="url(#fleche)"/>
+<circle cx="544.0" cy="230.0" r="2.6" fill="none" stroke="#1f3f73" stroke-width="1.2"/>
+<text x="652.0" y="71.0" font-size="13" font-weight="bold" fill="#222" font-family="DejaVu Sans, Arial, sans-serif">Cap N : en ligne droite</text>
+<rect x="772.0" y="140.0" width="60.0" height="60.0" fill="#f0a23a" fill-opacity="0.3"/>
+<rect x="832.0" y="140.0" width="60.0" height="60.0" fill="#f0a23a" fill-opacity="0.3"/>
+<rect x="832.0" y="200.0" width="60.0" height="60.0" fill="#f0a23a" fill-opacity="0.3"/>
+<rect x="832.0" y="260.0" width="60.0" height="60.0" fill="#f0a23a" fill-opacity="0.3"/>
+<rect x="652.0" y="80.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="655.0" y="91.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-2,-2</text>
+<rect x="652.0" y="140.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="655.0" y="151.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-2,-1</text>
+<rect x="652.0" y="200.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="655.0" y="211.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-2,0</text>
+<rect x="652.0" y="260.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="655.0" y="271.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-2,1</text>
+<rect x="652.0" y="320.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="655.0" y="331.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-2,2</text>
+<rect x="712.0" y="80.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="715.0" y="91.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-1,-2</text>
+<rect x="712.0" y="140.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="715.0" y="151.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-1,-1</text>
+<rect x="712.0" y="200.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="715.0" y="211.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-1,0</text>
+<rect x="712.0" y="260.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="715.0" y="271.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-1,1</text>
+<rect x="712.0" y="320.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="715.0" y="331.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-1,2</text>
+<rect x="772.0" y="80.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="775.0" y="91.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">0,-2</text>
+<rect x="772.0" y="140.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="775.0" y="151.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">0,-1</text>
+<rect x="772.0" y="200.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="775.0" y="211.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">0,0</text>
+<rect x="772.0" y="260.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="775.0" y="271.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">0,1</text>
+<rect x="772.0" y="320.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="775.0" y="331.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">0,2</text>
+<rect x="832.0" y="80.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="835.0" y="91.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">1,-2</text>
+<rect x="832.0" y="140.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="835.0" y="151.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">1,-1</text>
+<rect x="832.0" y="200.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="835.0" y="211.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">1,0</text>
+<rect x="832.0" y="260.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="835.0" y="271.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">1,1</text>
+<rect x="832.0" y="320.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="835.0" y="331.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">1,2</text>
+<rect x="892.0" y="80.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="895.0" y="91.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">2,-2</text>
+<rect x="892.0" y="140.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="895.0" y="151.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">2,-1</text>
+<rect x="892.0" y="200.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="895.0" y="211.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">2,0</text>
+<rect x="892.0" y="260.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="895.0" y="271.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">2,1</text>
+<rect x="892.0" y="320.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="895.0" y="331.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">2,2</text>
+<line x1="832.0" y1="140.0" x2="832.0" y2="200.0" stroke="#f0a23a" stroke-width="4"/>
+<line x1="772.0" y1="200.0" x2="832.0" y2="200.0" stroke="#f0a23a" stroke-width="4"/>
+<line x1="832.0" y1="200.0" x2="832.0" y2="260.0" stroke="#f0a23a" stroke-width="4"/>
+<line x1="832.0" y1="260.0" x2="832.0" y2="320.0" stroke="#f0a23a" stroke-width="4"/>
+<line x1="832.0" y1="200.0" x2="892.0" y2="200.0" stroke="#f0a23a" stroke-width="4"/>
+<line x1="832.0" y1="260.0" x2="892.0" y2="260.0" stroke="#f0a23a" stroke-width="4"/>
+<polygon points="790.0,224.0 850.0,164.0 874.0,164.0 874.0,236.0 814.0,296.0 790.0,296.0" fill="#4a7fd0" stroke="#4a7fd0" stroke-width="1" fill-opacity="0.22"/>
+<polygon points="814.0,224.0 814.0,296.0 790.0,296.0 790.0,224.0" fill="none" stroke="#1f3f73" stroke-width="1.6" fill-opacity="1.0" stroke-dasharray="5,3"/>
+<polygon points="874.0,164.0 874.0,236.0 850.0,236.0 850.0,164.0" fill="#1f3f73" stroke="#1f3f73" stroke-width="2" fill-opacity="0.12"/>
+<circle cx="802.0" cy="230.0" r="3.2" fill="#1f3f73"/>
+<line x1="802.0" y1="230.0" x2="802.0" y2="212.0" stroke="#1f3f73" stroke-width="1.6" marker-end="url(#fleche)"/>
+<circle cx="862.0" cy="170.0" r="3.2" fill="#1f3f73"/>
+<line x1="862.0" y1="170.0" x2="862.0" y2="152.0" stroke="#1f3f73" stroke-width="1.6" marker-end="url(#fleche)"/>
+<text x="16.0" y="411.0" font-size="13" font-weight="bold" fill="#222" font-family="DejaVu Sans, Arial, sans-serif">Cap NE : en L par N (A3)</text>
+<rect x="76.0" y="480.0" width="60.0" height="60.0" fill="#f0a23a" fill-opacity="0.3"/>
+<rect x="136.0" y="480.0" width="60.0" height="60.0" fill="#f0a23a" fill-opacity="0.3"/>
+<rect x="196.0" y="480.0" width="60.0" height="60.0" fill="#f0a23a" fill-opacity="0.3"/>
+<rect x="196.0" y="540.0" width="60.0" height="60.0" fill="#f0a23a" fill-opacity="0.3"/>
+<rect x="16.0" y="420.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="19.0" y="431.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-2,-2</text>
+<rect x="16.0" y="480.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="19.0" y="491.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-2,-1</text>
+<rect x="16.0" y="540.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="19.0" y="551.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-2,0</text>
+<rect x="16.0" y="600.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="19.0" y="611.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-2,1</text>
+<rect x="16.0" y="660.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="19.0" y="671.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-2,2</text>
+<rect x="76.0" y="420.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="79.0" y="431.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-1,-2</text>
+<rect x="76.0" y="480.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="79.0" y="491.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-1,-1</text>
+<rect x="76.0" y="540.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="79.0" y="551.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-1,0</text>
+<rect x="76.0" y="600.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="79.0" y="611.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-1,1</text>
+<rect x="76.0" y="660.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="79.0" y="671.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-1,2</text>
+<rect x="136.0" y="420.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="139.0" y="431.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">0,-2</text>
+<rect x="136.0" y="480.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="139.0" y="491.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">0,-1</text>
+<rect x="136.0" y="540.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="139.0" y="551.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">0,0</text>
+<rect x="136.0" y="600.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="139.0" y="611.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">0,1</text>
+<rect x="136.0" y="660.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="139.0" y="671.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">0,2</text>
+<rect x="196.0" y="420.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="199.0" y="431.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">1,-2</text>
+<rect x="196.0" y="480.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="199.0" y="491.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">1,-1</text>
+<rect x="196.0" y="540.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="199.0" y="551.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">1,0</text>
+<rect x="196.0" y="600.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="199.0" y="611.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">1,1</text>
+<rect x="196.0" y="660.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="199.0" y="671.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">1,2</text>
+<rect x="256.0" y="420.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="259.0" y="431.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">2,-2</text>
+<rect x="256.0" y="480.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="259.0" y="491.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">2,-1</text>
+<rect x="256.0" y="540.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="259.0" y="551.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">2,0</text>
+<rect x="256.0" y="600.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="259.0" y="611.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">2,1</text>
+<rect x="256.0" y="660.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="259.0" y="671.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">2,2</text>
+<line x1="136.0" y1="480.0" x2="136.0" y2="540.0" stroke="#f0a23a" stroke-width="4"/>
+<line x1="76.0" y1="540.0" x2="136.0" y2="540.0" stroke="#f0a23a" stroke-width="4"/>
+<line x1="196.0" y1="480.0" x2="196.0" y2="540.0" stroke="#f0a23a" stroke-width="4"/>
+<line x1="136.0" y1="540.0" x2="196.0" y2="540.0" stroke="#f0a23a" stroke-width="4"/>
+<line x1="196.0" y1="540.0" x2="196.0" y2="600.0" stroke="#f0a23a" stroke-width="4"/>
+<line x1="196.0" y1="540.0" x2="256.0" y2="540.0" stroke="#f0a23a" stroke-width="4"/>
+<polygon points="110.8,548.2 161.8,497.3 178.7,514.2 178.7,574.2 127.8,625.2 110.8,608.2" fill="#4a7fd0" stroke="#4a7fd0" stroke-width="1" fill-opacity="0.22"/>
+<polygon points="110.8,548.2 161.8,497.3 221.8,497.3 238.7,514.2 187.8,565.2 127.8,565.2" fill="#4a7fd0" stroke="#4a7fd0" stroke-width="1" fill-opacity="0.22"/>
+<polygon points="178.7,574.2 127.8,625.2 110.8,608.2 161.8,557.3" fill="none" stroke="#1f3f73" stroke-width="1.6" fill-opacity="1.0" stroke-dasharray="5,3"/>
+<polygon points="238.7,514.2 187.8,565.2 170.8,548.2 221.8,497.3" fill="#1f3f73" stroke="#1f3f73" stroke-width="2" fill-opacity="0.12"/>
+<circle cx="166.0" cy="570.0" r="3.2" fill="#1f3f73"/>
+<line x1="166.0" y1="570.0" x2="178.7" y2="557.3" stroke="#1f3f73" stroke-width="1.6" marker-end="url(#fleche)"/>
+<circle cx="226.0" cy="510.0" r="3.2" fill="#1f3f73"/>
+<line x1="226.0" y1="510.0" x2="238.7" y2="497.3" stroke="#1f3f73" stroke-width="1.6" marker-end="url(#fleche)"/>
+<circle cx="166.0" cy="510.0" r="2.6" fill="none" stroke="#1f3f73" stroke-width="1.2"/>
+<text x="334.0" y="411.0" font-size="13" font-weight="bold" fill="#222" font-family="DejaVu Sans, Arial, sans-serif">Cap NE : en L par E</text>
+<rect x="454.0" y="480.0" width="60.0" height="60.0" fill="#f0a23a" fill-opacity="0.3"/>
+<rect x="514.0" y="480.0" width="60.0" height="60.0" fill="#f0a23a" fill-opacity="0.3"/>
+<rect x="514.0" y="540.0" width="60.0" height="60.0" fill="#f0a23a" fill-opacity="0.3"/>
+<rect x="514.0" y="600.0" width="60.0" height="60.0" fill="#f0a23a" fill-opacity="0.3"/>
+<rect x="334.0" y="420.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="337.0" y="431.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-2,-2</text>
+<rect x="334.0" y="480.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="337.0" y="491.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-2,-1</text>
+<rect x="334.0" y="540.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="337.0" y="551.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-2,0</text>
+<rect x="334.0" y="600.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="337.0" y="611.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-2,1</text>
+<rect x="334.0" y="660.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="337.0" y="671.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-2,2</text>
+<rect x="394.0" y="420.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="397.0" y="431.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-1,-2</text>
+<rect x="394.0" y="480.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="397.0" y="491.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-1,-1</text>
+<rect x="394.0" y="540.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="397.0" y="551.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-1,0</text>
+<rect x="394.0" y="600.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="397.0" y="611.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-1,1</text>
+<rect x="394.0" y="660.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="397.0" y="671.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-1,2</text>
+<rect x="454.0" y="420.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="457.0" y="431.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">0,-2</text>
+<rect x="454.0" y="480.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="457.0" y="491.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">0,-1</text>
+<rect x="454.0" y="540.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="457.0" y="551.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">0,0</text>
+<rect x="454.0" y="600.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="457.0" y="611.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">0,1</text>
+<rect x="454.0" y="660.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="457.0" y="671.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">0,2</text>
+<rect x="514.0" y="420.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="517.0" y="431.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">1,-2</text>
+<rect x="514.0" y="480.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="517.0" y="491.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">1,-1</text>
+<rect x="514.0" y="540.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="517.0" y="551.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">1,0</text>
+<rect x="514.0" y="600.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="517.0" y="611.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">1,1</text>
+<rect x="514.0" y="660.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="517.0" y="671.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">1,2</text>
+<rect x="574.0" y="420.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="577.0" y="431.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">2,-2</text>
+<rect x="574.0" y="480.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="577.0" y="491.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">2,-1</text>
+<rect x="574.0" y="540.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="577.0" y="551.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">2,0</text>
+<rect x="574.0" y="600.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="577.0" y="611.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">2,1</text>
+<rect x="574.0" y="660.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="577.0" y="671.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">2,2</text>
+<line x1="514.0" y1="480.0" x2="514.0" y2="540.0" stroke="#f0a23a" stroke-width="4"/>
+<line x1="454.0" y1="540.0" x2="514.0" y2="540.0" stroke="#f0a23a" stroke-width="4"/>
+<line x1="514.0" y1="540.0" x2="514.0" y2="600.0" stroke="#f0a23a" stroke-width="4"/>
+<line x1="514.0" y1="600.0" x2="514.0" y2="660.0" stroke="#f0a23a" stroke-width="4"/>
+<line x1="514.0" y1="540.0" x2="574.0" y2="540.0" stroke="#f0a23a" stroke-width="4"/>
+<line x1="514.0" y1="600.0" x2="574.0" y2="600.0" stroke="#f0a23a" stroke-width="4"/>
+<polygon points="428.8,608.2 479.8,557.3 539.8,557.3 556.7,574.2 505.8,625.2 445.8,625.2" fill="#4a7fd0" stroke="#4a7fd0" stroke-width="1" fill-opacity="0.22"/>
+<polygon points="488.8,548.2 539.8,497.3 556.7,514.2 556.7,574.2 505.8,625.2 488.8,608.2" fill="#4a7fd0" stroke="#4a7fd0" stroke-width="1" fill-opacity="0.22"/>
+<polygon points="496.7,574.2 445.8,625.2 428.8,608.2 479.8,557.3" fill="none" stroke="#1f3f73" stroke-width="1.6" fill-opacity="1.0" stroke-dasharray="5,3"/>
+<polygon points="556.7,514.2 505.8,565.2 488.8,548.2 539.8,497.3" fill="#1f3f73" stroke="#1f3f73" stroke-width="2" fill-opacity="0.12"/>
+<circle cx="484.0" cy="570.0" r="3.2" fill="#1f3f73"/>
+<line x1="484.0" y1="570.0" x2="496.7" y2="557.3" stroke="#1f3f73" stroke-width="1.6" marker-end="url(#fleche)"/>
+<circle cx="544.0" cy="510.0" r="3.2" fill="#1f3f73"/>
+<line x1="544.0" y1="510.0" x2="556.7" y2="497.3" stroke="#1f3f73" stroke-width="1.6" marker-end="url(#fleche)"/>
+<circle cx="544.0" cy="570.0" r="2.6" fill="none" stroke="#1f3f73" stroke-width="1.2"/>
+<text x="652.0" y="411.0" font-size="13" font-weight="bold" fill="#222" font-family="DejaVu Sans, Arial, sans-serif">Cap NE : en ligne droite</text>
+<rect x="772.0" y="480.0" width="60.0" height="60.0" fill="#f0a23a" fill-opacity="0.3"/>
+<rect x="832.0" y="480.0" width="60.0" height="60.0" fill="#f0a23a" fill-opacity="0.3"/>
+<rect x="832.0" y="540.0" width="60.0" height="60.0" fill="#f0a23a" fill-opacity="0.3"/>
+<rect x="652.0" y="420.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="655.0" y="431.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-2,-2</text>
+<rect x="652.0" y="480.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="655.0" y="491.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-2,-1</text>
+<rect x="652.0" y="540.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="655.0" y="551.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-2,0</text>
+<rect x="652.0" y="600.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="655.0" y="611.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-2,1</text>
+<rect x="652.0" y="660.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="655.0" y="671.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-2,2</text>
+<rect x="712.0" y="420.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="715.0" y="431.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-1,-2</text>
+<rect x="712.0" y="480.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="715.0" y="491.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-1,-1</text>
+<rect x="712.0" y="540.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="715.0" y="551.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-1,0</text>
+<rect x="712.0" y="600.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="715.0" y="611.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-1,1</text>
+<rect x="712.0" y="660.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="715.0" y="671.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">-1,2</text>
+<rect x="772.0" y="420.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="775.0" y="431.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">0,-2</text>
+<rect x="772.0" y="480.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="775.0" y="491.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">0,-1</text>
+<rect x="772.0" y="540.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="775.0" y="551.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">0,0</text>
+<rect x="772.0" y="600.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="775.0" y="611.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">0,1</text>
+<rect x="772.0" y="660.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="775.0" y="671.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">0,2</text>
+<rect x="832.0" y="420.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="835.0" y="431.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">1,-2</text>
+<rect x="832.0" y="480.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="835.0" y="491.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">1,-1</text>
+<rect x="832.0" y="540.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="835.0" y="551.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">1,0</text>
+<rect x="832.0" y="600.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="835.0" y="611.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">1,1</text>
+<rect x="832.0" y="660.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="835.0" y="671.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">1,2</text>
+<rect x="892.0" y="420.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="895.0" y="431.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">2,-2</text>
+<rect x="892.0" y="480.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="895.0" y="491.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">2,-1</text>
+<rect x="892.0" y="540.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="895.0" y="551.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">2,0</text>
+<rect x="892.0" y="600.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="895.0" y="611.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">2,1</text>
+<rect x="892.0" y="660.0" width="60.0" height="60.0" fill="none" stroke="#b8bcc4" stroke-width="1"/>
+<text x="895.0" y="671.0" font-size="9" fill="#6b7079" font-family="DejaVu Sans, Arial, sans-serif">2,2</text>
+<line x1="832.0" y1="480.0" x2="832.0" y2="540.0" stroke="#f0a23a" stroke-width="4"/>
+<line x1="772.0" y1="540.0" x2="832.0" y2="540.0" stroke="#f0a23a" stroke-width="4"/>
+<line x1="832.0" y1="540.0" x2="832.0" y2="600.0" stroke="#f0a23a" stroke-width="4"/>
+<line x1="832.0" y1="540.0" x2="892.0" y2="540.0" stroke="#f0a23a" stroke-width="4"/>
+<polygon points="746.8,608.2 857.8,497.3 874.7,514.2 763.8,625.2" fill="#4a7fd0" stroke="#4a7fd0" stroke-width="1" fill-opacity="0.22"/>
+<polygon points="814.7,574.2 763.8,625.2 746.8,608.2 797.8,557.3" fill="none" stroke="#1f3f73" stroke-width="1.6" fill-opacity="1.0" stroke-dasharray="5,3"/>
+<polygon points="874.7,514.2 823.8,565.2 806.8,548.2 857.8,497.3" fill="#1f3f73" stroke="#1f3f73" stroke-width="2" fill-opacity="0.12"/>
+<circle cx="802.0" cy="570.0" r="3.2" fill="#1f3f73"/>
+<line x1="802.0" y1="570.0" x2="814.7" y2="557.3" stroke="#1f3f73" stroke-width="1.6" marker-end="url(#fleche)"/>
+<circle cx="862.0" cy="510.0" r="3.2" fill="#1f3f73"/>
+<line x1="862.0" y1="510.0" x2="874.7" y2="497.3" stroke="#1f3f73" stroke-width="1.6" marker-end="url(#fleche)"/>
+<rect x="16" y="740" width="18" height="12" fill="none" stroke="#1f3f73" stroke-width="1.6" stroke-dasharray="5,3"/>
+<text x="42" y="750" font-size="11" fill="#222" font-family="DejaVu Sans, Arial, sans-serif">pose de départ (tête = point, flèche = face)</text>
+<rect x="16" y="758" width="18" height="12" fill="#1f3f73" fill-opacity="0.18" stroke="#1f3f73" stroke-width="2"/>
+<text x="42" y="768" font-size="11" fill="#222" font-family="DejaVu Sans, Arial, sans-serif">pose d'arrivée</text>
+<rect x="16" y="776" width="18" height="12" fill="#4a7fd0" fill-opacity="0.4" stroke="#4a7fd0"/>
+<text x="42" y="786" font-size="11" fill="#222" font-family="DejaVu Sans, Arial, sans-serif">volume balayé par la translation (enveloppe convexe)</text>
+<rect x="16" y="794" width="18" height="12" fill="#f0a23a" fill-opacity="0.4" stroke="#f0a23a"/>
+<text x="42" y="804" font-size="11" fill="#222" font-family="DejaVu Sans, Arial, sans-serif">case à dégager en plus de celles de la pose de départ</text>
+<line x1="16" y1="818" x2="34" y2="818" stroke="#f0a23a" stroke-width="4"/>
+<text x="42" y="822" font-size="11" fill="#222" font-family="DejaVu Sans, Arial, sans-serif">arête où un mur de 100 mm bloquerait le mouvement</text>
+<text x="485" y="746" font-size="11" fill="#444" font-family="DejaVu Sans, Arial, sans-serif">petit cercle : centre de la case intermédiaire du pas en L</text>
+</svg>
