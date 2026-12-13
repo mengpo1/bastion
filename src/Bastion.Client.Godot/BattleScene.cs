@@ -130,6 +130,8 @@ public partial class BattleScene : Node2D
     private Vector2? _pointer;
     private Vector2? _hoverPointer;
     private BattleState? _zoneState;
+    private LocomotionMode? _zoneMode;
+    private (BattleState State, UnitId Unit, GridPosition Cell, WalkPreview Preview)? _previewCache;
     private WalkReplay? _replay;
     private string _eventHeadline = string.Empty;
     private string _eventDetails = string.Empty;
@@ -249,6 +251,43 @@ public partial class BattleScene : Node2D
     /// Ses cases sont dessinées, et un clic sur l'une d'elles est un ordre de marche : le même ensemble sert aux deux.
     /// </summary>
     internal ReachableZone? Zone { get; private set; }
+
+    /// <summary>
+    /// Aperçu (LOT-1U, M9-C07) de l'ordre de marche de l'unité sélectionnée vers la case survolée, rendu par
+    /// <see cref="BattleRules.PreviewWalk"/> sur l'état courant : le même plan que le clic exécutera. <c>null</c> hors de la
+    /// zone atteignable (donc pour une unité refusée, couchée ou agenouillée sans barème), sans case survolée ou sans unité
+    /// sélectionnée, pendant une relecture et en mode « orienter vers une case ». Mis en cache par (état, unité, case) : le
+    /// moteur n'est interrogé qu'à un changement de l'un des trois ; la lecture ne modifie rien.
+    /// </summary>
+    internal WalkPreview? Preview
+    {
+        get
+        {
+            if (_replay is not null || Orienting || Selected is not UnitId walker || Hovered is not GridPosition cell
+                || Zone is not { Accepted: true } zone || !ReferenceEquals(_zoneState, State) || zone.Unit != walker || !zone.Contains(cell))
+            {
+                return null;
+            }
+
+            if (_previewCache is { } cached && ReferenceEquals(cached.State, State) && cached.Unit == walker && cached.Cell == cell)
+            {
+                return cached.Preview.Accepted ? cached.Preview : null;
+            }
+
+            WalkPreview preview = BattleRules.PreviewWalk(State, walker, cell);
+            _previewCache = (State, walker, cell, preview);
+            return preview.Accepted ? preview : null;
+        }
+    }
+
+    /// <summary>Texte du cartouche de l'aperçu au dernier dessin, vide sans aperçu.</summary>
+    internal string PreviewText => _board?.LastPreviewText ?? string.Empty;
+
+    /// <summary>Cases du trait du trajet prévu au dernier dessin ; vide sans aperçu.</summary>
+    internal IReadOnlyList<GridPosition> PreviewRoute => _board?.LastPreviewRoute ?? [];
+
+    /// <summary>Flèche d'orientation finale de l'aperçu au dernier dessin (orientation et direction à l'écran), ou <c>null</c> sans aperçu.</summary>
+    internal (Direction Facing, Vector2 Arrow)? PreviewArrow => _board?.LastPreviewArrow;
 
     /// <summary>Dernier ordre de marche soumis au moteur depuis le chargement du scénario, ou <c>null</c>.</summary>
     internal WalkResult? LastWalk { get; private set; }
@@ -640,7 +679,7 @@ public partial class BattleScene : Node2D
             ? new BoardFrame(View, replay.Units, null, replay.Trace, Selected, Hovered, DebugVisible, area.Position, area.Size, replay.Portions, note,
                 targeting, targetingNote, trueHeights, replay.Spotted)
             : new BoardFrame(View, View.Units, orient is null ? Zone : null, Trace, Selected, Hovered, DebugVisible, area.Position, area.Size, [], note,
-                targeting, targetingNote, trueHeights, _spotted, orient);
+                targeting, targetingNote, trueHeights, _spotted, orient, orient is null ? Preview : null);
     }
 
     /// <summary>Note l'état d'Alt ; si le mode de ciblage effectif en change, la case survolée est relue aussitôt.</summary>
@@ -1357,11 +1396,16 @@ public partial class BattleScene : Node2D
         if (Selected is not UnitId walker)
         {
             Zone = null;
+            _zoneMode = null;
         }
         else if (Zone?.Unit != walker || !ReferenceEquals(_zoneState, State))
         {
             Zone = BattleRules.ComputeReachableZone(State, walker);
             _zoneState = State;
+
+            // Mode de déplacement de la posture courante, que seul le moteur connaît : lu dans l'aperçu d'une case de la zone
+            // (le même pour toutes), pour le panneau ; absent si la zone est vide ou refusée.
+            _zoneMode = Zone is { Accepted: true, Cells.Count: > 0 } reachable ? BattleRules.PreviewWalk(State, walker, reachable.Cells[0]).Mode : null;
         }
 
         _ui.Message.Text = ShownResult;
@@ -1401,6 +1445,10 @@ public partial class BattleScene : Node2D
             hud.Append($"  énergie : {resources.Energy} / {resources.MaxEnergy}\n");
             hud.Append($"  case : {unit.Position}, face : {unit.Orientation}\n");
             hud.Append(_replay is null ? $"  {Zone!.Message}\n" : "  zone atteignable : affichée après la relecture\n");
+            if (_replay is null && _zoneMode is LocomotionMode mode)
+            {
+                hud.Append($"  mode de déplacement : {BattleRules.Label(mode)} ({BattleRules.Label(unit.Posture)})\n");
+            }
         }
         else
         {

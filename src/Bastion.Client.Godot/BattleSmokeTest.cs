@@ -1590,8 +1590,9 @@ internal static class BattleSmokeTest
         WalkResult kneelingWalk = await Order(scene, p5, new GridPosition(0, 1), "i3-essai7-refus-posture");
         check(kneelingWalk.Refusal == BattleCommandRefusal.NotStanding
             && scene.LastResult == "Ordre de marche de P5 vers (0,1) refusé : posture non debout."
-            && !scene.Replaying && ReferenceEquals(scene.State, beforeRefusals) && scene.EventsText.Length == 0 && Ids(scene.DrawnUnits) == "H2 H4 P1 P2 P3 P4 P5",
-            $"essai 7 : P5, agenouillé, voisin de H3 cachée : ordre refusé, rien n'est rejoué ni révélé ({scene.LastResult})");
+            && !scene.Replaying && ReferenceEquals(scene.State, beforeRefusals) && scene.EventsText.Length == 0 && Ids(scene.DrawnUnits) == "H2 H4 P1 P2 P3 P4 P5"
+            && scene.Preview is null && scene.PreviewText.Length == 0,
+            $"essai 7 : P5, agenouillé, sans barème de marche basse dans son profil (touche 7), voisin de H3 cachée : ordre refusé NotStanding, pas d'aperçu, rien n'est rejoué ni révélé ({scene.LastResult})");
         CheckNoLeak("après l'essai 7");
 
         // Essai 8, adapté au lot 1T (M7-C07) : P3 touche H2 au repos dès la création ; H2 est connue par contact dès le
@@ -3346,6 +3347,7 @@ internal static class BattleSmokeTest
         // Ordre de marche par un clic sur la case visée, rejoué pas à pas (horloge arrêtée) : rend le résultat attendu du
         // moteur sur l'état d'avant le clic et, pour chaque pas montré, les unités non-Joueur montrées, celles marquées « ! »
         // au dessin, et le bandeau d'événements.
+        bool previewClearedInReplay = true;
         async Task<(WalkResult Expected, List<(string Shown, string Marked, string Events)> Frames)> WalkTo(UnitId walker, GridPosition cell, string capture)
         {
             WalkResult expected = BattleRules.OrderWalk(scene.State, walker, cell);
@@ -3365,6 +3367,8 @@ internal static class BattleSmokeTest
             var frames = new List<(string Shown, string Marked, string Events)>();
             while (scene.Replaying && frames.Count <= expected.Steps.Count)
             {
+                // Pendant la relecture, l'aperçu de marche est effacé (LOT-1U, M9-C07).
+                previewClearedInReplay &= scene.Preview is null && scene.PreviewText.Length == 0 && scene.PreviewRoute.Count == 0;
                 Watch($"{capture}-pas-{frames.Count + 1}");
                 frames.Add((Ids(scene.DisplayedUnits.Where(unit => unit.Side != Side.Player)),
                     string.Join(" ", scene.SpottedDrawn.Select(id => id.Value).Order()), scene.EventsText));
@@ -3425,19 +3429,139 @@ internal static class BattleSmokeTest
             && h1Marked && h1Hover == "H1 — Hostile\nconsciente apte, debout\nSource : vue",
             $"objectifs 2, 3 et 8 : P1, puis (11,1) (10 pas prévus) : N1 et le corps C1 repérées ensemble au pas 1 (« Pas 1 : C1, N1 repérées (vue). »), sans interruption ; au pas 7, en (8,1), H1 repérée, cause « {stop?.Message} » montrée à ce pas, la relecture s'arrête ; H4 jamais montrée ; 7 pas payés : P1 en (8,1), 32 TU, 86 d'énergie ; bandeau « {skirtHeadline} » puis « {skirtDetails.Replace('\n', ' ')} » ; N1, C1 et H1 marquées « ! » après la relecture ; survol de H1 : « {h1Hover.Replace('\n', ' ')} » ({skirt.Message})");
 
+        // Aperçu de l'ordre de marche (LOT-1U, tranche U1, M9-C07, critères U1 de la fiche MEC-0009) : survoler une case de la
+        // zone de l'unité sélectionnée montre le trajet, le coût, les ressources restantes, l'orientation finale et le mode ;
+        // tout est égal à BattleRules.PreviewWalk, puis au résultat de l'ordre que le clic exécute ; le survol ne change rien.
+        async Task<(WalkPreview? Shown, string Text, IReadOnlyList<GridPosition> Route, (Direction Facing, Vector2 Arrow)? Arrow)> PreviewAt(
+            GridPosition cell, string capture)
+        {
+            Move(root, away);
+            Move(root, Aim(scene, cell));
+            await settle(capture);
+            Watch(capture);
+            return (scene.Preview, scene.PreviewText, scene.PreviewRoute, scene.PreviewArrow);
+        }
+
+        bool PreviewMatches(WalkPreview expected, (WalkPreview? Shown, string Text, IReadOnlyList<GridPosition> Route, (Direction Facing, Vector2 Arrow)? Arrow) shown) =>
+            expected.Accepted && shown.Shown is { Accepted: true } preview
+            && preview.Destination == expected.Destination && preview.Path!.Steps.SequenceEqual(expected.Path!.Steps)
+            && preview.Path.Tu == expected.Path.Tu && preview.Path.Energy == expected.Path.Energy && preview.Mode == expected.Mode
+            && preview.Posture == expected.Posture && preview.Route.SequenceEqual(expected.Route)
+            && preview.TuRemaining == expected.TuRemaining && preview.EnergyRemaining == expected.EnergyRemaining
+            && preview.FinalOrientation == expected.FinalOrientation
+            && shown.Text == string.Join("\n", BattleBoard.PreviewLines(expected))
+            && shown.Text.Contains($"{BattleRules.Label(expected.Mode!.Value)} ({BattleRules.Label(expected.Posture!.Value)}) : {expected.Path.Steps.Count} pas", StringComparison.Ordinal)
+            && shown.Text.Contains($"Coût : {expected.Path.Tu} TU, {expected.Path.Energy} énergie", StringComparison.Ordinal)
+            && shown.Text.Contains($"Restant : {expected.TuRemaining} TU, {expected.EnergyRemaining} énergie", StringComparison.Ordinal)
+            && shown.Text.Contains($"Orientation finale : {expected.FinalOrientation}", StringComparison.Ordinal)
+            && shown.Route.SequenceEqual(expected.Route)
+            && shown.Arrow is { } arrow && arrow.Facing == expected.FinalOrientation && Mathf.Abs(arrow.Arrow.Length() - 1f) < 0.001f;
+
+        // Aucune trace d'aperçu : ni sa valeur, ni son cartouche, ni son trait, ni sa flèche.
+        bool NoPreview() => scene.Preview is null && scene.PreviewText.Length == 0 && scene.PreviewRoute.Count == 0 && scene.PreviewArrow is null;
+
+        // P3, debout : un trajet en L (deux pas diagonaux) vers (4,3), égal à l'aperçu du moteur ; le survol ne change rien.
+        await Restart("observation-apercu-r");
+        bool previewP3Picked = await Pick(p3, "observation-apercu-p3");
+        BattleState beforePreview = scene.State;
+        string beforePreviewMessage = scene.LastResult;
+        int beforePreviewJournal = scene.Journal.Count;
+        var previewCell = new GridPosition(4, 3);
+        WalkPreview expectedP3 = BattleRules.PreviewWalk(beforePreview, p3, previewCell);
+        var shownP3 = await PreviewAt(previewCell, "observation-apercu-p3-survol");
+        bool p3Matches = PreviewMatches(expectedP3, shownP3);
+        bool p3Cached = ReferenceEquals(scene.Preview, shownP3.Shown);
+        bool p3Quiet = ReferenceEquals(scene.State, beforePreview) && scene.LastWalk is null && scene.LastAction is null && scene.Trace.Count == 0
+            && scene.LastResult == beforePreviewMessage && scene.Journal.Count == beforePreviewJournal && scene.Selected == p3 && !scene.Replaying;
+        bool p3Walking = expectedP3.Mode == LocomotionMode.Walk && expectedP3.Posture == Posture.Standing && expectedP3.Route.Count > expectedP3.Path!.Steps.Count + 1
+            && expectedP3.Path.Steps.All(step => (int)step % 2 == 1);
+        previewClearedInReplay = true;
+        (WalkResult p3Ordered, _) = await WalkTo(p3, previewCell, "observation-apercu-p3-ordre");
+        bool p3Executed = p3Ordered.Accepted && p3Ordered.Interruption is null && p3Ordered.Order!.Path!.Steps.SequenceEqual(expectedP3.Path!.Steps)
+            && p3Ordered.Order.Path.Tu == expectedP3.Path.Tu && p3Ordered.Order.Path.Energy == expectedP3.Path.Energy
+            && IsAt(scene, p3, previewCell, expectedP3.FinalOrientation!.Value, expectedP3.TuRemaining, expectedP3.EnergyRemaining)
+            && scene.Trace.SequenceEqual(expectedP3.Route) && scene.View.Units.Single(unit => unit.Id == p3).Posture == Posture.Standing;
+        check(previewP3Picked && p3Matches && p3Cached && p3Quiet && p3Walking && p3Executed && previewClearedInReplay && NoPreview(),
+            $"aperçu de P3, debout, vers {previewCell} : « {shownP3.Text.Replace("\n", " ; ", StringComparison.Ordinal)} », trait de {shownP3.Route.Count} cases (en L pour les diagonales), flèche vers {expectedP3.FinalOrientation}, égal à BattleRules.PreviewWalk (en cache, état et message inchangés par le survol) ; l'ordre exécuté ensuite a le même chemin, le même coût, la même position et la même orientation (trace = trajet prévu) ; aperçu effacé pendant la relecture et à l'arrivée ({p3Ordered.Message})");
+
+        // P4, agenouillé : marche basse à 6 TU et 3 d'énergie par pas orthogonal, posture non modifiée ; aperçu égal au moteur.
+        await Restart("observation-apercu-r2");
+        bool previewP4Picked = await Pick(p4, "observation-apercu-p4");
+        BattleState kneelingBefore = scene.State;
+        var oneStep = new GridPosition(1, 8);
+        var diagonalStep = new GridPosition(2, 8);
+        WalkPreview expectedOne = BattleRules.PreviewWalk(kneelingBefore, p4, oneStep);
+        WalkPreview expectedDiagonal = BattleRules.PreviewWalk(kneelingBefore, p4, diagonalStep);
+        var shownDiagonal = await PreviewAt(diagonalStep, "observation-apercu-p4-diagonale");
+        bool diagonalMatches = PreviewMatches(expectedDiagonal, shownDiagonal) && expectedDiagonal.Path!.Steps.Count == 1
+            && expectedDiagonal.Path.Tu == 9 && expectedDiagonal.Path.Energy == 5 && expectedDiagonal.Route.Count == 3;
+        var shownOne = await PreviewAt(oneStep, "observation-apercu-p4-un-pas");
+        bool oneMatches = PreviewMatches(expectedOne, shownOne) && expectedOne.Mode == LocomotionMode.LowWalk && expectedOne.Posture == Posture.Kneeling
+            && expectedOne.Path!.Steps.SequenceEqual([Direction.S]) && expectedOne.Path.Tu == 6 && expectedOne.Path.Energy == 3
+            && expectedOne.FinalOrientation == Direction.S && shownOne.Text.StartsWith("marche basse (agenouillée) : 1 pas\n", StringComparison.Ordinal)
+            && scene.HudText.Contains("  mode de déplacement : marche basse (agenouillée)\n", StringComparison.Ordinal);
+        bool p4Quiet = ReferenceEquals(scene.State, kneelingBefore) && scene.LastWalk is null && scene.Trace.Count == 0 && !scene.Replaying;
+        previewClearedInReplay = true;
+        (WalkResult lowWalk, _) = await WalkTo(p4, oneStep, "observation-apercu-p4-ordre");
+
+        // Adapté au barème de marche basse du profil de la touche 0 (LOT-1U, M9-C01, M9-C02) : l'ordre de P4, agenouillé, n'est
+        // plus refusé NotStanding ; l'intention du contrôle reste, aucun redressement automatique : la posture est toujours
+        // « à genou » après l'ordre, et le moteur débite 6 TU et 3 d'énergie pour le pas orthogonal.
+        bool noAutoStand = lowWalk.Accepted && lowWalk.Order!.Path!.Steps.SequenceEqual(expectedOne.Path!.Steps) && lowWalk.Order.Path.Tu == 6 && lowWalk.Order.Path.Energy == 3
+            && IsAt(scene, p4, oneStep, Direction.S, expectedOne.TuRemaining, expectedOne.EnergyRemaining) && expectedOne.TuRemaining == 54 && expectedOne.EnergyRemaining == 97
+            && scene.View.Units.Single(unit => unit.Id == p4).Posture == Posture.Kneeling && scene.Trace.SequenceEqual(expectedOne.Route);
+        check(previewP4Picked && diagonalMatches && oneMatches && p4Quiet && noAutoStand && previewClearedInReplay && NoPreview(),
+            $"aperçu de P4, agenouillé : (2,8) « {shownDiagonal.Text.Replace("\n", " ; ", StringComparison.Ordinal)} » ; (1,8) « {shownOne.Text.Replace("\n", " ; ", StringComparison.Ordinal)} », égaux à BattleRules.PreviewWalk, panneau « mode de déplacement : marche basse (agenouillée) » ; l'ordre vers (1,8) a le même chemin, 6 TU et 3 d'énergie, P4 en (1,8) face S, 54 TU, 97 d'énergie, toujours agenouillé (aucun redressement automatique) ({lowWalk.Message})");
+
+        // Pas d'aperçu hors de la zone, en mode « orienter vers une case », sans unité sélectionnée ; une unité couchée est
+        // refusée (NotStanding, sans barème) : pas d'aperçu et son message de refus actuel.
+        await Restart("observation-apercu-r3");
+        bool previewOutPicked = await Pick(p3, "observation-apercu-hors-zone-p3");
+        var farCell = new GridPosition(15, 11);
+        WalkPreview expectedFar = BattleRules.PreviewWalk(scene.State, p3, farCell);
+        var shownFar = await PreviewAt(farCell, "observation-apercu-hors-zone");
+        bool outsideNone = expectedFar.Refusal == BattleCommandRefusal.DestinationOutsideZone && !scene.Zone!.Contains(farCell) && scene.Hovered == farCell
+            && shownFar.Shown is null && NoPreview();
+        await PreviewAt(previewCell, "observation-apercu-avant-orientation");
+        bool shownBeforeOrient = scene.Preview is not null && scene.PreviewText.Length > 0;
+        PressKey(root, Key.F, Key.F);
+        await settle("observation-apercu-orientation");
+        bool orientNone = scene.Orienting && NoPreview();
+        PressKey(root, Key.Escape, Key.Escape);
+        await settle("observation-apercu-orientation-annulee");
+        bool backAfterOrient = !scene.Orienting && scene.Preview is not null && scene.PreviewText.Length > 0;
+        RightClick(root, Aim(scene, previewCell));
+        await settle("observation-apercu-deselection");
+        bool deselectedNone = scene.Selected is null && NoPreview();
+        await Restart("observation-apercu-r4");
+        bool previewProneSelected = await Pick(p1, "observation-apercu-p1");
+        (UnitActionResult lyingDown, bool lyingDownSame) = await Act(state => BattleRules.ChangePosture(state, p1, Posture.Prone),
+            () => PressKey(root, Key.C, Key.C), "observation-apercu-p1-couche");
+        BattleState proneState = scene.State;
+        var proneTarget = new GridPosition(2, 1);
+        WalkResult proneRefused = BattleRules.OrderWalk(proneState, p1, proneTarget);
+        await PreviewAt(proneTarget, "observation-apercu-couche");
+        bool proneNone = lyingDown.Accepted && lyingDownSame && scene.Zone is { Refusal: BattleCommandRefusal.NotStanding } && NoPreview()
+            && BattleRules.PreviewWalk(proneState, p1, proneTarget).Refusal == BattleCommandRefusal.NotStanding;
+        Click(root, Aim(scene, proneTarget));
+        await settle("observation-apercu-couche-refus");
+        bool proneRefusal = proneRefused.Refusal == BattleCommandRefusal.NotStanding && ReferenceEquals(scene.State, proneState)
+            && scene.LastResult == proneRefused.Message && scene.View.Units.Single(unit => unit.Id == p1).Posture == Posture.Prone && NoPreview();
+        check(previewOutPicked && outsideNone && shownBeforeOrient && orientNone && backAfterOrient && deselectedNone && previewProneSelected && proneNone && proneRefusal,
+            $"aucun aperçu hors de la zone ({farCell}), en mode « orienter vers une case » (il revient à Échap), sans unité sélectionnée ; P1, couché : zone refusée, aucun aperçu, ordre refusé NotStanding sans redressement (« {scene.LastResult} »)");
+
         // Objectifs 5, 7 et 4 : zone de P3 avant ; P4, agenouillé, ne se relève pas tout seul ; debout, il voit H3 par-dessus
         // la caisse, et H3 le voit (vue Hostile, au débogage) ; la case de H3 sort de la zone de P3, qui ne le voit pas ;
         // P4 agenouillé de nouveau : H3 disparaît, ne voit plus P4, et sa case revient dans la zone de P3.
         await Restart("observation-objectif-5-r");
         bool p3First = await Pick(p3, "observation-objectif-7-p3-avant");
         bool zoneBefore = scene.Zone is { Accepted: true } zoneAtStart && zoneAtStart.Contains(h3Cell);
+
+        // Ordre de P4, agenouillé, vers (1,8) : accepté en marche basse (contrôle adapté plus haut, avec l'aperçu) ; la scène
+        // est recommencée pour la suite, qui part de P4 en (1,7), à genou, derrière la caisse.
+        await Restart("observation-objectif-5-r2");
         bool p4Picked = await Pick(p4, "observation-objectif-5-p4");
-        WalkResult notStanding = BattleRules.OrderWalk(scene.State, p4, new GridPosition(1, 8));
-        BattleState kneeling = scene.State;
-        Click(root, Aim(scene, new GridPosition(1, 8)));
-        await settle("observation-objectif-5-marche-refusee");
-        bool noAutoStand = notStanding.Refusal == BattleCommandRefusal.NotStanding && scene.LastResult == notStanding.Message && ReferenceEquals(scene.State, kneeling);
-        string refusal = scene.LastResult;
+        string refusal = lowWalk.Message;
         (UnitActionResult standUp, bool standUpSame) = await Act(state => BattleRules.ChangePosture(state, p4, Posture.Standing),
             () => PressKey(root, Key.D, Key.D), "observation-objectif-5-p4-debout");
         string standHeadline = ui.EventHeadline.Text;
@@ -3450,11 +3574,11 @@ internal static class BattleSmokeTest
         string hostileStanding = scene.ConsultedViewText;
         Click(root, ui.DebugButton.GetGlobalRect().GetCenter());
         await settle("observation-objectif-5-debogage-ferme");
-        check(p4Picked && noAutoStand && standUpSame && standUp.Accepted && standUp.Cost == new StepCost(4, 0) && Ids(standUp.Sighted) == "H3"
+        check(p4Picked && standUpSame && standUp.Accepted && standUp.Cost == new StepCost(4, 0) && Ids(standUp.Sighted) == "H3"
             && standHeadline == "H3 repérée par la vue de P4." && h3Marked && h3Hover == "H3 — Hostile\nconsciente apte, debout\nSource : vue"
             && IsAt(scene, p4, new GridPosition(1, 7), Direction.E, 56, 100) && Known(scene.View.Units) == "H3[Sight]"
             && scene.State.ViewOf(Side.Hostile).Units.Any(unit => unit.Id == p4) && Names(hostileStanding, "P4") && Names(hostileStanding, "P3"),
-            $"objectif 5 : P4, agenouillé, puis (1,8) : « {refusal} » (pas de redressement automatique) ; touche D : debout (4 TU, 56 TU restantes), H3 repérée en (12,7) par-dessus la caisse, marquée « ! », bandeau « {standHeadline} », survol « {h3Hover.Replace('\n', ' ')} » ; débogage, vue Hostile : P3 et P4 vus (« {hostileStanding.Replace("\n", " / ", StringComparison.Ordinal)} »)");
+            $"objectif 5 : P4, agenouillé, à (1,7) derrière la caisse, après la marche basse vers (1,8) : « {refusal} » (pas de redressement automatique, contrôlé avec l'aperçu) ; touche D : debout (4 TU, 56 TU restantes), H3 repérée en (12,7) par-dessus la caisse, marquée « ! », bandeau « {standHeadline} », survol « {h3Hover.Replace('\n', ' ')} » ; débogage, vue Hostile : P3 et P4 vus (« {hostileStanding.Replace("\n", " / ", StringComparison.Ordinal)} »)");
         bool p3Picked = await Pick(p3, "observation-objectif-7-zone-p3");
         ReachableZone shared = BattleRules.ComputeReachableZone(scene.State, p3);
         check(p3First && zoneBefore && p3Picked && scene.Zone is { Accepted: true } zoneShared && zoneShared.Cells.SequenceEqual(shared.Cells) && !shared.Contains(h3Cell)
