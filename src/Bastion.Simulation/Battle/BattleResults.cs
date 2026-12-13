@@ -104,8 +104,9 @@ public enum BattleCommandRefusal
     UnitNotFit,
 
     /// <summary>
-    /// Ordre de marche d'une unité apte agenouillée ou couchée : « posture non debout » (B-8). Aucun redressement
-    /// automatique (1Q-T1) ; aucun débit, aucune modification de l'état.
+    /// Ordre de marche d'une unité apte dont la posture n'a pas de mode de déplacement : couchée, ou agenouillée dont le
+    /// profil ne définit pas de barème de marche basse : « posture non debout » (B-8, MEC-0009 M9-C01). Aucun
+    /// redressement automatique (1Q-T1) ; aucun débit, aucune modification de l'état, aucune révélation.
     /// </summary>
     NotStanding,
 
@@ -506,9 +507,18 @@ public sealed class ReachableZone
 {
     private readonly Reachability? _reachability;
 
-    internal ReachableZone(UnitId unit, BattleCommandRefusal refusal, Reachability? reachability)
+    private readonly Func<GridPosition, WalkPreview>? _preview;
+
+    internal ReachableZone(
+        UnitId unit,
+        BattleCommandRefusal refusal,
+        Reachability? reachability,
+        LocomotionMode? mode = null,
+        Func<GridPosition, WalkPreview>? preview = null)
     {
         Unit = unit;
+        Mode = mode;
+        _preview = preview;
         Refusal = refusal;
         _reachability = reachability;
         Cells = new ValueList<GridPosition>(
@@ -525,6 +535,21 @@ public sealed class ReachableZone
     public IReadOnlyList<GridPosition> Cells { get; }
 
     public bool Contains(GridPosition cell) => _reachability?.Contains(cell) ?? false;
+
+    /// <summary>
+    /// Mode de déplacement de l'unité dans sa posture courante (MEC-0009, M9-C01), même quand la zone est vide ;
+    /// <c>null</c> en cas de refus.
+    /// </summary>
+    public LocomotionMode? Mode { get; }
+
+    /// <summary>
+    /// Aperçu du trajet et du coût vers <paramref name="cell"/> (MEC-0009, M9-C07), identique à
+    /// <see cref="BattleRules.PreviewWalk"/> sur le même état, sans refaire la recherche de la zone : le chemin est celui
+    /// de <see cref="PathTo"/>. Une zone refusée rend un aperçu refusé du même motif ; une case hors de la zone,
+    /// <see cref="BattleCommandRefusal.DestinationOutsideZone"/>.
+    /// </summary>
+    public WalkPreview PreviewTo(GridPosition cell) =>
+        _preview?.Invoke(cell) ?? new WalkPreview(Unit, cell, Refusal);
 
     /// <summary>
     /// Chemin choisi vers une case de la zone (G4 puis Q4.16), avec son coût total calculé par le moteur, ou

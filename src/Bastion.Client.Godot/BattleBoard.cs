@@ -18,6 +18,9 @@ namespace Bastion.Client;
 /// fait repérer par la vue (MEC-0007), marquées d'un repère tant qu'elles sont dessinées ; vide par défaut.
 /// <paramref name="Orient"/> : mode « orienter vers une case » actif (LOT-1T v1.1, §5), avec l'unité à tourner et
 /// l'orientation visée par la case survolée ; <c>null</c> hors du mode.
+/// <paramref name="Preview"/> : aperçu de l'ordre de marche vers la case survolée (LOT-1U, tranche U1, M9-C07), tel que
+/// <see cref="BattleRules.PreviewWalk"/> le rend ; <c>null</c> hors de la zone atteignable, pendant une relecture, en mode
+/// « orienter vers une case » et sans unité sélectionnée. Le plateau l'affiche, sans en recalculer aucune valeur.
 /// </summary>
 internal sealed record BoardFrame(
     SideView View,
@@ -35,7 +38,8 @@ internal sealed record BoardFrame(
     string TargetingNote,
     bool TrueHeights = false,
     IReadOnlyCollection<UnitId>? Spotted = null,
-    OrientMark? Orient = null);
+    OrientMark? Orient = null,
+    WalkPreview? Preview = null);
 
 /// <summary>
 /// Mode « orienter vers une case » (LOT-1T v1.1, §5), pour le dessin : unité sélectionnée à tourner, et orientation que
@@ -189,6 +193,14 @@ internal sealed class BattleBoard
     /// </summary>
     internal static readonly Color OrientColor = new(0.35f, 0.92f, 0.92f);
 
+    /// <summary>
+    /// Teinte de l'aperçu d'un ordre de marche (LOT-1U, M9-C07) : trajet prévu, flèche de l'orientation finale et cartouche
+    /// du coût, cernés d'encre ; un blanc bleuté, distinct du vert de la zone, du rose de la trace exécutée, du jaune du
+    /// curseur, de l'ambre du champ de vision et du cyan du mode « orienter vers une case ». Valeur de présentation, à
+    /// juger à l'écran.
+    /// </summary>
+    internal static readonly Color PreviewColor = new(0.82f, 0.90f, 1f);
+
     private static readonly Color PlayerOutline = new(0.22f, 0.19f, 0.05f); // COULEUR_PION_CONTOUR
     private static readonly Color HostileOutline = new(0.30f, 0.04f, 0.14f); // COULEUR_ADVERSAIRE_CONTOUR
     private static readonly Color NeutralOutline = new(0.05f, 0.14f, 0.28f);
@@ -232,6 +244,10 @@ internal sealed class BattleBoard
     // sur 0,9 case, pointe de 0,22 case, trait d'au moins 3 px cerné d'encre. Valeurs de présentation, à juger à l'écran.
     private const float OrientArrowShare = 0.9f;
     private const float OrientArrowHeadShare = 0.22f;
+
+    // Flèche de l'orientation finale de l'aperçu d'un ordre de marche : même tracé, plus courte, pour ne pas déborder de la
+    // case d'arrivée.
+    private const float PreviewArrowShare = 0.6f;
 
     // Corps (LOT-1T v1.1, §3 ; direction de Kowlting : « c'est la perte de couleur qui dit la mort »). Inconscient : la
     // couleur de corps du camp reprend 35 % de la couleur du camp (valeur du lot 1R), la tête crème s'éteint vers elle de
@@ -299,6 +315,21 @@ internal sealed class BattleBoard
     /// étiquette. Le contrôle fumée y vérifie que le survol ne nomme aucune unité cachée.
     /// </summary>
     internal string LastDetail { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// Texte du cartouche de l'aperçu d'un ordre de marche peint par le dernier <see cref="Draw"/> (<see cref="PreviewLines"/>,
+    /// lignes jointes), ou chaîne vide sans aperçu.
+    /// </summary>
+    internal string LastPreviewText { get; private set; } = string.Empty;
+
+    /// <summary>Cases du trait du trajet prévu peint par le dernier <see cref="Draw"/> (celles de <c>WalkPreview.Route</c>) ; vide sans aperçu.</summary>
+    internal IReadOnlyList<GridPosition> LastPreviewRoute { get; private set; } = [];
+
+    /// <summary>
+    /// Direction de la flèche d'orientation finale peinte à la case d'arrivée par le dernier <see cref="Draw"/>, mesurée de
+    /// sa base à sa pointe (vecteur unité), et orientation qu'elle figure ; <c>null</c> sans aperçu.
+    /// </summary>
+    internal (Direction Facing, Vector2 Arrow)? LastPreviewArrow { get; private set; }
 
     /// <summary>
     /// Coordonnées de la case ciblée peintes par le dernier <see cref="Draw"/> sous son losange, par exemple « (4,1) », ou
@@ -843,6 +874,7 @@ internal sealed class BattleBoard
         // départ) la cachait presque entière.
         LastOrientPreview = frame.Orient is { } orient ? PaintOrientArrow(canvas, frame, orient) : null;
         LastCursorText = frame.Hovered is GridPosition tagged ? DrawCursorTag(canvas, font, frame, tagged) : string.Empty;
+        PaintPreview(canvas, font, frame);
         LastDetail = frame.Hovered is GridPosition detailed ? DrawDetail(canvas, font, frame, detailed) : string.Empty;
 
         // 5. Rose des vents, dans le coin bas gauche du plateau ; mention du scénario, discrète, en haut à droite ; dessous,
@@ -902,10 +934,19 @@ internal sealed class BattleBoard
             return (orient.Unit, orient.Facing, Vector2.Zero);
         }
 
-        Vector2 center = Projection.CellCenterMm(unit.Position);
+        return (orient.Unit, facing, PaintArrow(canvas, unit.Position, facing, OrientArrowShare, OrientColor));
+    }
+
+    /// <summary>
+    /// Flèche tracée au sol du centre de <paramref name="cell"/> dans la direction <paramref name="facing"/>, sur
+    /// <paramref name="lengthShare"/> case, cernée d'encre ; rend sa direction, de sa base à sa pointe (vecteur unité).
+    /// </summary>
+    private Vector2 PaintArrow(CanvasItem canvas, GridPosition cell, Direction facing, float lengthShare, Color color)
+    {
+        Vector2 center = Projection.CellCenterMm(cell);
         Vector2 forward = Forward(facing);
         var right = new Vector2(-forward.Y, forward.X);
-        float length = Projection.CellWidthMm * OrientArrowShare;
+        float length = Projection.CellWidthMm * lengthShare;
         float head = Projection.CellWidthMm * OrientArrowHeadShare;
         Vector2 tip = center + (forward * length);
         Vector2 neck = tip - (forward * head);
@@ -913,9 +954,71 @@ internal sealed class BattleBoard
         Vector2[] point = [Projection.Project(tip), Projection.Project(neck + (right * head * 0.6f)), Projection.Project(neck - (right * head * 0.6f))];
         canvas.DrawLine(Projection.Project(center), Projection.Project(neck), InkColor, width + 4f, antialiased: true);
         canvas.DrawPolyline([.. point, point[0]], InkColor, 4f, antialiased: true);
-        canvas.DrawLine(Projection.Project(center), Projection.Project(neck), OrientColor, width, antialiased: true);
-        canvas.DrawColoredPolygon(point, OrientColor);
-        return (orient.Unit, facing, (tip - center).Normalized());
+        canvas.DrawLine(Projection.Project(center), Projection.Project(neck), color, width, antialiased: true);
+        canvas.DrawColoredPolygon(point, color);
+        return (tip - center).Normalized();
+    }
+
+    /// <summary>
+    /// Lignes du cartouche de l'aperçu d'un ordre de marche (M9-C07), composées des seuls champs de
+    /// <see cref="WalkPreview"/> : mode et posture, nombre de pas, coût, ressources restantes, orientation finale.
+    /// </summary>
+    internal static string[] PreviewLines(WalkPreview preview) =>
+    [
+        $"{BattleRules.Label(preview.Mode!.Value)} ({BattleRules.Label(preview.Posture!.Value)}) : {preview.Path!.Steps.Count} pas",
+        $"Coût : {preview.Path.Tu} TU, {preview.Path.Energy} énergie",
+        $"Restant : {preview.TuRemaining} TU, {preview.EnergyRemaining} énergie",
+        $"Orientation finale : {preview.FinalOrientation}",
+    ];
+
+    /// <summary>
+    /// Aperçu d'un ordre de marche vers la case survolée (LOT-1U, M9-C07) : trait du trajet prévu, par les cases de
+    /// <c>Route</c> (en « L » pour les diagonales), flèche de l'orientation finale à la case d'arrivée et cartouche du mode,
+    /// du coût et des ressources restantes. Tracé comme la flèche du mode « orienter vers une case », au-dessus des
+    /// volumes, pour rester lisible derrière un mur ; rien n'est calculé ici, tout vient de <see cref="BoardFrame.Preview"/>.
+    /// </summary>
+    private void PaintPreview(CanvasItem canvas, Font font, BoardFrame frame)
+    {
+        LastPreviewText = string.Empty;
+        LastPreviewRoute = [];
+        LastPreviewArrow = null;
+        if (frame.Preview is not { Accepted: true, Route.Count: > 1 } preview)
+        {
+            return;
+        }
+
+        Vector2[] line = preview.Route.Select(ScreenPointOf).ToArray();
+        float width = Mathf.Max(3f, Projection.CellPixels * 0.04f);
+        canvas.DrawPolyline(line, InkColor, width + 4f, antialiased: true);
+        canvas.DrawPolyline(line, PreviewColor, width, antialiased: true);
+        Direction facing = preview.FinalOrientation!.Value;
+        LastPreviewArrow = (facing, PaintArrow(canvas, preview.Destination, facing, PreviewArrowShare, PreviewColor));
+        LastPreviewRoute = preview.Route;
+
+        // Cartouche : sous celui des coordonnées s'il y tient, sinon au-dessus du losange de la case d'arrivée.
+        const float Padding = 5f;
+        const float LineHeight = 18f;
+        string[] lines = PreviewLines(preview);
+        float textWidth = lines.Max(text => font.GetStringSize(text, HorizontalAlignment.Left, -1f, CursorTagFontSize).X);
+        var size = new Vector2(textWidth + (2f * Padding), (lines.Length * LineHeight) + (2f * Padding));
+        Vector2[] diamond = CellPolygon(preview.Destination, 0f);
+        Vector2 bottom = diamond.OrderByDescending(corner => corner.Y).First();
+        float tagHeight = font.GetStringSize(preview.Destination.ToString(), HorizontalAlignment.Left, -1f, CursorTagFontSize).Y + (2f * Padding);
+        Vector2 areaEnd = frame.AreaPosition + frame.AreaSize;
+        float below = bottom.Y + 6f + tagHeight + 4f;
+        float top = below + size.Y <= areaEnd.Y ? below : diamond.Min(corner => corner.Y) - size.Y - 6f;
+        var anchor = new Vector2(
+            Mathf.Clamp(bottom.X - (size.X / 2f), frame.AreaPosition.X, Mathf.Max(frame.AreaPosition.X, areaEnd.X - size.X)),
+            Mathf.Clamp(top, frame.AreaPosition.Y, Mathf.Max(frame.AreaPosition.Y, areaEnd.Y - size.Y)));
+        canvas.DrawRect(new Rect2(anchor, size), new Color(0f, 0f, 0f, 0.85f));
+        canvas.DrawRect(new Rect2(anchor, size), PreviewColor, filled: false, width: 1.5f);
+        for (int index = 0; index < lines.Length; index++)
+        {
+            canvas.DrawString(font, anchor + new Vector2(Padding, Padding + font.GetAscent(CursorTagFontSize) + (index * LineHeight)), lines[index],
+                HorizontalAlignment.Left, -1f, CursorTagFontSize, PreviewColor);
+        }
+
+        LastPreviewText = string.Join("\n", lines);
     }
 
     /// <summary>

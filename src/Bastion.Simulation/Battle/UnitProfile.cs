@@ -69,6 +69,14 @@ public sealed record PostureCosts(
 /// </param>
 /// <param name="ViewRangeMm">Portée visuelle, en millimètres entiers, positive ou nulle ; 0 : l'unité ne voit rien.</param>
 /// <param name="RotationTuPerEighth">Coût en TU d'un huitième de tour de rotation volontaire, positif ou nul.</param>
+/// <param name="KneelingWalk">
+/// Barème de la marche basse, à genou (MEC-0009, M9-C06, tranche U1) : donnée de profil facultative, expérimentale et
+/// configurable, et non un équilibrage définitif. Même forme que le barème de la marche debout du scénario
+/// (<see cref="BattleScenario.MovementRules"/>) : coût de base en TU et en énergie sur terrain normal, multiplicateur
+/// d'énergie des diagonales ; facteur de terrain et arrondis de MEC-0003 inchangés. Sans barème, une unité agenouillée de ce
+/// profil garde le refus « posture non debout » (<see cref="BattleCommandRefusal.NotStanding"/>, B-8), sans coût ni
+/// révélation : les profils existants sont inchangés.
+/// </param>
 public sealed record UnitProfile(
     string TypeName,
     PostureShape Standing,
@@ -77,7 +85,8 @@ public sealed record UnitProfile(
     int FieldOfViewDegrees,
     int ViewRangeMm,
     int RotationTuPerEighth,
-    PostureCosts PostureCosts)
+    PostureCosts PostureCosts,
+    MovementRules? KneelingWalk = null)
 {
     /// <summary>Volume et yeux du type dans la posture donnée.</summary>
     /// <exception cref="ArgumentOutOfRangeException">Posture hors de l'énumération.</exception>
