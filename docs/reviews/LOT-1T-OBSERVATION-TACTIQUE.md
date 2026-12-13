@@ -892,3 +892,27 @@ Une dizaine de minutes, dans Godot (README du client, « Ouverture et lancement 
 - **Pieds exposés** d'un couché tourné de côté derrière un abri bas (§21.2) : conséquence de la règle, à juger à l'essai. Le Joueur n'en reçoit aucun signal ; mémoire et radio sont hors du périmètre (mandat LOT-1T, §12).
 - **Présélection des occupants d'une rotation** : aucun cas ne la rend dépendante du décalage (§20.7).
 - **Non vérifié** : écran, souris et clavier réels.
+
+## 22. Bilan de la nuit du 12 au 13 décembre 2026
+
+Autorisation de nuit du 12 décembre 2026, 20:45:55 UTC (`docs/mandates/BASTION-MANDAT-LOT-1T-AUTORISATION-NUIT-INTEGRATION-ANCRAGE-transcription.md`). Un commit par priorité, sur la branche `claude/lot-1t-observation-tactique` (PR nº 42, brouillon, non fusionnée).
+
+| Priorité | Travail | Commit | CI |
+|---|---|---|---|
+| 1 — noyau géométrique | rotation autour d'un pivot décentré, démontrée en arithmétique exacte, tests indépendants, relecture conclue « CONFORME » (`docs/reviews/LOT-1T-NOYAU-PIVOT-DECENTRE.md`) | `991f512` | trois exécutions réussies (§20.9) |
+| 2 — intégration | ancrage du couché par la tête dans la simulation et le client ; 76 cas d'acceptation indépendants ; relecture « conforme avec réserves » (§20) | `f961dc8` | trois exécutions réussies (§21.1) |
+| 3 — consolidation | se coucher et pivoter face à un obstacle dans le scénario jouable ; 11 cas indépendants ; contrôle fumée de 438 contrôles ; relecture « conforme avec réserves », puis delta « conforme » ; validation manuelle courte (§21) | `eec7c41` | trois exécutions réussies : [49051858751](https://github.com/mengpo1/bastion/actions/runs/49051858751) (push), [49051862048](https://github.com/mengpo1/bastion/actions/runs/49051862048) et [49051879337](https://github.com/mengpo1/bastion/actions/runs/49051879337) (PR) ; `dotnet test` 671 sur 671, hooks 75 sans échec, contrôle fumée 438 réussis ; trois déclarations de traçabilité reconnues |
+| 4 — préparation du combat | synthèse des arbitrages du premier affrontement, sans implémentation : `docs/reviews/LOT-1T-SYNTHESE-ARBITRAGES-MEC-0008.md` ; relue trois fois par des agents indépendants, « conforme avec réserves » à chaque passage : sept constats importants à la première relecture, d'où une réécriture ; un arbitrage manquant (posture d'un Hostile avant de marcher, D19) et sept points mineurs à la deuxième ; trois précisions mineures à la vérification finale. Tous les constats sont intégrés | commit de ce paragraphe | relevée après publication |
+
+- **Décisions techniques** (détail au §20.5) :
+  - le décalage du couché est une donnée du volume (`UnitBody.ForwardOffsetMm`) ;
+  - l'œil se compte depuis le centre du volume, sans changer ses décalages ;
+  - les préfiltres de vue, de contact et d'occupants sont majorés du double du décalage ;
+  - le client lit `BattleRules.BodyCenter` et `BattleRules.UnitCells`, et garde le centre du volume en mémoire par pose ;
+  - la consolidation n'ajoute que des tests et des contrôles.
+- **Restent à faire, hors de cette autorisation** :
+  - la validation manuelle par le propriétaire (§21.7 ; §18 pour tout le lot) ;
+  - la décision de fusionner la PR nº 42 ;
+  - les réponses aux arbitrages de la synthèse (lignes D0 à D21) ;
+  - le mandat d'inscription de `MEC-0008`.
+- **Points soumis au propriétaire** : §20.11, §21.8 et la synthèse. Aucune règle de gameplay nouvelle n'a été inscrite, et le combat n'est pas commencé.
