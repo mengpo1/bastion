@@ -36,6 +36,8 @@ Le propriétaire peut, dans Godot, touche 5 puis **0** (« à » en AZERTY), jou
 
 **Ancrage du couché par la tête** (§20) : par décision du propriétaire, un couché, conscient, inconscient ou mort, a la tête sur sa case et le corps étendu vers l'arrière, centre du volume 750 mm derrière le centre de la case ; l'œil reste au centre de la case dans toutes les postures ; collisions, contacts et vue portent sur le volume réel, sans réserver les deux cases, qui servent à la lecture et à la désignation. Le couché pivote autour de sa tête, par le noyau à pivot décentré (`docs/reviews/LOT-1T-NOYAU-PIVOT-DECENTRE.md`). C1 revient en (15,1). Tests : 660 sur 660 (584 avant l'intégration), dont 76 cas d'acceptation indépendants ; contrôle fumée : 428 contrôles ; relecture indépendante : « conforme avec réserves », aucun constat important, constats mineurs traités.
 
+**Consolidation** (§21) : se coucher face à un obstacle quand l'arrière est libre est désormais un geste du scénario de la touche 0, P4 face à sa caisse. Couché, P4 pivote vers SE puis S, et son pivot vers SW est refusé, dans le client comme dans le moteur. Tests : 671 sur 671, dont 11 cas du scénario écrits par un agent indépendant. Contrôle fumée : 438 contrôles, dont la vérification de toutes les images relevées. Relecture indépendante : « conforme avec réserves », constats mineurs traités. Aucun défaut trouvé. Validation manuelle courte au §21.7.
+
 **Hors périmètre (mandat §12) :** combat, IA, radio, mémoire de dernière position, sons ; aucun changement de direction artistique.
 
 ## 2. Gouvernance
@@ -758,3 +760,135 @@ Les captures viennent du passage sous Xvfb de la copie de travail du client, don
 - **Ordre de dessin** d'un couché à cheval sur deux cases : il suit la profondeur du centre du volume et peut être imparfait près d'un voisin, comme pour les autres grands volumes.
 - **Lisibilité** des boîtes et du curseur sur deux cases : jugement du propriétaire.
 - **Non vérifié** : écran, souris et clavier réels (entrées simulées par le contrôle fumée).
+
+## 21. Consolidation du LOT-1T (nuit du 12 au 13 décembre 2026)
+
+Autorisation de nuit du 12 décembre 2026, 20:45:55 UTC, priorité 3 (même transcription qu'au §20) : concordance entre la simulation et le dessin, transitions de posture, rotations, collisions, contacts, perception, ciblage des parties du corps, non-fuite ; correction des défauts ; validation manuelle courte ; registre et rapport. Constats et contrôles seulement : aucune règle nouvelle, aucune modification du moteur, aucune refonte graphique ou ergonomique. Aucun défaut n'a été trouvé, ni dans le moteur ni dans le client.
+
+### 21.1 CI du commit d'intégration
+
+CI du commit d'intégration, `f961dc8dded8100f28b41ed345e722dff91c87e1`, relevée par l'API GitHub et dans les journaux des tâches :
+
+| Exécution | Déclencheur | Conclusion | Relevés |
+|---|---|---|---|
+| [49041265001](https://github.com/mengpo1/bastion/actions/runs/49041265001) | push | succès (23:38:37 à 23:43:38 UTC) | `dotnet test` 660 sur 660 ; hooks 75, 0 échec ; contrôle fumée 428 réussis, « SMOKE : RÉUSSITE » |
+| [49041269261](https://github.com/mengpo1/bastion/actions/runs/49041269261) | PR nº 42 | succès (23:38:40 à 23:43:52 UTC) | idem ; déclarations de la description précédente reconnues (MEC-0007, TECHNIQUE) |
+| [49041300900](https://github.com/mengpo1/bastion/actions/runs/49041300900) | PR nº 42 (description mise à jour) | succès (23:39:01 à 23:42:22 UTC) | idem ; trois déclarations reconnues, dont « MEC-0007 — ancrage du couché par la tête » |
+
+### 21.2 Se coucher face à un obstacle, dans le scénario jouable
+
+À sa priorité 2, l'autorisation demande de « vérifier la possibilité de se coucher face à un obstacle lorsque l'espace arrière est libre ». Le §20.1 l'a constaté par les tests, sur des cartes ouvertes, face à un mur d'arête. C'est désormais aussi un geste du scénario de la touche 0 :
+- P4, à genou en (1,7) face à l'est, derrière la caisse pleine de 1 300 mm en (2,7), se couche : « P4 passe en posture couchée ; coût : 4 TU, 0 d'énergie. » Tête en (1,7) ; corps de x = −150 à 1 650 mm, sur (0,7) ; extrémité avant à 600 mm de la face de la caisse, pieds à 600 mm du bord de la carte. Avec le corps centré des dernières observations, le même geste est refusé sans coût : l'avant irait à 2 400 mm, 150 mm dans la caisse.
+- Couché face à la caisse, P4 ne voit pas H3 et H3 ne le voit pas : la caisse coupe chaque ligne, ce que l'oracle vérifie point par point.
+- Debout : « P4 passe en posture debout ; coût : 8 TU, 0 d'énergie. H3 repérée (vue). » L'œil reste à l'aplomb du centre de (1,7), à 1 050, 350 puis 1 650 mm de haut.
+- Rotations du couché : vers N, NE, SE et S, acceptées, autour de la tête ; vers NW et SW, refusées sans coût, le coin de la caisse étant sur l'axe du corps ; demi-tour refusé dans les deux sens, demandé directement, par une case visée ou par quarts de tour.
+- **À connaître pour l'essai** : tourné de côté (N, NE, SE ou S), P4 a les pieds hors de l'abri de la caisse ; H3 le voit alors par les deux coins des pieds, sans que le Joueur voie H3 ni reçoive de signal. C'est la vue sur le volume réel, telle que décidée ; ce n'est pas un défaut.
+
+### 21.3 Couverture des thèmes
+
+Relevé par l'agent de tests indépendant, complété des contrôles ajoutés (§21.4).
+
+| Thème | Couverture | Reste |
+|---|---|---|
+| Concordance moteur, vue et dessin | `ProneAnchoringScenarioTests` (vue de P4 : volume, décalage, centre, cases, œil) ; `ProneAnchoringAcceptanceTests` ; `ProneFootprintConcordanceTests` ; `ObservationParityTests` (moteur et oracle après chaque commande et chaque pas) ; contrôle fumée : `LyingSurvey` à chaque image, désormais vérifié jusqu'à la dernière, `LyingAsync` (P3, huit orientations), `AnchorAsync`, `LyingAtCrateAsync` (P4) | — |
+| Transitions de posture | `ProneAnchoringScenarioTests`, `ProneAnchoringAcceptanceTests`, `ProneTemplate1800AcceptanceTests`, `ObservationAcceptanceTests` ; contrôle fumée : tête au même point du sol pour P4 (à genou, couché, debout) et P3 (debout, couché, à genou, debout) | — |
+| Rotations | `ProneAnchoringScenarioTests` (P4 près de la caisse), `ProneAnchoringAcceptanceTests`, `ProneTemplate1800AcceptanceTests`, `ProneFootprintConcordanceTests`, `PivotRotationTests` ; contrôle fumée : `LyingAsync`, `LyingAtCrateAsync` (P4 couché face à sa caisse : vers SE et S, puis refus vers SW) | présélection des occupants d'une rotation : aucun cas ne dépend du terme 2 × \|décalage\| (§20.7) |
+| Collisions | les mêmes fichiers, dont les couchés voisins, la case arrière, les petits marcheurs et la création au bord | — |
+| Contacts | sondes des flancs des jambes de P4 (`ProneAnchoringScenarioTests`) ; contact au repos par les jambes (`ProneAnchoringAcceptanceTests`) ; `ProneFootprintConcordanceTests` ; `ObservationAcceptanceTests` | — |
+| Perception | `ProneAnchoringScenarioTests` (caisse, pieds vus par H3), `ProneAnchoringAcceptanceTests`, `ProneTemplate1800AcceptanceTests`, `ObservationEyeAcceptanceTests`, `ObservationAcceptanceTests`, `ObservationOracleTests` ; contrôle fumée : `ObservationAsync`, `ActionsAsync`, `OrientAndEyeAsync`, `LyingAtCrateAsync` (vue Hostile : P4 couché face au sud, source « vue ») | l'unité hostile qui voit P4 n'est pas relevée par le client : la vue du moteur ne le dit pas |
+| Ciblage des parties du corps | moteur : points visés du volume réel dans les huit orientations (`ProneFootprintConcordanceTests`, `ObservationOracleTests`) ; client : jambes au-dessus de la case arrière, tête, deux cases, mode terrain (`LyingOverhangAsync`, `LyingAsync`, `LyingAtCrateAsync`) | l'API ne dit pas quels points sont vus ; les nouveaux cas jugent le verdict |
+| Non-fuite | sondes cachées, vues inchangées après un refus ou une vue d'un seul camp (`ProneAnchoringScenarioTests`) ; `ProneAnchoringAcceptanceTests`, `ObservationAcceptanceTests`, `ObservationEyeAcceptanceTests`, `BattleHiddenNonLeakTests` ; contrôle fumée : non-fuite relevée aux 31 points de contrôle d'`ActionsAsync` et aux 61 d'`OrientAndEyeAsync` (touche 0), ainsi que dans `HiddenAsync`, `CursorAsync` et `TerrainAsync` ; `LyingAtCrateAsync` : après la vue Hostile, consultée au seul panneau de débogage, retour à la vue du Joueur sans H3, sans ligne au journal ni événement, état inchangé | `LyingAtCrateAsync` ne relève pas l'ensemble des textes de l'interface ; ses gestes sont couverts par `ProneAnchoringScenarioTests` |
+
+### 21.4 Tests et contrôles ajoutés
+
+- **`ProneAnchoringScenarioTests`** (agent de tests indépendant, distinct des producteurs ; attendus calculés à la main, coûts lus dans le profil) : 7 méthodes, 11 cas. Ils couvrent les gestes du §21.2. S'y ajoutent les flancs des jambes de P4, situés au millimètre par deux sondes cachées : avec le contact exact, le geste est admis ; avec 1 mm de chevauchement, il est refusé sans coût, et la sonde touchée est révélée par obstruction. Sensibilité : sur 12 sabotages, 11 font échouer au moins un cas, et chaque cas échoue sous au moins un sabotage. Le douzième sabotage (points visés sans décalage) ne fait échouer aucun de ces cas, mais 32 tests ailleurs.
+- **Contrôle fumée**, de 428 à 438 contrôles :
+  - `LyingAtCrateAsync`, 9 contrôles.
+    - Le coucher et le lever de P4 (§21.2) sont comparés au moteur sur l'état d'avant, et le coût affiché au coût débité. Le corps, l'emprise et la tête sont comparés à des valeurs écrites en clair, ainsi que le cadre de sélection et le survol sur les deux cases.
+    - Depuis R, P4 se couche, pivote vers SE puis S, puis son pivot vers SW est refusé ; chaque résultat est comparé au moteur de la même façon. Après chaque pivot, le centre du volume du moteur est à l'attendu, 750 mm derrière la tête, l'emprise peinte autour de lui, et la tête au centre de (1,7). Au refus, rien ne bouge et rien n'est débité.
+    - Au débogage, la vue Hostile montre P4, source « vue », comme le moteur, sans que le Joueur voie H3 ; le retour à la vue du Joueur ne change ni l'état, ni le journal, ni le bandeau.
+    - La tête est relevée au même point du sol à chaque posture, pour P4 puis pour P3.
+  - Un contrôle final des relevés de `LyingSurvey`. Les images prises après sa dernière vérification (55 images, 52 relevés de couchés, touches 0 et 5 à 9) n'étaient vérifiées par aucun contrôle ; elles le sont maintenant, sans écart. Un sabotage limité à ces images ne fait échouer que ce contrôle.
+- Aucun test ni contrôle existant n'est modifié : les messages des 428 contrôles antérieurs sont identiques, aux durées mesurées près.
+- **README du client** : gestes 5 et 6 de la section « Ancrage du couché (LOT-1T) », paragraphe de consolidation, et phrase des limites corrigée : une rotation refusée d'un couché est désormais essayée par le contrôle fumée. **Registre** : une puce de constat dans le bloc d'ancrage de MEC-0007, sans règle nouvelle.
+
+### 21.5 Relecture indépendante
+
+Agent distinct des producteurs (tests : agent de tests indépendant ; client : agent du contrôle fumée), travaillant sur une copie de l'arbre, sans commande git d'écriture. Verdict : **« CONFORME AVEC RÉSERVES »** ; aucun constat bloquant ni important.
+
+- **Ré-exécutions** : `dotnet test` 671 sur 671 ; contrôle fumée 436 réussis, 0 échec. Les messages des 428 contrôles antérieurs sont identiques à ceux du témoin `f961dc8` (428 réussis), à une durée mesurée près. CI de `f961dc8` relevée par l'API GitHub. `test-hooks.sh` n'a pas été lancé par le relecteur : il crée des dépôts git temporaires (`git init`, `commit`), ce que sa consigne excluait ; il l'est au §21.6.
+- **Sabotages** : les 12 sabotages de l'agent de tests ont été rejoués, avec les mêmes résultats. Le relecteur en a ajouté 5 :
+
+  | Sabotage | Résultat |
+  |---|---|
+  | M1, moteur : occupants d'un changement de posture calculés sur un corps centré | 5 échecs sur 671 |
+  | M2, client : tête debout et à genou peinte 100 mm devant l'œil | 3 échecs au contrôle fumée |
+  | M3, client : emprise peinte centrée | 35 échecs |
+  | M4, client : repère d'orientation de P4 couché en (1,7) non dessiné | 1 échec, au seul contrôle final des relevés |
+  | M5, contrôle fumée : marque des relevés posée plus tard | 1 échec |
+
+- **Constats mineurs**, tous traités :
+  1. README du client : la phrase selon laquelle aucun scénario n'essaie une rotation refusée d'un couché était inexacte. Corrigée : le refus est essayé par le contrôle fumée (touche 0, vers SW) et par les tests du moteur (`ProneAnchoringScenarioTests`, vers NW, SW et W).
+  2. La validation manuelle n'essayait pas la rotation de P4 couché face à sa caisse. Deux contrôles sont ajoutés au contrôle fumée (§21.4 : pivots vers SE et S, vue Hostile, refus vers SW), avec l'étape 3 du §21.7, dont les phrases sont relevées par ces contrôles.
+  3. Ligne « Non-fuite » du §21.3 trop générale : les points de contrôle sont désormais comptés et les fonctions nommées.
+  4. §21.4 : les gestes comparés au moteur sont désormais nommés.
+- **Remarques** :
+  - suivies : étape 6 du §21.7 réécrite (partage dans le camp, phrases relevées) ; accords (P5 et N2 mortes) ; puce du registre datée ; §21.2 rattaché à la priorité 2 et au §20.1 ;
+  - laissées en l'état, sans effet sur les verdicts : quelques assertions tautologiques ; limites de sensibilité connues (§21.4) ; contrôle final qui exige au moins un relevé de couché ; repli des lignes du README ; champ `Cost` d'une rotation refusée, égal au coût configuré comme le documente le moteur, sans aucun débit.
+
+**Vérification du delta**, par le même relecteur, avant le commit : contrôles de rotation, README, rapport, registre et captures 25 et 26. Verdict : **« CONFORME »**.
+- Les deux contrôles ajoutés ont des attendus en clair, comparent au moteur sur l'état d'avant et n'affectent aucun contrôle existant : sur les 436 messages déjà relevés, 434 sont identiques, un ne diffère que par une durée mesurée, et le contrôle final par ses seuls comptes.
+- Contrôle fumée sur sa copie : 438 réussis, 0 échec. Trois sabotages ciblés font chacun échouer le seul contrôle visé :
+
+  | Sabotage | Résultat |
+  |---|---|
+  | D1, phrase attendue du refus, « vers SW » remplacé par « vers W » | 1 échec |
+  | D2, direction attendue après le refus | 1 échec |
+  | D3, phrase du refus changée dans le moteur | 1 échec, bien que le client répète le moteur : l'attendu est écrit en clair |
+
+- Constats 1 à 4 et remarques 5 à 8 réglés sans inexactitude ; chaque phrase du §21.7 se retrouve dans le journal de son exécution. Trois remarques de précision, appliquées : la raison donnée pour `test-hooks.sh`, la description de M2, et un commentaire d'en-tête de `LyingAtCrateAsync` qui attribuait à H3 la vue de P4, ce que le contrôle ne relève pas.
+
+### 21.6 Commandes et relevés
+
+Exécutées dans le conteneur le 13 décembre 2026, sur l'arbre final du commit de consolidation, sans autre exécution en cours, avant la rédaction des seuls champs de ce paragraphe.
+
+| Commande | Résultat |
+|---|---|
+| `dotnet build` | 0 avertissement, 0 erreur ; code 0 |
+| `dotnet test` | 671 réussis sur 671 (1 min 55 s) ; code 0 |
+| `dotnet format --verify-no-changes` | code 0 |
+| `bash scripts/harness/test-hooks.sh` | 75 tests, 0 échec ; code 0 |
+| `git diff --quiet 0b0fcb9 -- .claude scripts/harness .github CLAUDE.md` | code 0 : harnais et `CLAUDE.md` inchangés ; `origin/main`, relevé par `git fetch`, est `0b0fcb9`, ancêtre de HEAD |
+| `git diff --quiet HEAD -- .claude scripts/harness .github CLAUDE.md docs/decisions docs/references src/Bastion.Simulation` | code 0 : moteur inchangé depuis le commit d'intégration |
+| `git diff --quiet HEAD -- tests/Bastion.Simulation.Tests` | code 0 : aucun test existant modifié, un fichier ajouté |
+| `diff` des deux `ObservationScenario.cs`, commentaires, `using` et espace de noms retirés | vide ; code 0 |
+| client : `dotnet build -c Release`, `dotnet build` | 0 avertissement, 0 erreur ; codes 0 |
+| client : `dotnet format --verify-no-changes` | code 0 |
+| client : `godot --headless --path src/Bastion.Client.Godot -- --smoke-test` | 438 contrôles réussis, 0 échec, « SMOKE : RÉUSSITE » ; code 0 |
+| client, sous Xvfb : `xvfb-run … -- --smoke-test --capture=<dossier>` (agent du contrôle fumée, avant la retouche de deux commentaires) | 1 167 « SMOKE OK » (438 contrôles et 729 captures), 0 échec, « SMOKE : RÉUSSITE » ; code 0 ; les captures 23 à 26 sont identiques octet pour octet (`cmp`) à ses images 670, 671, 678 et 681 |
+
+### 21.7 Validation manuelle courte
+
+Une dizaine de minutes, dans Godot (README du client, « Ouverture et lancement »). Elle reprend l'essai resté insatisfaisant, l'emprise du couché, et vérifie au passage les acquis. Chaque essai part de **R**. Les phrases entre guillemets sont celles qu'affiche le client (message du moteur, bandeau d'événements, panneau de débogage), relevées par le contrôle fumée. Un écart est une anomalie à signaler.
+
+1. **Corps ancrés** : touche **5**. P4 couché en (1,2) face à l'est, corps sur (0,2) ; P5 et N2 mortes, H4 inconsciente : chaque corps a la tête sur sa case et s'étend vers l'arrière, en trois états distincts. Pointeur sur les jambes de P4, au-dessus de (0,2) : P4 désigné, (1,2) et (0,2) allumées ; **Alt** tenue : (0,2) seule.
+2. **Se coucher face à la caisse** : touche **0**, **P4**, **C** : « P4 passe en posture couchée ; coût : 4 TU, 0 d'énergie. » Tête en (1,7), corps sur (0,7), à distance de la caisse ; la tête n'a pas bougé. **D** : « P4 passe en posture debout ; coût : 8 TU, 0 d'énergie. H3 repérée (vue). »
+3. **Pivoter couché face à la caisse** : **R**, **P4**, **C** ; **X** : « P4 tourne vers SE, sens horaire ; coût : 1 TU. » ; **X** : « P4 tourne vers S, sens horaire ; coût : 1 TU. » Le corps pivote autour de la tête, qui reste en (1,7). **DEBUG**, puis **Hostile** : « P4 — Joueur, consciente apte, couchée, (1,7), face S ; source : vue », alors que le Joueur ne voit pas H3 (§21.2, « À connaître pour l'essai ») ; **Joueur**, puis **DEBUG** pour refermer le panneau. **X** : « Rotation de P4 vers SW refusée : le volume balayé chevaucherait un obstacle. » ; rien ne bouge, 54 TU avant et après.
+4. **Pivoter couché** : **P3**, **C** (8 TU) : tête en (2,5), corps vers le sud, secteur partant de la tête. **X** : P3 pivote vers le nord-est autour de sa tête ; le corps passe au-dessus du coin commun. Survol : (2,5) et (1,6) allumées.
+5. **Marche et découvertes** : **P1**, puis **(11,1)** : « Pas 1 : C1, N1 repérées (vue). » puis « Pas 7 : H1 repérée (vue). », arrêt à 32 / 60 TU ; C1 a la tête en (15,1) et le corps sur (14,1).
+6. **Partage et pivot** : **P4**, **D** (4 TU) : « H3 repérée par la vue de P4. » ; **P3** : H3 reste dessinée, sa case (12,7) sort de la zone de P3 ; **P4**, **G** (4 TU) : « H3 n'est plus visible. », H3 disparaît, sans trace. **R**, **P3**, **X** : nord-est (1 TU), rien ; **X** : est (1 TU), « H3 repérée par la vue de P3. »
+7. **Acquis** : touche **8**, **Terrain** ou **Alt** tenue : les cases masquées se visent. **DEBUG**, puis **Hostile** : la vue adverse n'apparaît qu'au panneau. Fenêtre redimensionnée : le bandeau ne recouvre pas le plateau.
+
+| Capture | Contenu |
+|---|---|
+| `23-v13-p4-couche-face-caisse-survol.png` | touche 0 : P4 couché face à la caisse, survolé ; ses deux cases mises en évidence ; la caisse, devant lui pour la caméra, rendue translucide |
+| `24-v13-p4-debout-voit-h3.png` | touche 0 : P4 debout après s'être couché ; H3 repérée par-dessus la caisse |
+| `25-v13-p4-couche-face-sud-vue-hostile.png` | touche 0 : P4 couché, tourné vers le sud ; au débogage, la vue Hostile le compte, source « vue », alors que le plateau, vue du Joueur, ne montre pas H3 |
+| `26-v13-p4-rotation-sw-refusee.png` | touche 0 : pivot de P4 vers SW refusé, phrase du moteur ; 54 / 60 TU, rien n'a bougé |
+
+### 21.8 Limites et points à décider
+
+- Les points du §20.11 restent ouverts : correspondance des huit comportements validés ; rotation plus contrainte côté pieds, désormais exercée dans le client (P4, couché face à sa caisse, ne peut pivoter vers SW ; étape 3 du §21.7) ; ordre de dessin d'un couché sur deux cases ; lisibilité des boîtes et du curseur.
+- **Pieds exposés** d'un couché tourné de côté derrière un abri bas (§21.2) : conséquence de la règle, à juger à l'essai. Le Joueur n'en reçoit aucun signal ; mémoire et radio sont hors du périmètre (mandat LOT-1T, §12).
+- **Présélection des occupants d'une rotation** : aucun cas ne la rend dépendante du décalage (§20.7).
+- **Non vérifié** : écran, souris et clavier réels.

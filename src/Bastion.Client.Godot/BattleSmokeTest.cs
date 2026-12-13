@@ -38,7 +38,10 @@ namespace Bastion.Client;
 /// case » (<see cref="OrientAndEyeAsync"/>). Depuis l'ancrage du couché par la tête (décision du propriétaire du 12 décembre
 /// 2026), les contrôles du couché attendent le corps 750 mm derrière le centre de sa case et l'œil en son centre, et
 /// contrôlent ses deux cases, au cadre de sélection et au survol ; une dernière partie contrôle la création et le chargement
-/// des touches 0 et 5 à 9 avec des couchés ancrés (<see cref="AnchorAsync"/>).
+/// des touches 0 et 5 à 9 avec des couchés ancrés (<see cref="AnchorAsync"/>). Depuis la consolidation de
+/// l'ancrage, une dernière partie contrôle un soldat qui se couche face à un obstacle, l'arrière libre, et sa tête
+/// au même point du sol à chaque posture (<see cref="LyingAtCrateAsync"/>) ; un contrôle final vérifie ensuite les
+/// relevés des couchés pris depuis la dernière vérification du relevé (<see cref="CheckLyingSinceMark"/>).
 /// </remarks>
 internal static class BattleSmokeTest
 {
@@ -297,11 +300,23 @@ internal static class BattleSmokeTest
         // Mandat du LOT-1T, dernières observations : gabarit couché de 1 800 mm (débord sur les cases voisines), puis un
         // événement par ligne ; après tous les contrôles antérieurs, inchangés et dans le même ordre.
         await LyingOverhangAsync(tree, Check, Settle, lying);
+
+        // Relevé des couchés vérifié pour la dernière fois à la fin de LyingOverhangAsync : marqué ici, pour que la fin
+        // du contrôle vérifie les relevés pris depuis (consolidation de l'ancrage du couché).
+        lying.Mark();
         await LinesAsync(tree, Check, Settle);
 
         // Ancrage du couché (décision du propriétaire du 12 décembre 2026) : touches 0 et 5 à 9 créées et chargées sans
         // erreur, unités couchées ancrées par la tête ; après tous les contrôles antérieurs, inchangés et dans le même ordre.
         await AnchorAsync(tree, Check, Settle);
+
+        // Consolidation de l'ancrage du couché (demande du propriétaire) : se coucher face à un obstacle, l'arrière
+        // libre, et tête au même point du sol à chaque posture ; après tous les contrôles antérieurs, inchangés et dans
+        // le même ordre.
+        await LyingAtCrateAsync(tree, Check, Settle);
+
+        // Relevé des couchés pris depuis sa dernière vérification, vérifié à la toute fin, avant le bilan.
+        CheckLyingSinceMark(lying, Check);
         return failures;
 
         void CheckSuspended(int key, BattleProgress expected, string when)
@@ -4645,6 +4660,46 @@ internal static class BattleSmokeTest
         private readonly Dictionary<int, List<string>> _faults = [];
         private readonly Dictionary<int, (int Heads, int WithEye)> _heads = [];
         private readonly Dictionary<int, List<string>> _headFaults = [];
+        private readonly Dictionary<int, int> _frames = [];
+        private readonly Dictionary<int, Tally> _marks = [];
+
+        /// <summary>
+        /// Relevé d'une touche (consolidation de l'ancrage du couché) : images relevées, couchés relevés par unité,
+        /// écarts d'emprise et écarts de tête.
+        /// </summary>
+        internal readonly record struct Tally(int Frames, IReadOnlyDictionary<string, int> Seen,
+            IReadOnlyList<string> Faults, IReadOnlyList<string> HeadFaults);
+
+        /// <summary>
+        /// Marque la dernière vérification du relevé : ce qui est relevé ensuite, à chaque touche, est rendu à part
+        /// (<see cref="SinceMark"/>), pour être vérifié à la fin du contrôle avec les mêmes critères.
+        /// </summary>
+        internal void Mark()
+        {
+            _marks.Clear();
+            foreach (int key in _frames.Keys)
+            {
+                _marks[key] = new Tally(_frames[key], SeenAt(key).ToDictionary(pair => pair.Key, pair => pair.Value),
+                    [.. FaultsAt(key)], [.. HeadFaultsAt(key)]);
+            }
+        }
+
+        /// <summary>Touches dont au moins une image a été relevée depuis la marque, dans l'ordre croissant.</summary>
+        internal int[] KeysSinceMark() =>
+            [.. _frames.Keys.Where(key => _frames[key] > (_marks.TryGetValue(key, out Tally mark) ? mark.Frames : 0))
+                .Order()];
+
+        /// <summary>
+        /// Images, couchés et écarts relevés à une touche depuis la marque, ou depuis le début sans marque.
+        /// </summary>
+        internal Tally SinceMark(int key)
+        {
+            Tally mark = _marks.GetValueOrDefault(key, new Tally(0, new Dictionary<string, int>(), [], []));
+            return new Tally(_frames.GetValueOrDefault(key) - mark.Frames,
+                SeenAt(key).Select(pair => (pair.Key, Count: pair.Value - mark.Seen.GetValueOrDefault(pair.Key)))
+                    .Where(pair => pair.Count > 0).ToDictionary(pair => pair.Key, pair => pair.Count),
+                [.. FaultsAt(key).Skip(mark.Faults.Count)], [.. HeadFaultsAt(key).Skip(mark.HeadFaults.Count)]);
+        }
 
         /// <summary>Têtes couchées relevées à une touche (LOT-1T v1.1, phase 2) : toutes, et celles dont le moteur donne l'œil.</summary>
         internal (int Heads, int WithEye) HeadsAt(int key) => _heads.GetValueOrDefault(key);
@@ -4701,6 +4756,7 @@ internal static class BattleSmokeTest
         /// <summary>Relève les unités couchées peintes au dernier dessin de la scène et leurs écarts aux valeurs du propriétaire.</summary>
         internal void Sample(BattleScene scene, string when)
         {
+            _frames[scene.Scenario] = _frames.GetValueOrDefault(scene.Scenario) + 1;
             foreach (KnownUnit unit in scene.DrawnUnits.Where(unit => unit.Posture == Posture.Prone))
             {
                 if (!_seen.TryGetValue(scene.Scenario, out SortedDictionary<string, int>? seen))
@@ -5252,6 +5308,457 @@ internal static class BattleSmokeTest
         check(tree.CurrentScene is PrototypeScene { Scenario: 1 },
             $"touche Échap après les contrôles de l'ancrage du couché : retour au prototype ({tree.CurrentScene?.Name ?? "aucune scène"})");
         GD.Print($"SMOKE INFO : contrôles de l'ancrage du couché, durée totale {watch.Elapsed.TotalSeconds:0.0} s");
+    }
+
+    /// <summary>
+    /// Se coucher face à un obstacle, l'arrière libre (demande du propriétaire ; consolidation de l'ancrage du
+    /// couché, décision du 12 décembre 2026), après tous les contrôles antérieurs, inchangés et dans le même ordre.
+    /// Touche 0, depuis l'état de départ (R) : P4, à genou en (1,7), face à l'est, derrière la caisse pleine de
+    /// 1 300 mm en (2,7), est sélectionné et se couche (touche C) ; le résultat est comparé à celui du moteur sur
+    /// l'état d'avant, la phrase au texte écrit en clair, le coût affiché au coût débité. Corps peint : tête en (1,7),
+    /// corps étendu vers l'ouest sur (0,7), centre du volume égal à celui du moteur
+    /// (<see cref="BattleRules.BodyCenter"/>) et à l'attendu écrit en clair ; emprise peinte hors de la caisse, son
+    /// bord avant à 600 mm de la face ouest de la caisse ; tête peinte au centre de (1,7) ; cadre de sélection et
+    /// survol sur (1,7) et (0,7). Puis P4 se met debout (touche D) et voit H3 par-dessus la caisse ; sa phrase est
+    /// relevée et comparée. La tête peinte est restée au même point du sol à genou, couché et debout (orientation du
+    /// propriétaire : « conservation de la position horizontale des yeux lors des changements de posture »).
+    /// Depuis R, P4 se couche de nouveau et pivote deux fois (X : SE, puis S), corps peint autour du centre du volume
+    /// du moteur, tête au centre de (1,7) ; au débogage, la vue Hostile montre P4, source « vue » (H3 le voit, d'après
+    /// les tests du moteur), sans que le Joueur voie H3 ; un troisième pivot, vers SW, est refusé par le moteur, sans
+    /// débit ni mouvement (relecture indépendante).
+    /// Touche R. Puis P3 passe de debout à couché, à genou, puis debout, et sa tête reste au même point du sol :
+    /// aucun contrôle antérieur ne suit ces transitions (P3 n'y repasse jamais debout, et sa tête à genou n'y est pas
+    /// relevée). Les attendus sont écrits en clair, dans le repère du moteur ; rien n'est recalculé ici.
+    /// </summary>
+    private static async Task LyingAtCrateAsync(SceneTree tree, Action<bool, string> check, Func<string, Task> settle)
+    {
+        Viewport root = tree.Root;
+        var watch = Stopwatch.StartNew();
+        PressKey(root, Key.Key5, Key.Key5);
+        await settle("caisse-touche-5");
+        if (tree.CurrentScene is not BattleScene scene)
+        {
+            check(false, "couché face à la caisse, touche 5 : scène de bataille attendue "
+                + $"({tree.CurrentScene?.Name ?? "aucune scène"})");
+            return;
+        }
+
+        BattleInterface ui = scene.Interface;
+        Vector2 away = scene.BoardArea.Position + new Vector2(4f, 4f);
+        PressKey(root, (Key)'à', Key.Key0);
+        await settle("caisse-touche-0");
+        PressKey(root, Key.R, Key.R);
+        await settle("caisse-touche-r");
+        string restarted = scene.LastResult;
+        TacticalMap map = scene.View.Map;
+        int width = map.CellWidthMm;
+        var p3 = new UnitId("P3");
+        var p4 = new UnitId("P4");
+        var h3 = new UnitId("H3");
+
+        // Attendus écrits en clair, dans le repère du moteur : centre de la case (c, l) en (c·W, l·W), W = 1 500 mm
+        // (le plateau y ajoute une demi-case). Caisse pleine de 1 300 mm en (2,7), face ouest à x = 2 250 mm. P4, tête
+        // au centre de (1,7), en (1 500, 10 500) ; couché face à l'est, centre du volume 750 mm derrière, en
+        // (750, 10 500) ; emprise de x = −150 à 1 650 mm, 900 mm dans (0,7), qui va de −750 à 750, et 900 mm dans
+        // (1,7) : bord avant à 600 mm de la caisse. H3 en (12,7), sur la même ligne, au-delà de la caisse. P3, tête au
+        // centre de (2,5), en (3 000, 7 500).
+        var cell = new GridPosition(1, 7);
+        var rear = new GridPosition(0, 7);
+        var crate = new GridPosition(2, 7);
+        var home = new GridPosition(2, 5);
+        const int CrateHeightMm = 1300;
+        const float CrateWestMm = 2250f;
+        const float GapMm = 600f;
+        const float RearEdgeMm = -150f;
+        var p4Head = new Vector2(1500f, 10500f);
+        var p4Body = new Vector2(750f, 10500f);
+        var p3Head = new Vector2(3000f, 7500f);
+
+        KnownUnit UnitOf(UnitId id) => scene.View.Units.Single(unit => unit.Id == id);
+
+        // Point du plateau ramené au repère du moteur, et son écriture au millimètre.
+        Vector2 Engine(Vector2 board) => board - new Vector2(width / 2f, width / 2f);
+        static string Mm(Vector2 point) => $"({point.X:0}, {point.Y:0})";
+
+        // Coût affiché sous le bouton d'une posture avant l'action (lu dans le profil de la vue), à comparer au coût
+        // débité.
+        string ShownCost(Posture posture) => ui.ActionsText.Split(" ; ") is { Length: 5 } slots
+            ? slots[Array.IndexOf(Enum.GetValues<Posture>(), posture)]
+            : "?";
+        static string Debited(UnitActionResult result) => result.Cost is { } cost ? CostText(cost) : "aucun";
+
+        // Action par l'interface, comparée au résultat du moteur sur l'état d'avant (comme Act dans LyingAsync),
+        // posture allumée dans la rangée d'actions comprise.
+        async Task<(UnitActionResult Expected, bool Same)> Act(
+            Func<BattleState, UnitActionResult> engine, Action input, string capture)
+        {
+            BattleState before = scene.State;
+            UnitActionResult expected = engine(before);
+            int lines = scene.Journal.Count;
+            input();
+            await settle(capture);
+            bool same = scene.LastAction is { } done && done.Unit == expected.Unit && done.Kind == expected.Kind
+                && done.Refusal == expected.Refusal && done.ActionRefusal == expected.ActionRefusal
+                && done.Cost == expected.Cost
+                && scene.View.Units.SequenceEqual(expected.View.Units, KnownUnitComparer.Instance)
+                && scene.LastResult == expected.Message && scene.MessageText == expected.Message
+                && (expected.Refusal == BattleCommandRefusal.None
+                    ? scene.Journal.Count == lines + 1 && scene.Journal[^1] == expected.Message
+                    : scene.Journal.Count == lines)
+                && scene.Spotted.SequenceEqual(expected.Sighted.Select(unit => unit.Id))
+                && ui.ShownPosture == UnitOf(expected.Unit).Posture;
+            return (expected, same);
+        }
+
+        // Tête peinte et œil du moteur, au sol, ramenés au repère du moteur, comparés au point attendu à 0,5 mm près
+        // (la tolérance de LyingSurvey) ; hauteurs et rayon relevés pour le constat.
+        (bool Ok, Vector2? Ground, string Text) Head(UnitId id, Vector2 expected, string posture)
+        {
+            PaintedFigure? figure = scene.DrawnFigureOf(id);
+            Vector2? painted = figure is { } drawn ? Engine(new Vector2(drawn.HeadMm.X, drawn.HeadMm.Y)) : null;
+            ObservationPoint? eye = BattleRules.ObservationPoint(UnitOf(id), width);
+            Vector2? seen = eye is { } point ? new Vector2((float)point.XMm, (float)point.YMm) : null;
+            bool ok = painted is Vector2 at && at.DistanceTo(expected) < 0.5f
+                && seen is Vector2 sight && sight.DistanceTo(expected) < 0.5f;
+            string headText = painted is Vector2 head
+                ? $"{Mm(head)} à {figure?.HeadMm.Z:0} mm, rayon {figure?.HeadRadiusMm:0}"
+                : "absente";
+            string eyeText = seen is Vector2 spot ? $"{Mm(spot)} à {eye?.HeightMm:0} mm" : "non donné";
+            return (ok, painted, $"{posture} : tête peinte {headText}, œil du moteur {eyeText}");
+        }
+
+        // P4, à genou derrière la caisse, puis sélectionné : sa tête est relevée avant tout changement de posture.
+        bool start = scene.Scenario == BattleScenarios.Observation
+            && restarted.StartsWith("Observation tactique réinitialisée (touche R).", StringComparison.Ordinal)
+            && UnitOf(p4).Posture == Posture.Kneeling && IsAt(scene, p4, cell, Direction.E, 60, 100)
+            && map.IsBlocked(crate) && map.BlockHeightMm(crate) == CrateHeightMm
+            && map.Contains(rear) && !map.IsBlocked(rear) && scene.View.Units.All(unit => unit.Position != rear);
+        Click(root, Aim(scene, cell));
+        Move(root, away);
+        await settle("caisse-p4-a-genou");
+        bool picked = scene.Selected == p4;
+        (bool Ok, Vector2? Ground, string Text) kneelHead = Head(p4, p4Head, "à genou");
+
+        // Touche C : couché, comparé au moteur ; phrase et coût écrits en clair (profil « fantassin » : à genou ↔
+        // couché, 4 TU).
+        const string ProneText = "P4 passe en posture couchée ; coût : 4 TU, 0 d'énergie.";
+        string proneShown = ShownCost(Posture.Prone);
+        (UnitActionResult prone, bool proneSame) = await Act(
+            state => BattleRules.ChangePosture(state, p4, Posture.Prone),
+            () => PressKey(root, Key.C, Key.C),
+            "caisse-p4-couche");
+        check(start && picked && proneSame && prone.Accepted && prone.Cost == new StepCost(4, 0)
+            && proneShown == Debited(prone) && prone.Message == ProneText
+            && UnitOf(p4).Posture == Posture.Prone && IsAt(scene, p4, cell, Direction.E, 56, 100),
+            $"couché face à un obstacle, l'arrière libre (touche 0, R : « {restarted} ») : P4 à genou en (1,7), "
+            + $"face E, 60 TU, derrière la caisse pleine de {map.BlockHeightMm(crate)} mm en (2,7), et (0,7), à "
+            + $"l'arrière, sur la carte et libre ({start}) ; P4 sélectionné ({picked}) ; "
+            + $"touche C : « {prone.Message} », "
+            + $"même résultat que le moteur sur l'état d'avant ({proneSame}), coût affiché avant l'action "
+            + $"« {proneShown} », débité « {Debited(prone)} », {UnitOf(p4).Resources?.Tu} TU ; attendus en clair : "
+            + $"« {ProneText} », 4 TU (à genou ↔ couché), 56 TU restantes");
+
+        // Corps peint, relevé au même dessin, pointeur hors du plateau : centre du volume, emprise, cases et tête.
+        KnownUnit lying = UnitOf(p4);
+        GroundPoint pose = BattleRules.BodyCenter(lying, width);
+        var center = new Vector2((float)pose.XMm, (float)pose.YMm);
+        Vector2[] foot = scene.DrawnFootprintOf(p4) is { Length: 4 } drawnFoot ? [.. drawnFoot.Select(Engine)] : [];
+        Vector2 footCenter = foot.Length == 4
+            ? (foot[0] + foot[1] + foot[2] + foot[3]) / 4f
+            : new Vector2(float.NaN, float.NaN);
+        float front = foot.Length == 4 ? foot.Max(corner => corner.X) : float.NaN;
+        float back = foot.Length == 4 ? foot.Min(corner => corner.X) : float.NaN;
+        GridPosition[] cells = [.. BattleRules.UnitCells(lying)];
+        (bool Ok, Vector2? Ground, string Text) proneHead = Head(p4, p4Head, "couché");
+        bool body = foot.Length == 4 && center.DistanceTo(p4Body) < 0.5f && footCenter.DistanceTo(center) < 0.5f
+            && LyingSurvey.SameCorners(foot,
+                LyingSurvey.Corners(center, Direction.E, LyingSurvey.LengthMm / 2f, LyingSurvey.WidthMm / 2f))
+            && LyingSurvey.Near(back, RearEdgeMm) && LyingSurvey.Near(CrateWestMm - front, GapMm)
+            && foot.All(corner => corner.X < CrateWestMm) && cells.SequenceEqual([cell, rear]) && proneHead.Ok;
+        check(body,
+            "corps peint de P4 couché face à la caisse (repère du moteur, pointeur hors du plateau) : centre du "
+            + $"volume du moteur (BodyCenter) {Mm(center)}, attendu {Mm(p4Body)}, 750 mm derrière le centre de "
+            + $"(1,7) ; emprise peinte de centre {Mm(footCenter)}, sommets relatifs à ce centre "
+            + $"{LyingSurvey.Offsets(foot, center)} (attendus ± {LyingSurvey.LengthMm / 2f:0} mm le long de la face, "
+            + $"± {LyingSurvey.WidthMm / 2f:0} mm en travers) ; de x = {back:0} à {front:0} mm : bord arrière dans "
+            + $"(0,7) (attendu {RearEdgeMm:0}), bord avant à {CrateWestMm - front:0} mm de la face ouest de la caisse, "
+            + $"x = {CrateWestMm:0} mm (attendus {GapMm:0} mm, aucun sommet sur la caisse) ; cases du couché "
+            + $"{CellsText(cells)} (attendues (1,7), puis (0,7)) ; {proneHead.Text}, attendue au centre de (1,7), "
+            + $"{Mm(p4Head)}");
+
+        // Cadre de sélection, au même dessin : boîte autour du corps (marge de 90 mm) et une boîte sur chacune des
+        // deux cases ; curseur sur aucune. Puis survol d'un point de la silhouette de P4 : ses deux cases mises en
+        // évidence.
+        Vector2[] box = scene.SelectionFootprint is { Length: 4 } drawnBox ? [.. drawnBox.Select(Engine)] : [];
+        GridPosition[] selectionCells = [.. scene.SelectionCells];
+        bool idle = scene.CursorCells.Count == 0;
+        bool boxed = scene.SelectionBoxed == p4 && SameCells(selectionCells, [cell, rear]) && idle
+            && LyingSurvey.SameCorners(box, LyingSurvey.Corners(center, Direction.E,
+                (LyingSurvey.LengthMm / 2f) + SelectionMarginMm, (LyingSurvey.WidthMm / 2f) + SelectionMarginMm));
+        Vector2? over = PointOnVolume(scene, lying, LyingSurvey.HeightMm, point => scene.PickedUnitAt(point)?.Id == p4);
+        Move(root, away);
+        if (over is Vector2 pointer)
+        {
+            Move(root, pointer);
+        }
+
+        await settle("caisse-p4-couche-survol");
+        GridPosition[] hoverCells = [.. scene.CursorCells];
+        bool lit = CursorPaintedOn(scene, [cell, rear]);
+        string hoverLabel = scene.HoverDetailText.Split('\n')[0];
+        string ground = over is Vector2 aim ? scene.Projection.CellAt(aim).ToString() : "aucun point trouvé";
+        bool hovered = over is not null && scene.Hovered == cell && hoverCells.SequenceEqual([cell, rear]) && lit
+            && hoverLabel == "P4 — Joueur";
+        check(boxed && hovered,
+            "cadre de sélection de P4 couché, pointeur hors du plateau : boîte autour du corps, sommets relatifs au "
+            + $"centre du volume {LyingSurvey.Offsets(box, center)} (attendus "
+            + $"± {(LyingSurvey.LengthMm / 2f) + SelectionMarginMm:0} mm le long de la face, "
+            + $"± {(LyingSurvey.WidthMm / 2f) + SelectionMarginMm:0} mm en travers, "
+            + $"marge de {SelectionMarginMm:0} mm), "
+            + $"boîtes de case sur {CellsText(selectionCells)} (attendues (1,7) et (0,7)), curseur sur aucune case "
+            + $"({idle}) ; survol d'un point de sa silhouette, au-dessus du sol de {ground} : case désignée "
+            + $"{scene.Hovered?.ToString() ?? "aucune"}, étiquette « {hoverLabel} », cases mises en évidence "
+            + $"{CellsText(hoverCells)} (attendues (1,7), puis (0,7)), voile, encre et contour sur chacune ({lit})");
+
+        // Touche D : debout ; P4 voit H3 par-dessus la caisse (yeux à 1 650 mm, caisse de 1 300 mm). La phrase du
+        // moteur est relevée et comparée au texte écrit en clair (profil « fantassin » : couché ↔ debout, 8 TU).
+        const string StandText = "P4 passe en posture debout ; coût : 8 TU, 0 d'énergie. H3 repérée (vue).";
+        Move(root, away);
+        string standShown = ShownCost(Posture.Standing);
+        (UnitActionResult stand, bool standSame) = await Act(
+            state => BattleRules.ChangePosture(state, p4, Posture.Standing),
+            () => PressKey(root, Key.D, Key.D),
+            "caisse-p4-debout");
+        string standHeadline = ui.EventHeadline.Text;
+        (bool Ok, Vector2? Ground, string Text) standHead = Head(p4, p4Head, "debout");
+        bool seesH3 = Ids(stand.Sighted) == "H3" && Known(scene.View.Units) == "H3[Sight]"
+            && scene.SpottedDrawn.Contains(h3) && standHeadline == "H3 repérée par la vue de P4."
+            && scene.DrawnUnits.Any(unit => unit.Id == h3 && unit.Position == new GridPosition(12, 7));
+        check(standSame && stand.Accepted && stand.Cost == new StepCost(8, 0) && standShown == Debited(stand)
+            && stand.Message == StandText && seesH3
+            && UnitOf(p4).Posture == Posture.Standing && IsAt(scene, p4, cell, Direction.E, 48, 100),
+            $"P4 couché face à la caisse, touche D : « {stand.Message} », même résultat que le moteur sur l'état "
+            + $"d'avant ({standSame}), coût affiché avant l'action « {standShown} », débité « {Debited(stand)} », "
+            + $"{UnitOf(p4).Resources?.Tu} TU ; H3 vue par-dessus la caisse, en (12,7), dessinée et marquée « ! », "
+            + $"bandeau « {standHeadline} » ({seesH3}) ; attendus en clair : « {StandText} », 8 TU (couché ↔ debout), "
+            + "48 TU restantes, P4 toujours en (1,7), face E");
+
+        // Conservation de la position horizontale des yeux lors des changements de posture (orientation du
+        // propriétaire) : tête peinte et œil du moteur au même point du sol, à genou, couché et debout.
+        (bool Ok, Vector2? Ground, string Text)[] p4Heads = [kneelHead, proneHead, standHead];
+        bool p4Kept = p4Heads.All(head => head.Ok && head.Ground is Vector2 at && kneelHead.Ground is Vector2 first
+            && at.DistanceTo(first) < 0.5f);
+        check(p4Kept,
+            "conservation de la position horizontale des yeux lors des changements de posture (orientation du "
+            + $"propriétaire), P4 en (1,7) : {string.Join(" ; ", p4Heads.Select(head => head.Text))} ; attendus : "
+            + $"tête peinte et œil du moteur au même point du sol à chaque posture, le centre de (1,7), {Mm(p4Head)}, "
+            + "à 0,5 mm près");
+
+        // Rotation de P4 couché face à la caisse, acceptée puis refusée (relecture indépendante : aucun scénario du
+        // client n'essayait un refus de rotation d'un couché). Touche R, P4, C ; X deux fois, vers SE puis S (profil
+        // « fantassin » : 1 TU par huitième de tour) ; débogage, vue Hostile : P4 y figure, source « vue », sans que le
+        // Joueur voie H3 (d'après la relecture, H3 voit ses pieds, sortis de l'abri de la caisse ; l'unité qui voit
+        // n'est pas relevée ici) ; X : vers SW, refus du moteur, le volume balayé passant sur la caisse. Phrases
+        // écrites en clair, comparées à celles du moteur ; la touche R de la fin de l'étape termine la suite.
+        const string SouthEastText = "P4 tourne vers SE, sens horaire ; coût : 1 TU.";
+        const string SouthText = "P4 tourne vers S, sens horaire ; coût : 1 TU.";
+        const string BlockedText = "Rotation de P4 vers SW refusée : le volume balayé chevaucherait un obstacle.";
+        const string HostileLine = "P4 — Joueur, consciente apte, couchée, (1,7), face S ; source : vue";
+        Move(root, away);
+        PressKey(root, Key.R, Key.R);
+        await settle("caisse-rotation-touche-r");
+        bool turnReset = scene.LastResult.StartsWith("Observation tactique réinitialisée (touche R).",
+                StringComparison.Ordinal)
+            && UnitOf(p4).Posture == Posture.Kneeling && IsAt(scene, p4, cell, Direction.E, 60, 100);
+        Click(root, Aim(scene, cell));
+        Move(root, away);
+        await settle("caisse-rotation-p4");
+        bool turnPicked = scene.Selected == p4;
+        (UnitActionResult turnProne, bool turnProneSame) = await Act(
+            state => BattleRules.ChangePosture(state, p4, Posture.Prone),
+            () => PressKey(root, Key.C, Key.C),
+            "caisse-rotation-p4-couche");
+
+        // Après chaque huitième de tour : centre du volume du moteur égal à l'attendu écrit en clair (750 mm derrière
+        // la tête, le long de la face), emprise peinte autour de lui, tête peinte et œil du moteur au centre de (1,7).
+        (bool Ok, string Text) Turned(Direction facing)
+        {
+            GroundPoint anchor = BattleRules.BodyCenter(UnitOf(p4), width);
+            var engineCenter = new Vector2((float)anchor.XMm, (float)anchor.YMm);
+            Vector2 expectedCenter = LyingSurvey.AnchoredCenter(p4Head, facing);
+            Vector2[] painted = scene.DrawnFootprintOf(p4) is { Length: 4 } corners ? [.. corners.Select(Engine)] : [];
+            (bool Ok, Vector2? Ground, string Text) eye = Head(p4, p4Head, "tête");
+            bool ok = UnitOf(p4).Orientation == facing && engineCenter.DistanceTo(expectedCenter) < 0.5f
+                && LyingSurvey.SameCorners(painted,
+                    LyingSurvey.Corners(engineCenter, facing, LyingSurvey.LengthMm / 2f, LyingSurvey.WidthMm / 2f))
+                && eye.Ok;
+            return (ok, $"face {UnitOf(p4).Orientation} : centre du volume du moteur {Mm(engineCenter)} (attendu "
+                + $"{Mm(expectedCenter)}), sommets peints relatifs à ce centre "
+                + $"{LyingSurvey.Offsets(painted, engineCenter)} (attendus ± {LyingSurvey.LengthMm / 2f:0} le long de "
+                + $"la face, ± {LyingSurvey.WidthMm / 2f:0} en travers), {eye.Text}");
+        }
+
+        string southEastShown = ui.PivotRightCost.Text;
+        (UnitActionResult toSouthEast, bool southEastSame) = await Act(
+            state => BattleRules.Rotate(state, p4, Direction.SE),
+            () => PressKey(root, Key.X, Key.X),
+            "caisse-rotation-p4-SE");
+        (bool Ok, string Text) southEastBody = Turned(Direction.SE);
+        string southShown = ui.PivotRightCost.Text;
+        (UnitActionResult toSouth, bool southSame) = await Act(
+            state => BattleRules.Rotate(state, p4, Direction.S),
+            () => PressKey(root, Key.X, Key.X),
+            "caisse-rotation-p4-S");
+        (bool Ok, string Text) southBody = Turned(Direction.S);
+        check(turnReset && turnPicked && turnProneSame && turnProne.Accepted && turnProne.Message == ProneText
+            && southEastSame && toSouthEast.Accepted && toSouthEast.Cost == new StepCost(1, 0)
+            && toSouthEast.Message == SouthEastText && southEastShown == Debited(toSouthEast) && southEastBody.Ok
+            && southSame && toSouth.Accepted && toSouth.Cost == new StepCost(1, 0) && toSouth.Message == SouthText
+            && southShown == Debited(toSouth) && southBody.Ok && IsAt(scene, p4, cell, Direction.S, 54, 100),
+            $"rotation de P4 couché face à la caisse, acceptée : touche R, P4 à genou en (1,7), face E, 60 TU "
+            + $"({turnReset}) ; P4 sélectionné ({turnPicked}) ; touche C : « {turnProne.Message} » ({turnProneSame}) ; "
+            + $"touche X : « {toSouthEast.Message} », même résultat que le moteur sur l'état d'avant "
+            + $"({southEastSame}), coût affiché « {southEastShown} », débité « {Debited(toSouthEast)} » ; "
+            + $"{southEastBody.Text} ; touche X : « {toSouth.Message} » ({southSame}), coût affiché « {southShown} », "
+            + $"débité « {Debited(toSouth)} » ; {southBody.Text} ; {UnitOf(p4).Resources?.Tu} TU ; attendus en clair : "
+            + $"« {SouthEastText} », puis « {SouthText} » (1 TU par huitième de tour), 54 TU restantes, centre du "
+            + $"volume 750 mm derrière la tête, le long de la face, tête au centre de (1,7), {Mm(p4Head)}");
+
+        // Débogage, vue Hostile : P4 y figure, source « vue », comme dans la vue que le moteur rend pour ce camp ; le
+        // Joueur ne voit pas H3. Retour à la vue du Joueur : ni H3, ni ligne au journal, ni événement, état inchangé.
+        BattleState turnedState = scene.State;
+        int turnedLines = scene.Journal.Count;
+        string turnedHeadline = ui.EventHeadline.Text;
+        Move(root, away);
+        Click(root, ui.DebugButton.GetGlobalRect().GetCenter());
+        await settle("caisse-rotation-debogage");
+        Click(root, ui.SideButtons[Side.Hostile].GetGlobalRect().GetCenter());
+        await settle("caisse-rotation-vue-hostile");
+        KnownUnit? seenByHostile = scene.State.ViewOf(Side.Hostile).Units.SingleOrDefault(unit => unit.Id == p4);
+        string hostileText = scene.ConsultedViewText;
+        string hostileP4 = hostileText.Split('\n')
+            .FirstOrDefault(line => line.StartsWith("P4 — ", StringComparison.Ordinal)) ?? "absente";
+        bool hostileSees = scene.ConsultedSide == Side.Hostile && seenByHostile is { } sighted
+            && sighted.Bases.SequenceEqual([KnowledgeBasis.Sight]) && hostileP4 == HostileLine
+            && scene.View.Units.All(unit => unit.Id != h3) && scene.DrawnUnits.All(unit => unit.Id != h3);
+        Click(root, ui.SideButtons[Side.Player].GetGlobalRect().GetCenter());
+        await settle("caisse-rotation-vue-joueur");
+        string playerText = scene.ConsultedViewText;
+        bool playerBack = scene.ConsultedSide == Side.Player && playerText == "Vue du Joueur : celle du plateau."
+            && ReferenceEquals(scene.State, turnedState) && scene.Journal.Count == turnedLines
+            && ui.EventHeadline.Text == turnedHeadline && scene.View.Units.All(unit => unit.Id != h3)
+            && scene.DrawnUnits.All(unit => unit.Id != h3);
+        Click(root, ui.DebugButton.GetGlobalRect().GetCenter());
+        await settle("caisse-rotation-debogage-ferme");
+
+        // X : vers SW, refusé par le moteur ; aucun débit, emprise peinte, centre du volume et tête inchangés.
+        Vector2[] keptFoot = scene.DrawnFootprintOf(p4) is { Length: 4 } beforeRefusal ? [.. beforeRefusal] : [];
+        (UnitActionResult blocked, bool blockedSame) = await Act(
+            state => BattleRules.Rotate(state, p4, Direction.SW),
+            () => PressKey(root, Key.X, Key.X),
+            "caisse-rotation-p4-refus-SW");
+        (bool Ok, string Text) blockedBody = Turned(Direction.S);
+        bool unmoved = keptFoot.Length == 4 && LyingSurvey.SameCorners(scene.DrawnFootprintOf(p4), keptFoot)
+            && blockedBody.Ok;
+        string hostileSources = seenByHostile is { } known
+            ? $"connu, sources {string.Join(",", known.Bases)}"
+            : "absent";
+        check(hostileSees && playerBack && blockedSame && !blocked.Accepted
+            && blocked.ActionRefusal == ActionRefusal.Blocked && blocked.Message == BlockedText
+            && IsAt(scene, p4, cell, Direction.S, 54, 100) && unmoved,
+            $"P4 couché face au sud : débogage, vue Hostile, ligne de P4 « {hostileP4} » (vue du moteur pour ce camp : "
+            + $"P4 {hostileSources}), attendue "
+            + $"« {HostileLine} » ; le Joueur ne voit pas H3 ({hostileSees}) ; retour à la vue du Joueur : "
+            + $"« {playerText} », ni H3, ni ligne au journal, ni événement, état inchangé ({playerBack}) ; touche X : "
+            + $"« {blocked.Message} », même résultat que le moteur sur l'état d'avant ({blockedSame}), refus "
+            + $"{blocked.ActionRefusal}, {UnitOf(p4).Resources?.Tu} TU (54 avant) ; corps peint inchangé ({unmoved}) : "
+            + $"{blockedBody.Text} ; attendus en clair : « {BlockedText} », aucun débit");
+
+        // Fin de l'étape : touche R, état de départ.
+        Move(root, away);
+        PressKey(root, Key.R, Key.R);
+        await settle("caisse-touche-r-fin");
+        string reset = scene.LastResult;
+        bool restart = reset.StartsWith("Observation tactique réinitialisée (touche R).", StringComparison.Ordinal)
+            && scene.Selected is null && Known(scene.View.Units).Length == 0
+            && UnitOf(p4).Posture == Posture.Kneeling && IsAt(scene, p4, cell, Direction.E, 60, 100)
+            && UnitOf(p3).Posture == Posture.Standing && IsAt(scene, p3, home, Direction.N, 60, 100);
+
+        // P3, debout en (2,5), face au nord : touches C, G, puis D (profil « fantassin » : 8, 4 et 4 TU) ; tête
+        // peinte et œil du moteur relevés à chaque posture.
+        Click(root, Aim(scene, home));
+        Move(root, away);
+        await settle("caisse-p3-debout");
+        bool p3Picked = scene.Selected == p3;
+        var p3Heads = new List<(bool Ok, Vector2? Ground, string Text)> { Head(p3, p3Head, "debout") };
+        var p3Messages = new List<string>();
+        bool p3Same = true;
+        foreach ((Posture posture, Key key, int tu, string what, string name) in new[]
+        {
+            (Posture.Prone, Key.C, 8, "couché", "couche"),
+            (Posture.Kneeling, Key.G, 4, "à genou", "a-genou"),
+            (Posture.Standing, Key.D, 4, "debout", "debout-de-nouveau"),
+        })
+        {
+            Move(root, away);
+            (UnitActionResult changed, bool same) = await Act(state => BattleRules.ChangePosture(state, p3, posture),
+                () => PressKey(root, key, key), $"caisse-p3-{name}");
+            p3Same &= same && changed.Accepted && changed.Cost == new StepCost(tu, 0) && UnitOf(p3).Posture == posture
+                && UnitOf(p3).Position == home;
+            p3Messages.Add($"{key} : « {changed.Message} »");
+            p3Heads.Add(Head(p3, p3Head, what));
+        }
+
+        bool p3Kept = p3Heads.All(head => head.Ok && head.Ground is Vector2 at && p3Heads[0].Ground is Vector2 first
+            && at.DistanceTo(first) < 0.5f);
+        check(restart && p3Picked && p3Same && p3Kept && IsAt(scene, p3, home, Direction.N, 44, 100),
+            $"touche R après P4 : « {reset} », état de départ, P4 de nouveau à genou en (1,7), 60 TU, H3 inconnu "
+            + $"({restart}) ; P3, debout en (2,5), face N, sélectionné ({p3Picked}) : "
+            + $"{string.Join(", ", p3Messages)} ; mêmes résultats que le moteur, 8, 4 et 4 TU attendus en clair "
+            + $"({p3Same}), {UnitOf(p3).Resources?.Tu} TU "
+            + $"restantes (44 attendues) ; {string.Join(" ; ", p3Heads.Select(head => head.Text))} ; attendus : tête "
+            + $"peinte et œil du moteur au même point du sol à chaque posture, le centre de (2,5), {Mm(p3Head)}, à "
+            + "0,5 mm près");
+
+        Move(root, away);
+        PressKey(root, Key.Escape, Key.Escape);
+        await settle("caisse-touche-echap");
+        check(tree.CurrentScene is PrototypeScene { Scenario: 1 },
+            "touche Échap après les contrôles du couché face à la caisse : retour au prototype "
+            + $"({tree.CurrentScene?.Name ?? "aucune scène"})");
+        GD.Print($"SMOKE INFO : contrôles du couché face à la caisse, durée totale {watch.Elapsed.TotalSeconds:0.0} s");
+    }
+
+    /// <summary>
+    /// Relevé des unités couchées peintes (<see cref="LyingSurvey"/>) pris depuis sa dernière vérification, à la fin de
+    /// <see cref="LyingOverhangAsync"/> : les images de <see cref="LinesAsync"/>, <see cref="AnchorAsync"/> et
+    /// <see cref="LyingAtCrateAsync"/>, qu'aucun contrôle ne vérifiait (consolidation de l'ancrage du couché). Mêmes
+    /// critères que les vérifications existantes, jugés par le relevé lui-même à chaque image : vue, forme, emprise
+    /// autour du centre du volume du moteur, figure, hauteurs peinte et de ciblage, tête. Attendus : des couchés
+    /// relevés, aucun écart.
+    /// </summary>
+    private static void CheckLyingSinceMark(LyingSurvey survey, Action<bool, string> check)
+    {
+        int[] keys = survey.KeysSinceMark();
+        (int Key, LyingSurvey.Tally Taken)[] since = [.. keys.Select(key => (key, survey.SinceMark(key)))];
+        int frames = since.Sum(entry => entry.Taken.Frames);
+        int lying = since.Sum(entry => entry.Taken.Seen.Values.Sum());
+        string[] faults = [.. since.SelectMany(entry => entry.Taken.Faults.Concat(entry.Taken.HeadFaults))];
+        static string Of(int count, string word) => $"{count} {word}{(count > 1 ? "s" : string.Empty)}";
+        string Detail((int Key, LyingSurvey.Tally Taken) entry) =>
+            $"touche {entry.Key} : {Of(entry.Taken.Frames, "image")}, "
+            + (entry.Taken.Seen.Count == 0
+                ? "aucun couché"
+                : string.Join(", ", entry.Taken.Seen.Select(pair => $"{pair.Key} ×{pair.Value}")))
+            + $", {Of(entry.Taken.Faults.Count + entry.Taken.HeadFaults.Count, "écart")}";
+        check(lying > 0 && faults.Length == 0,
+            "unités couchées peintes relevées depuis la dernière vérification du relevé (fin de LyingOverhangAsync ; "
+            + $"images de LinesAsync, AnchorAsync et LyingAtCrateAsync) : {Of(frames, "image")}, "
+            + $"{Of(lying, "relevé")} de couchés, touches {string.Join(", ", keys)} ; "
+            + $"{string.Join(" ; ", since.Select(Detail))} ; au total {Of(faults.Length, "écart")} ; "
+            + "attendus : des couchés relevés et aucun écart, aux critères du relevé (vue, forme, emprise autour du "
+            + "centre du volume du moteur, figure, hauteurs peinte et de ciblage, tête)"
+            + (faults.Length == 0 ? string.Empty : $" ({string.Join(" ; ", faults.Take(5))})"));
     }
 
     /// <summary>Coût d'une action tel que la rangée d'actions l'écrit, attendu en clair : « 4 TU », l'énergie si elle n'est pas nulle.</summary>
