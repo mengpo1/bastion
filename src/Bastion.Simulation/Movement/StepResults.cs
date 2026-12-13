@@ -93,11 +93,15 @@ public sealed record StepOutcome(
 /// <summary>Chemin choisi selon G4 et Q4.16, avec son coût total.</summary>
 public sealed record PlannedPath(IReadOnlyList<Direction> Steps, int Tu, int Energy);
 
-/// <summary>Résultat de l'exécution d'un chemin, pas à pas.</summary>
-public sealed record PathOutcome(UnitState FinalState, IReadOnlyList<StepOutcome> Steps)
+/// <summary>
+/// Résultat de l'exécution d'un chemin, pas à pas. <paramref name="Interrupted"/> : vrai si l'exécution s'est arrêtée
+/// après un pas accepté, avant la fin du chemin, sans pas refusé (interruption d'une marche de bataille par la découverte
+/// d'un ennemi, MEC-0007, M7-C08) ; toujours faux dans MEC-0003.
+/// </summary>
+public sealed record PathOutcome(UnitState FinalState, IReadOnlyList<StepOutcome> Steps, bool Interrupted = false)
 {
-    /// <summary>Vrai si tous les pas ont été exécutés.</summary>
-    public bool Completed => Steps.All(step => step.Accepted);
+    /// <summary>Vrai si tous les pas du chemin ont été exécutés.</summary>
+    public bool Completed => !Interrupted && Steps.All(step => step.Accepted);
 
     /// <summary>Le pas refusé qui a arrêté l'ordre, s'il y en a un.</summary>
     public StepOutcome? Refused => Steps.FirstOrDefault(step => !step.Accepted);
@@ -110,6 +114,7 @@ public sealed record OrderOutcome(GridPosition Destination, PlannedPath? Path, P
     public bool InZone => Path is not null;
 
     public string Message => InZone
-        ? Execution!.Completed ? $"Destination {Destination} atteinte." : Execution.Refused!.Message
+        ? Execution!.Completed ? $"Destination {Destination} atteinte."
+            : Execution.Refused?.Message ?? $"Ordre arrêté après le pas {Execution.Steps.Count}, avant la destination {Destination}."
         : $"Ordre refusé : la destination {Destination} n'appartient pas à la zone atteignable.";
 }

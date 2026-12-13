@@ -124,7 +124,12 @@ public class BattleHiddenOracleTests(ITestOutputHelper output)
             "conscient : rencontré @Rotation", "conscient : rencontré @FirstTranslation",
             "corps : rencontré @Rotation", "corps : rencontré @FirstTranslation", "corps : rencontré @SecondTranslation",
             "rencontre à un instant unique de translation", "rencontre en rotation à un angle unique (O6, sans chevauchement)",
-            "contact à l'instant initial seulement : rien", "maintenu par contact au repos", "rencontré puis disparu dans le pas",
+            "maintenu par contact au repos", "rencontré puis disparu dans le pas",
+
+            // Adapté au LOT-1T (M7-C07) : avant, « contact à l'instant initial seulement : rien » ; un contact au repos
+            // initial fait désormais connaître l'occupant dès la création.
+            "connu au contact dès la création : destination hors zone", "connu au contact dès la création : maintenu",
+            "connu au contact dès la création : disparu dans le pas",
         })
         {
             Assert.True(tally.GetValueOrDefault(category) > 0, $"Catégorie jamais exercée : {category}.");
@@ -147,7 +152,8 @@ public class BattleHiddenOracleTests(ITestOutputHelper output)
             ? Corpse("H", column, row, item.OccupantHeading, item.OccupantBody)
             : Foe("H", column, row, item.OccupantHeading, item.OccupantBody);
         Vec[] target = Shape(occupant);
-        if (!item.Body && ExactOracles.ClipRelation(Shape(mover), target) == OracleRelation.Overlap)
+        OracleRelation initial = ExactOracles.ClipRelation(Shape(mover), target);
+        if (!item.Body && initial == OracleRelation.Overlap)
         {
             Count(tally, "écarté : chevauchement initial de deux conscients (refusé à la création)");
             return;
@@ -161,6 +167,12 @@ public class BattleHiddenOracleTests(ITestOutputHelper output)
         }
 
         BattleState state = BattleRules.Begin(creation.State!).State;
+
+        // Adapté au LOT-1T (M7-C07) : un soldat conscient qui touche l'occupant au repos (contact ou recouvrement d'un
+        // corps) le fait connaître dès la création, par contact ; l'occupant n'est alors plus caché, ni rencontré, ni
+        // révélé par blocage : il entre dans le plan du Joueur (voir CheckKnownFromTheStart).
+        bool touchedAtRest = initial != OracleRelation.Separated;
+        Assert.True((touchedAtRest ? "H[Contact]" : "") == Known(state), $"{Describe(item)} : connaissance initiale « {Known(state)} ».");
         int width = item.MoverBody.WidthMm;
         int depth = item.MoverBody.DepthMm;
         Rational halfWidth = Rational.Of(width, 2);
@@ -217,6 +229,12 @@ public class BattleHiddenOracleTests(ITestOutputHelper output)
 
             WalkResult walk = BattleRules.OrderWalk(state, Id("P"), destination);
             CheckRestitution(state, walk);
+            if (touchedAtRest)
+            {
+                CheckKnownFromTheStart(item, direction, rotationOverlap, legs, rest, walk, tally, what);
+                continue;
+            }
+
             Assert.True(walk.Accepted, $"{what} : {walk.Message}");
             WalkStepReport step = Assert.Single(walk.Steps);
 
@@ -264,8 +282,10 @@ public class BattleHiddenOracleTests(ITestOutputHelper output)
             string kind = item.Body ? "corps" : "conscient";
             if (met is null)
             {
-                bool initialOnly = rotation is null && MeetsUnit(legs[0].Closed, afterStart: false);
-                Count(tally, initialOnly ? "contact à l'instant initial seulement : rien" : $"{kind} : rien");
+                // Adapté au LOT-1T (M7-C07) : un contact à l'instant initial seulement suppose un contact au repos initial,
+                // traité par CheckKnownFromTheStart.
+                Assert.False(rotation is null && MeetsUnit(legs[0].Closed, afterStart: false), $"{what} : contact initial non connu.");
+                Count(tally, $"{kind} : rien");
                 continue;
             }
 
@@ -285,6 +305,49 @@ public class BattleHiddenOracleTests(ITestOutputHelper output)
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Adapté au LOT-1T (M7-C07) : occupant connu par contact au repos dès la création. Le plan, établi sur la vue du
+    /// Joueur qui porte l'occupant exact, coïncide avec le réel : la destination sort de la zone si l'occupant conscient
+    /// bloque le pas (rotation, ou passage préféré et autre passage d'un pas diagonal) ; sinon le pas est accepté, sans
+    /// rencontre (l'occupant n'était pas caché) ni obstruction, et l'occupant reste connu si et seulement si le soldat le
+    /// touche encore au repos ; sinon il disparaît. Remplace, pour ces configurations, la lecture d'I3 « contact à
+    /// l'instant initial seulement : rien » et ses rencontres ou blocages d'une unité cachée.
+    /// </summary>
+    private static void CheckKnownFromTheStart(
+        Case item,
+        Direction direction,
+        bool rotationOverlap,
+        List<(OracleInterval Closed, OracleInterval Open)> legs,
+        OracleRelation rest,
+        WalkResult walk,
+        ConcurrentDictionary<string, int> tally,
+        string what)
+    {
+        bool preferredBlocked = !item.Body && (rotationOverlap || MeetsUnit(legs[0].Open, afterStart: false) || (legs.Count > 1 && MeetsUnit(legs[1].Open, afterStart: false)));
+        if (!walk.Accepted)
+        {
+            Assert.True(walk.Refusal == BattleCommandRefusal.DestinationOutsideZone, $"{what} : {walk.Message}");
+            Assert.True(preferredBlocked, $"{what} : destination hors zone sans blocage prédit.");
+            Count(tally, "connu au contact dès la création : destination hors zone");
+            return;
+        }
+
+        WalkStepReport step = Assert.Single(walk.Steps);
+        Assert.True(step.Outcome.Accepted, $"{what} : {step.Outcome.Message}");
+        if (preferredBlocked)
+        {
+            // Seul l'autre passage d'un pas diagonal peut contourner un occupant connu qui bloque le passage préféré.
+            Assert.True(direction.IsDiagonal() && !rotationOverlap && step.Passage != Preferred(direction), $"{what} : pas accepté malgré un blocage prédit.");
+            Count(tally, "connu au contact dès la création : autre passage");
+        }
+
+        bool keeps = rest != OracleRelation.Separated;
+        Assert.True(Met(step).Length == 0 && Blocked(step).Length == 0, $"{what} : rencontre ou obstruction d'une unité connue.");
+        Assert.True((keeps ? "H[Contact]" : "") == Known(walk.State), $"{what} : connaissance rendue « {Known(walk.State)} ».");
+        Assert.True((keeps ? "" : "H") == string.Join(" ", Gone(step)), $"{what} : disparitions [{string.Join(", ", Gone(step))}].");
+        Count(tally, keeps ? "connu au contact dès la création : maintenu" : "connu au contact dès la création : disparu dans le pas");
     }
 
     /// <summary>Passage préféré d'un pas diagonal (A3 de MEC-0003) : N pour NE et NW, E pour SE, S pour SW.</summary>

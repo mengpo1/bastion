@@ -15,10 +15,12 @@ public class BattleViewTests
     /// H1 et N1 ; Hostile connaît P1, N1 et N2 ; Neutre ne déclare rien.
     /// </summary>
     private static BattleScenario Knowledge() => Scenario(
-        OpenMap(5, 2),
+        OpenMap(6, 3), // gabarit couché de 1 800 mm : une colonne et une ligne de plus pour que le corps de N2, en (4,1), tienne
         [
             Unit("P1", Side.Player, UnitCondition.ConsciousFit, 0, 0, Direction.E, resources: Profile(30, 50)),
-            Unit("P2", Side.Player, UnitCondition.ConsciousUnfit, 1, 0, Direction.E, Posture.Prone, Prone, Profile(10, 10)),
+            // Couché ancré par la tête, face à l'est : en (1,0), son corps (x de −150 à 1 650) chevaucherait P1 ; en (1,1),
+            // une ligne plus bas, il ne touche personne.
+            Unit("P2", Side.Player, UnitCondition.ConsciousUnfit, 1, 1, Direction.E, Posture.Prone, Prone, Profile(10, 10)),
             Unit("H1", Side.Hostile, UnitCondition.ConsciousFit, 2, 0, Direction.S),
             Unit("H2", Side.Hostile, UnitCondition.ConsciousFit, 3, 0, Direction.SW),
             Unit("N1", Side.Neutral, UnitCondition.ConsciousFit, 4, 0, Direction.W),

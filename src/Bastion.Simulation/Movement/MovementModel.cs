@@ -313,7 +313,7 @@ public sealed class MovementModel
 /// <summary>
 /// Volumes mobiles qui s'ajoutent aux obstacles fixes de la carte dans les contrôles physiques d'un pas (MEC-0006,
 /// tranche I2 : volumes réels d'autres unités). Le modèle les interroge aux mêmes points que les obstacles fixes,
-/// pour le volume de son unité, centrée sur ses cases ; un contact sans chevauchement est libre (Q4.2, A-5).
+/// pour le volume de son unité, ancrée sur ses cases ; un contact sans chevauchement est libre (Q4.2, A-5).
 /// </summary>
 internal interface IStepOccupants
 {

@@ -17,7 +17,13 @@ internal static class BattleTestData
 
     public static readonly UnitBody Kneeling = new(600m, 600m, 1200m);
 
-    public static readonly UnitBody Prone = new(1200m, 600m, 500m);
+    /// <summary>
+    /// Unité couchée (corps compris) : 600 × 1 800 × 500 mm, longue dans le sens de son orientation (A8) ; gabarit humain
+    /// couché des dernières observations du LOT-1T (§1), ancré par la tête (décision du propriétaire du 12 décembre 2026) :
+    /// centre du volume 750 mm derrière le centre de la case, le long de sa face ; le corps s'étend de 150 mm devant ce
+    /// centre à 1 650 mm derrière, et dépasse ainsi de 900 mm dans la case de derrière.
+    /// </summary>
+    public static readonly UnitBody Prone = new(600m, 1800m, 500m, -750m);
 
     public static readonly UnitBody Wide = new(2400m, 600m, 1800m);
 
@@ -143,7 +149,7 @@ internal static class BattleTestData
             Unit("H4", Side.Hostile, UnitCondition.Unconscious, 6, 3, Direction.N, Posture.Prone, Prone, Profile(0, 0)),
             Unit("H5", Side.Hostile, UnitCondition.ConsciousFit, 4, 0, Direction.N, Posture.Standing, Long, Profile(60, 100)),
             Unit("N1", Side.Neutral, UnitCondition.ConsciousFit, 7, 5, Direction.W, Posture.Standing, Standing, Profile(60, 100)),
-            Unit("N2", Side.Neutral, UnitCondition.Dead, 0, 0, Direction.SE, Posture.Prone, Prone, Profile(0, 0)),
+            Unit("N2", Side.Neutral, UnitCondition.Dead, 1, 1, Direction.SE, Posture.Prone, Prone, Profile(0, 0)),
             Unit("N3", Side.Neutral, UnitCondition.ConsciousFit, 5, 0, Direction.N, Posture.Standing, Long, Profile(60, 100)),
         ];
         units = units.Select(unit => unfit.Contains(unit.Id.Value) ? unit with { Condition = UnitCondition.ConsciousUnfit } : unit).ToArray();

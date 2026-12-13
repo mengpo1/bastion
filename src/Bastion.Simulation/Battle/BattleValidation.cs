@@ -31,6 +31,14 @@ internal static class BattleValidation
             {
                 throw new ArgumentException($"L'unité « {unit.Id} » doit avoir une emprise et des ressources.", nameof(scenario));
             }
+
+            if (unit.Profile is UnitProfile profile
+                && (profile.Standing?.Body is null || profile.Kneeling?.Body is null || profile.Prone?.Body is null || profile.PostureCosts is null))
+            {
+                throw new ArgumentException(
+                    $"Le profil de l'unité « {unit.Id} » doit donner un volume pour chaque posture et les coûts des transitions.",
+                    nameof(scenario));
+            }
         }
 
         var errors = new List<BattleSetupError>();
@@ -39,6 +47,7 @@ internal static class BattleValidation
         {
             CheckEnumerations(unit, errors);
             CheckResources(unit, errors);
+            CheckProfile(unit, errors);
         }
 
         CheckPlacements(map, units, errors);
@@ -177,6 +186,94 @@ internal static class BattleValidation
                 BattleSetupErrorCode.ResourceOutOfBounds,
                 $"Unité « {unit.Id} » : soldes hors des bornes, sans écrêtage : {string.Join(" ; ", balances)}. "
                 + "Chaque solde doit être compris entre 0 et son plafond (MEC-0004, §3.2).",
+                unit.Id));
+        }
+    }
+
+    /// <summary>
+    /// Profil (MEC-0007, M7-C01), s'il y en a un : une erreur <see cref="BattleSetupErrorCode.InvalidProfile"/> qui liste
+    /// tous ses défauts (nom vide ou blanc ; yeux hors de 1 à la hauteur du volume, ou décalés hors de l'intérieur strict de
+    /// l'emprise horizontale (2 × |avant| &lt; profondeur, 2 × |latéral| &lt; largeur), pour chaque posture ; champ autre que
+    /// 90, 180, 270 ou 360 degrés ; portée, coût de rotation, TU ou énergie d'une transition négatifs), puis une erreur
+    /// <see cref="BattleSetupErrorCode.BodyInconsistentWithProfile"/> si l'emprise de l'unité n'est pas le volume du
+    /// profil pour sa posture (contrôlée seulement pour une posture connue). Une unité sans profil n'est pas contrôlée.
+    /// </summary>
+    private static void CheckProfile(BattleUnitSetup unit, List<BattleSetupError> errors)
+    {
+        if (unit.Profile is not UnitProfile profile)
+        {
+            return;
+        }
+
+        var defects = new List<string>();
+        if (string.IsNullOrWhiteSpace(profile.TypeName))
+        {
+            defects.Add("nom de type vide ou blanc");
+        }
+
+        foreach (Posture posture in Enum.GetValues<Posture>())
+        {
+            PostureShape shape = profile.ShapeOf(posture);
+            if (shape.EyeHeightMm < 1 || shape.EyeHeightMm > shape.Body.HeightMm)
+            {
+                defects.Add($"yeux à {shape.EyeHeightMm} mm en posture {BattleRules.Label(posture)} "
+                    + $"(de 1 à {shape.Body.HeightMm} mm, hauteur du volume, attendus)");
+            }
+
+            // L'œil reste strictement dans l'emprise horizontale, donc dans le volume de l'unité : jamais dans un obstacle
+            // fixe ni de l'autre côté d'un mur, puisque l'emprise n'en chevauche aucun (mandat LOT-1T v1.1, §4).
+            if (2 * Math.Abs((long)shape.EyeForwardMm) >= shape.Body.DepthMm || 2 * Math.Abs((long)shape.EyeLateralMm) >= shape.Body.WidthMm)
+            {
+                defects.Add($"yeux décalés de {shape.EyeForwardMm} mm vers l'avant et de {shape.EyeLateralMm} mm vers la droite en "
+                    + $"posture {BattleRules.Label(posture)} (strictement à l'intérieur de l'emprise de {shape.Body.WidthMm} × "
+                    + $"{shape.Body.DepthMm} mm, largeur × profondeur, attendus)");
+            }
+        }
+
+        if (profile.FieldOfViewDegrees is not (90 or 180 or 270 or 360))
+        {
+            defects.Add($"champ de vision de {profile.FieldOfViewDegrees}° (90, 180, 270 ou 360 attendu)");
+        }
+
+        if (profile.ViewRangeMm < 0)
+        {
+            defects.Add($"portée de {profile.ViewRangeMm} mm (positive ou nulle attendue)");
+        }
+
+        if (profile.RotationTuPerEighth < 0)
+        {
+            defects.Add($"coût de rotation de {profile.RotationTuPerEighth} TU par huitième de tour (positif ou nul attendu)");
+        }
+
+        foreach (Posture from in Enum.GetValues<Posture>())
+        {
+            foreach (Posture to in Enum.GetValues<Posture>().Where(to => to != from))
+            {
+                StepCost cost = profile.PostureCosts.Of(from, to);
+                if (cost.Tu < 0 || cost.Energy < 0)
+                {
+                    defects.Add($"transition {BattleRules.Label(from)} → {BattleRules.Label(to)} à {cost.Tu} TU et {cost.Energy} "
+                        + "d'énergie (coûts positifs ou nuls attendus)");
+                }
+            }
+        }
+
+        if (defects.Count > 0)
+        {
+            errors.Add(Error(
+                BattleSetupErrorCode.InvalidProfile,
+                $"Unité « {unit.Id} » : profil « {profile.TypeName} » invalide : {string.Join(" ; ", defects)}.",
+                unit.Id));
+        }
+
+        if (Enum.IsDefined(unit.Posture) && profile.ShapeOf(unit.Posture).Body != unit.Body)
+        {
+            UnitBody expected = profile.ShapeOf(unit.Posture).Body;
+            errors.Add(Error(
+                BattleSetupErrorCode.BodyInconsistentWithProfile,
+                $"Unité « {unit.Id} » : son emprise de {unit.Body.WidthMm} × {unit.Body.DepthMm} × {unit.Body.HeightMm} mm "
+                + $"n'est pas le volume de son profil en posture {BattleRules.Label(unit.Posture)} "
+                + $"({expected.WidthMm} × {expected.DepthMm} × {expected.HeightMm} mm).",
                 unit.Id));
         }
     }
