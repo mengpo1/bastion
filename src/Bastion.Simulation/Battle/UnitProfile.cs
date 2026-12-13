@@ -77,6 +77,13 @@ public sealed record PostureCosts(
 /// profil garde le refus « posture non debout » (<see cref="BattleCommandRefusal.NotStanding"/>, B-8), sans coût ni
 /// révélation : les profils existants sont inchangés.
 /// </param>
+/// <param name="ProneCrawl">
+/// Barème de la reptation, couchée (MEC-0009, M9-C03, M9-C06, tranche U2) : donnée de profil facultative, expérimentale et
+/// configurable, et non un équilibrage définitif ; deux barèmes selon la direction du pas relative au corps (avant et
+/// avant-oblique ; latéral, arrière-oblique et arrière), facteur de terrain et arrondis de MEC-0003 inchangés. Sans barème,
+/// une unité couchée de ce profil garde le refus « posture non debout » (<see cref="BattleCommandRefusal.NotStanding"/>,
+/// B-8), sans coût ni révélation.
+/// </param>
 public sealed record UnitProfile(
     string TypeName,
     PostureShape Standing,
@@ -86,7 +93,8 @@ public sealed record UnitProfile(
     int ViewRangeMm,
     int RotationTuPerEighth,
     PostureCosts PostureCosts,
-    MovementRules? KneelingWalk = null)
+    MovementRules? KneelingWalk = null,
+    CrawlRules? ProneCrawl = null)
 {
     /// <summary>Volume et yeux du type dans la posture donnée.</summary>
     /// <exception cref="ArgumentOutOfRangeException">Posture hors de l'énumération.</exception>

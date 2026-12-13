@@ -71,6 +71,14 @@ namespace Bastion.Simulation.Tests.Battle;
 /// progressive, interruption, comparaison des coûts, aperçu avant le clic) sont certifiées par
 /// <c>LowWalkScenarioTests</c> ; la procédure de validation manuelle est dans <c>docs/reviews/LOT-1U-U1-MARCHE-BASSE.md</c>.
 /// </para>
+/// <para>
+/// Reptation (MEC-0009, tranche U2) : le profil porte aussi le barème de la reptation, de sorte qu'un fantassin couché se
+/// déplace dans les huit directions sans tourner ni se relever (8 TU et 4 d'énergie par pas orthogonal vers l'avant ou
+/// l'avant-oblique, 12 TU et 6 en diagonale ; 10 TU et 5, 15 TU et 8 pour les pas latéraux, arrière-obliques et vers
+/// l'arrière). La carte, les unités et l'abri de P4 sont inchangés. Les situations d'essai (avance, recul, pas latéral et
+/// oblique, progression à couvert, orientation conservée, jambes bloquées, découverte) sont certifiées par
+/// <c>CrawlScenarioTests</c> ; la procédure de validation manuelle est dans <c>docs/reviews/LOT-1U-U2-REPTATION.md</c>.
+/// </para>
 /// </remarks>
 internal static class ObservationScenario
 {
@@ -94,7 +102,9 @@ internal static class ObservationScenario
     /// centre du volume (§2), donc au centre de la case ; champ 90° ; portée 18 000 mm ; 1 TU par huitième de tour ;
     /// debout ↔ agenouillé 4 TU, agenouillé ↔ couché 4 TU, debout ↔ couché 8 TU, sans énergie ; marche basse (MEC-0009, U1) :
     /// 6 TU et 3 d'énergie par pas orthogonal, 9 TU et 5 d'énergie par pas diagonal sur terrain normal (valeurs
-    /// expérimentales de la section 4 de la fiche), contre 4 TU et 2 d'énergie, 6 TU et 3 d'énergie debout.
+    /// expérimentales de la section 4 de la fiche), contre 4 TU et 2 d'énergie, 6 TU et 3 d'énergie debout ; reptation
+    /// (MEC-0009, U2) : vers l'avant et l'avant-oblique, 8 TU et 4 d'énergie par pas orthogonal, 12 TU et 6 en diagonale ;
+    /// latéral, arrière-oblique et arrière, 10 TU et 5, 15 TU et 8 (section 4 de la fiche).
     /// </summary>
     /// <remarks>
     /// Debout et agenouillé, les yeux restent sur l'axe du centre. Couché, le volume de 1 800 mm représente le corps de
@@ -121,7 +131,8 @@ internal static class ObservationScenario
                 ProneToStanding: new StepCost(8, 0),
                 KneelingToProne: new StepCost(4, 0),
                 ProneToKneeling: new StepCost(4, 0)),
-            KneelingWalk: new MovementRules(6, 3, 1.5m));
+            KneelingWalk: new MovementRules(6, 3, 1.5m),
+            ProneCrawl: new CrawlRules(new MovementRules(8, 4, 1.5m), new MovementRules(10, 5, 1.5m)));
 
     /// <summary>Carte de 16 × 12 cases de 1 500 mm : ferme, mur de clôture, caisses et muret du potager.</summary>
     public static TacticalMap Map()

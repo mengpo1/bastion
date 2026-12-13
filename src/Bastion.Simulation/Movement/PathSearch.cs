@@ -27,7 +27,9 @@ public sealed class Reachability
 
 /// <summary>
 /// Recherche « meilleur d'abord » sur les états (case, orientation) : l'orientation compte, car elle
-/// conditionne le contrôle des rotations. Les étiquettes sont traitées dans l'ordre (TU, énergie,
+/// conditionne le contrôle des rotations, et, pour la reptation, les caps des translations et le coût des pas.
+/// L'orientation après un pas est celle que donne le modèle (<see cref="MovementModel.HeadingOf"/>) : la direction du pas
+/// pour la marche ; l'orientation de départ, seule explorée, pour la reptation (MEC-0009, M9-C03). Les étiquettes sont traitées dans l'ordre (TU, énergie,
 /// suite de directions) ; une étiquette dominée en TU et en énergie dans le même état est écartée.
 /// La recherche termine, car chaque pas coûte au moins 1 TU (A4 d) et les ressources sont bornées.
 /// </summary>
@@ -76,7 +78,7 @@ internal static class PathSearch
                     continue;
                 }
 
-                var next = new Label(label.Cell.Step(direction), direction, tu, energy, [.. label.Steps, direction]);
+                var next = new Label(label.Cell.Step(direction), model.HeadingOf(label.Orientation, direction), tu, energy, [.. label.Steps, direction]);
                 queue.Enqueue(next, next);
             }
         }

@@ -208,8 +208,15 @@ public class ProneTemplate1800AcceptanceTests
         Assert.Equal(new PostureShape(new UnitBody(600m, 1800m, 500m, -750m), 350, 750, 0), scenario.Prone);
         Assert.Equal(new PostureShape(new UnitBody(600m, 600m, 1800m), 1650, 0, 0), scenario.Standing);
         Assert.Equal(new PostureShape(new UnitBody(600m, 600m, 1200m), 1050, 0, 0), scenario.Kneeling);
-        // U1 (MEC-0009) : le profil du scénario reçoit en plus le barème expérimental de la marche basse (6 TU et 3 d'énergie).
-        Assert.Equal(Infantry() with { KneelingWalk = new MovementRules(6, 3, 1.5m) }, scenario);
+        // U1 (MEC-0009) : le profil du scénario reçoit en plus le barème expérimental de la marche basse (6 TU et 3 d'énergie) ;
+        // U2 : celui de la reptation (8 TU et 4 d'énergie vers l'avant et l'avant-oblique, 10 et 5 sinon). Gabarits inchangés.
+        Assert.Equal(
+            Infantry() with
+            {
+                KneelingWalk = new MovementRules(6, 3, 1.5m),
+                ProneCrawl = new CrawlRules(new MovementRules(8, 4, 1.5m), new MovementRules(10, 5, 1.5m)),
+            },
+            scenario);
     }
 
     /// <summary>

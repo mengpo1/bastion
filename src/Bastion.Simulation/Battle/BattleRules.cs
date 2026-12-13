@@ -76,8 +76,10 @@ public static class BattleRules
     /// selon leurs volumes réels, les corps sont traversables ; une unité cachée n'a aucun effet (M6-C16). Refus, dans
     /// cet ordre : <see cref="BattleCommandRefusal.NoMovementRules"/> si le scénario n'a pas de barème ; ceux de
     /// <see cref="CheckSelection"/> ; <see cref="BattleCommandRefusal.NotStanding"/> pour une unité dont la posture n'a
-    /// pas de mode de déplacement : couchée, ou agenouillée dont le profil ne définit pas de barème de marche basse
-    /// (MEC-0009, M9-C01). Une unité agenouillée dont le profil le définit se déplace à genou, sans changer de posture.
+    /// pas de mode de déplacement : agenouillée dont le profil ne définit pas de barème de marche basse, ou couchée dont le
+    /// profil ne définit pas de barème de reptation (MEC-0009, M9-C01). Une unité agenouillée ou couchée dont le profil
+    /// définit le barème se déplace dans sa posture, sans en changer ; couchée, elle rampe sans tourner (M9-C03) : sa zone
+    /// se calcule à orientation fixe, avec le coût de chaque pas selon sa direction relative au corps.
     /// </summary>
     public static ReachableZone ComputeReachableZone(BattleState state, UnitId unit)
     {
@@ -233,7 +235,13 @@ public static class BattleRules
     {
         ArgumentNullException.ThrowIfNull(unit);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(cellWidthMm);
-        Vec center = UnitFootprints.Center(unit.Position, cellWidthMm) + UnitFootprints.Offset(unit.Orientation, unit.ForwardOffsetMm, 0);
+        return BodyCenter(unit.Position, unit.Orientation, unit.ForwardOffsetMm, cellWidthMm);
+    }
+
+    /// <summary>Centre du volume d'une unité ancrée sur <paramref name="cell"/> : voir <see cref="BodyCenter(KnownUnit, int)"/>.</summary>
+    internal static GroundPoint BodyCenter(GridPosition cell, Direction orientation, int forwardOffsetMm, int cellWidthMm)
+    {
+        Vec center = UnitFootprints.Center(cell, cellWidthMm) + UnitFootprints.Offset(orientation, forwardOffsetMm, 0);
         return new GroundPoint(Display(center.X), Display(center.Y));
     }
 
@@ -248,11 +256,17 @@ public static class BattleRules
     public static IReadOnlyList<GridPosition> UnitCells(KnownUnit unit)
     {
         ArgumentNullException.ThrowIfNull(unit);
-        (int columns, int rows) = unit.Orientation.Offset();
-        int sign = Math.Sign(unit.ForwardOffsetMm);
+        return UnitCells(unit.Position, unit.Orientation, unit.ForwardOffsetMm);
+    }
+
+    /// <summary>Cases d'une unité ancrée sur <paramref name="cell"/> : voir <see cref="UnitCells(KnownUnit)"/>.</summary>
+    internal static IReadOnlyList<GridPosition> UnitCells(GridPosition cell, Direction orientation, int forwardOffsetMm)
+    {
+        (int columns, int rows) = orientation.Offset();
+        int sign = Math.Sign(forwardOffsetMm);
         return sign == 0
-            ? [unit.Position]
-            : [unit.Position, new GridPosition(unit.Position.Column + (sign * columns), unit.Position.Row + (sign * rows))];
+            ? [cell]
+            : [cell, new GridPosition(cell.Column + (sign * columns), cell.Row + (sign * rows))];
     }
 
     /// <summary>Message d'une commande refusée, en français.</summary>
@@ -296,6 +310,7 @@ public static class BattleRules
     {
         LocomotionMode.Walk => "marche",
         LocomotionMode.LowWalk => "marche basse",
+        LocomotionMode.Crawl => "reptation",
         _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "Mode de déplacement inconnu."),
     };
 
