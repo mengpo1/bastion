@@ -254,7 +254,7 @@ public partial class BattleScene : Node2D
 
     /// <summary>
     /// Aperçu (LOT-1U, M9-C07) de l'ordre de marche de l'unité sélectionnée vers la case survolée, rendu par
-    /// <see cref="BattleRules.PreviewWalk"/> sur l'état courant : le même plan que le clic exécutera. <c>null</c> hors de la
+    /// <see cref="ReachableZone.PreviewTo"/> sur l'état courant : le même plan que le clic exécutera. <c>null</c> hors de la
     /// zone atteignable (donc pour une unité refusée, couchée ou agenouillée sans barème), sans case survolée ou sans unité
     /// sélectionnée, pendant une relecture et en mode « orienter vers une case ». Mis en cache par (état, unité, case) : le
     /// moteur n'est interrogé qu'à un changement de l'un des trois ; la lecture ne modifie rien.
@@ -274,7 +274,7 @@ public partial class BattleScene : Node2D
                 return cached.Preview.Accepted ? cached.Preview : null;
             }
 
-            WalkPreview preview = BattleRules.PreviewWalk(State, walker, cell);
+            WalkPreview preview = zone.PreviewTo(cell);
             _previewCache = (State, walker, cell, preview);
             return preview.Accepted ? preview : null;
         }
@@ -1403,9 +1403,8 @@ public partial class BattleScene : Node2D
             Zone = BattleRules.ComputeReachableZone(State, walker);
             _zoneState = State;
 
-            // Mode de déplacement de la posture courante, que seul le moteur connaît : lu dans l'aperçu d'une case de la zone
-            // (le même pour toutes), pour le panneau ; absent si la zone est vide ou refusée.
-            _zoneMode = Zone is { Accepted: true, Cells.Count: > 0 } reachable ? BattleRules.PreviewWalk(State, walker, reachable.Cells[0]).Mode : null;
+            // Mode de déplacement de la posture courante, que seul le moteur connaît, pour le panneau ; absent si la zone est refusée.
+            _zoneMode = Zone.Mode;
         }
 
         _ui.Message.Text = ShownResult;

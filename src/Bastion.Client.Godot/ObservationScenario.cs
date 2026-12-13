@@ -66,6 +66,13 @@ namespace Bastion.Client;
 /// interrompre la marche ; H4, couché derrière le muret, reste caché pendant toute la marche (il serait vu agenouillé dès
 /// la colonne 7).</item>
 /// </list>
+/// <para>
+/// Marche basse (MEC-0009, tranche U1) : le profil du fantassin porte le barème de la marche basse, de sorte que P4, à genou, se
+/// déplace sans se relever (6 TU et 3 d'énergie par pas orthogonal, 9 TU et 5 par pas diagonal, contre 4 et 2, 6 et 3 debout),
+/// et l'aperçu du trajet et du coût s'affiche au survol. Les situations d'essai (progression à genou, découverte
+/// progressive, interruption, comparaison des coûts, aperçu avant le clic) sont certifiées par
+/// <c>LowWalkScenarioTests</c> ; la procédure de validation manuelle est dans <c>docs/reviews/LOT-1U-U1-MARCHE-BASSE.md</c>.
+/// </para>
 /// </remarks>
 internal static class ObservationScenario
 {

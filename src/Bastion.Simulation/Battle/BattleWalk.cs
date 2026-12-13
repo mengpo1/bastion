@@ -25,7 +25,16 @@ internal static class BattleWalk
         }
 
         BattleUnit walker = state.Units.Single(candidate => candidate.Id == unit);
-        return new ReachableZone(unit, refusal, PlanningModel(state, walker).ComputeReachability(StartOf(walker)));
+        UnitState start = StartOf(walker);
+        MovementModel planning = PlanningModel(state, walker);
+        Reachability reachability = planning.ComputeReachability(start);
+
+        // L'aperçu d'une case de la zone réutilise la recherche déjà faite : même chemin, mêmes passages que l'ordre.
+        WalkPreview PreviewTo(GridPosition cell) =>
+            PlanFrom(planning, start, reachability, cell) is WalkPlan plan
+                ? new WalkPreview(unit, cell, walker.Posture, ModeOf(state, walker)!.Value, plan.Path, plan.Passages, walker.Position, walker.Resources)
+                : new WalkPreview(unit, cell, BattleCommandRefusal.DestinationOutsideZone);
+        return new ReachableZone(unit, refusal, reachability, ModeOf(state, walker), PreviewTo);
     }
 
     internal static WalkResult Order(BattleState state, UnitId unit, GridPosition destination)
@@ -50,20 +59,8 @@ internal static class BattleWalk
     /// Aperçu de l'ordre (M9-C07) : mêmes refus que <see cref="Order"/>, puis la planification même de l'ordre, sans
     /// exécution, donc sans pas tenté, sans révélation et sans modification de l'état.
     /// </summary>
-    internal static WalkPreview Preview(BattleState state, UnitId unit, GridPosition destination)
-    {
-        BattleCommandRefusal refusal = Check(state, unit);
-        if (refusal != BattleCommandRefusal.None)
-        {
-            return new WalkPreview(unit, destination, refusal);
-        }
-
-        BattleUnit walker = state.Units.Single(candidate => candidate.Id == unit);
-        WalkPlan? plan = Plan(state, unit, destination);
-        return plan is null
-            ? new WalkPreview(unit, destination, BattleCommandRefusal.DestinationOutsideZone)
-            : new WalkPreview(unit, destination, walker.Posture, ModeOf(state, walker)!.Value, plan.Path, plan.Passages, walker.Position, walker.Resources);
-    }
+    internal static WalkPreview Preview(BattleState state, UnitId unit, GridPosition destination) =>
+        Zone(state, unit).PreviewTo(destination);
 
     /// <summary>
     /// Planification seule, sur la vue du Joueur : chemin vers <paramref name="destination"/> et passages retenus, ou
@@ -74,7 +71,13 @@ internal static class BattleWalk
         BattleUnit walker = state.Units.Single(candidate => candidate.Id == unit);
         UnitState start = StartOf(walker);
         MovementModel planning = PlanningModel(state, walker);
-        if (!planning.ComputeReachability(start).TryGetPath(destination, out PlannedPath? path))
+        return PlanFrom(planning, start, planning.ComputeReachability(start), destination);
+    }
+
+    /// <summary>Plan vers <paramref name="destination"/> à partir d'une recherche déjà faite, ou <c>null</c> hors de la zone (Z1).</summary>
+    private static WalkPlan? PlanFrom(MovementModel planning, UnitState start, Reachability reachability, GridPosition destination)
+    {
+        if (!reachability.TryGetPath(destination, out PlannedPath? path))
         {
             return null;
         }

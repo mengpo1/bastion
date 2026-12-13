@@ -552,4 +552,39 @@ public class LowWalkScenarioTests
         Assert.Equal(knownBefore, Known(state));
         AssertOwn(state, "P4", At(1, 7), E, Posture.Kneeling, 60, 100);
     }
+
+    /// <summary>
+    /// La zone rendue par le moteur porte le mode de déplacement de la posture courante et l'aperçu de chacune de ses cases
+    /// (<see cref="ReachableZone.PreviewTo"/>), égal en tout à <see cref="BattleRules.PreviewWalk"/> : le client s'en sert sans
+    /// refaire la recherche de la zone. Une zone refusée n'a pas de mode et ses aperçus portent le même refus.
+    /// </summary>
+    [Fact]
+    public void ZonePreviews_AreThoseOfPreviewWalk_AndCarryTheLocomotionMode()
+    {
+        BattleState state = Scenario();
+        foreach ((string id, LocomotionMode mode) in new[] { ("P3", LocomotionMode.Walk), ("P4", LocomotionMode.LowWalk) })
+        {
+            ReachableZone zone = BattleRules.ComputeReachableZone(state, Id(id));
+            Assert.Equal(mode, zone.Mode);
+            foreach (GridPosition cell in zone.Cells.Take(40))
+            {
+                WalkPreview fromZone = zone.PreviewTo(cell);
+                WalkPreview direct = BattleRules.PreviewWalk(state, Id(id), cell);
+                Assert.True(fromZone.Accepted, fromZone.Message);
+                Assert.Equal(direct.Message, fromZone.Message);
+                Assert.Equal(direct.Path!.Steps, fromZone.Path!.Steps);
+                Assert.Equal(direct.Passages, fromZone.Passages);
+                Assert.Equal(direct.Route, fromZone.Route);
+                Assert.Equal(zone.PathTo(cell)!.Steps, fromZone.Path.Steps);
+                Assert.Equal((mode, direct.TuRemaining, direct.EnergyRemaining), (fromZone.Mode!.Value, fromZone.TuRemaining, fromZone.EnergyRemaining));
+            }
+
+            Assert.Equal(BattleCommandRefusal.DestinationOutsideZone, zone.PreviewTo(At(1000, 1000)).Refusal);
+        }
+
+        ReachableZone refused = BattleRules.ComputeReachableZone(state, Id("H1"));
+        Assert.Null(refused.Mode);
+        Assert.Equal(BattleRules.ComputeReachableZone(state, Id("H1")).Refusal, refused.PreviewTo(At(1, 1)).Refusal);
+        Assert.False(refused.PreviewTo(At(1, 1)).Accepted);
+    }
 }
