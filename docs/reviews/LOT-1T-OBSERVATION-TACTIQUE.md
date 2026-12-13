@@ -916,3 +916,14 @@ Autorisation de nuit du 12 décembre 2026, 20:45:55 UTC (`docs/mandates/BASTION-
   - les réponses aux arbitrages de la synthèse (lignes D0 à D21) ;
   - le mandat d'inscription de `MEC-0008`.
 - **Points soumis au propriétaire** : §20.11, §21.8 et la synthèse. Aucune règle de gameplay nouvelle n'a été inscrite, et le combat n'est pas commencé.
+
+## 23. Validation finale du propriétaire
+
+Le 13 décembre 2026, dans le mandat LOT-1U v1.0 (`docs/mandates/BASTION-MANDAT-LOT-1U-v1.0-transcription.md`, §2), le propriétaire déclare le LOT-1T « intégralement validé ». Les cinq derniers essais manuels sont « satisfaisants, sans observation » :
+- ancrage et sélection ;
+- se coucher face à un obstacle ;
+- rotation couchée ;
+- orientation diagonale ;
+- acquis et ergonomie.
+
+La PR nº 42 a été fusionnée dans `main` le 13 décembre 2026 à 07:47:13 UTC (commit de fusion `c032a58cb4d49c11a5bc52a39543662889fcaa0a`, relevé par l'API GitHub). La validation manuelle et la fusion, premiers points « Restent à faire » du §22, sont donc acquises ; la fusion remplit aussi le préalable D0 de la synthèse `MEC-0008`. Restent ouverts les arbitrages D1 à D21 de cette synthèse et le mandat d'inscription de `MEC-0008`. Le registre n'est pas modifié par cet archivage.
