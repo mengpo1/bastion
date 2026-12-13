@@ -602,32 +602,44 @@ public class LowWalkAcceptanceTests
     }
 
     /// <summary>
-    /// Scénario sans barème de marche debout (<see cref="BattleCommandRefusal.NoMovementRules"/>) : l'unité debout est refusée
-    /// pour ce motif. Pour une unité agenouillée dont le profil a un barème de marche basse, la fiche ne dit pas si ce refus
-    /// s'applique encore (le barème du scénario n'est pas utilisé à genou) : AMBIGUÏTÉ signalée au rapport ; le test exige
-    /// seulement la cohérence des trois commandes (zone, ordre, aperçu) et l'absence d'effet en cas de refus.
+    /// Arbitrage A1 du propriétaire (mandat LOT-1U v1.3) : un scénario qui ne définit aucun barème général de marche
+    /// (<see cref="BattleCommandRefusal.NoMovementRules"/>) refuse la zone, l'ordre et l'aperçu de toute unité apte, debout
+    /// ou agenouillée, même quand le profil de l'unité agenouillée possède un barème de marche basse. Chaque refus est sans
+    /// débit, sans déplacement et sans modification de l'état ni des vues.
     /// </summary>
     [Fact]
-    public void WithoutAScenarioScale_StandingIsRefusedNoMovementRules_AndKneelingIsConsistent()
+    public void WithoutAScenarioScale_StandingAndKneelingAreBothRefusedNoMovementRules_WithoutAnyChange()
     {
         TacticalMap map = Map(5, 5).Build();
         BattleState standing = Start(NewScenario(map, [Walker(2, 2, N, posture: Posture.Standing)]) with { MovementRules = null });
-        Assert.Equal(BattleCommandRefusal.NoMovementRules, BattleRules.ComputeReachableZone(standing, Id(K)).Refusal);
-        Assert.Equal(BattleCommandRefusal.NoMovementRules, BattleRules.OrderWalk(standing, Id(K), At(3, 2)).Refusal);
-        Assert.Equal(BattleCommandRefusal.NoMovementRules, BattleRules.PreviewWalk(standing, Id(K), At(3, 2)).Refusal);
-
         BattleState kneeling = Start(NewScenario(map, [Walker(2, 2, N)]) with { MovementRules = null });
-        BattleCommandRefusal zone = BattleRules.ComputeReachableZone(kneeling, Id(K)).Refusal;
-        WalkResult order = BattleRules.OrderWalk(kneeling, Id(K), At(3, 2));
-        Assert.Equal(zone, order.Refusal);
-        Assert.Equal(zone, BattleRules.PreviewWalk(kneeling, Id(K), At(3, 2)).Refusal);
-        if (!order.Accepted)
+        Assert.Equal(Posture.Kneeling, Own(kneeling, K).Posture);
+        Assert.NotNull(Own(kneeling, K).Profile?.KneelingWalk);
+
+        foreach (BattleState state in new[] { standing, kneeling })
         {
-            Assert.Same(kneeling, order.State);
-        }
-        else
-        {
-            Assert.Equal((54, 97), Resource(order.State));
+            string views = Views(state);
+            (int Tu, int Energy) resources = Resource(state);
+            Assert.Equal((60, 100), resources);
+
+            ReachableZone zone = BattleRules.ComputeReachableZone(state, Id(K));
+            Assert.Equal(BattleCommandRefusal.NoMovementRules, zone.Refusal);
+            Assert.Empty(zone.Cells);
+            Assert.Null(zone.Mode);
+
+            WalkResult order = BattleRules.OrderWalk(state, Id(K), At(3, 2));
+            Assert.Equal(BattleCommandRefusal.NoMovementRules, order.Refusal);
+            Assert.Same(state, order.State);
+            Assert.Empty(order.Steps);
+            Assert.Null(order.Order);
+
+            WalkPreview preview = BattleRules.PreviewWalk(state, Id(K), At(3, 2));
+            Assert.Equal(BattleCommandRefusal.NoMovementRules, preview.Refusal);
+            Assert.Null(preview.Path);
+
+            Assert.Equal(views, Views(state));
+            Assert.Equal(resources, Resource(state));
+            Assert.Equal(At(2, 2), Own(state, K).Position);
         }
     }
 

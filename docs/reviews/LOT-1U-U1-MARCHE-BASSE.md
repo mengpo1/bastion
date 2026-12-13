@@ -52,7 +52,7 @@ Les contrôles ci-dessus ont été exécutés localement ; ils ne remplacent pas
 Relecteur distinct du développeur et des agents de tests, sur le diff `cf9b34c..fc2d696`, avec quatre sabotages du moteur dans des copies jetables (barème debout pour l'agenouillé : 57 échecs ; obstruction non levée à genou : 3 ; aperçu planifié sur l'état réel, donc fuite : 3 ; ressources restantes inversées : 14). Verdict : conforme avec réserves, aucun défaut bloquant ; périmètre, non-fuite, ordre des refus et tests adaptés conformes. Constats traités :
 - **Latence de l'aperçu** (majeur, 110 à 180 ms par case en Release, côté moteur) : corrigée, l'aperçu d'une case réutilise la recherche de la zone (`ReachableZone.PreviewTo`) et le mode se lit dans `ReachableZone.Mode` (aussi pour une zone vide). Test ajouté ; la fumée du client repasse. Non mesuré à l'écran dans Godot.
 - Procédure du scénario : paragraphe ajouté à l'en-tête de `ObservationScenario` (deux copies identiques).
-- Une attente trop souple d'un test (voir « Points à décider », 2) est consignée, non modifiée.
+- Une attente trop souple d'un test (R3 de la relecture) : renforcée par le mandat v1.3, après l'arbitrage A1.
 
 ## Limites
 
@@ -60,14 +60,21 @@ Relecteur distinct du développeur et des agents de tests, sur le diff `cf9b34c.
 - L'aperçu décrit la marche entière : il n'anticipe pas l'interruption (M7-C08), voulu par le mandat.
 - Le compte rendu d'un ordre exécuté (bandeau d'événements) et les textes du moteur sont inchangés ; le mode et la posture sont nommés dans le cartouche d'aperçu et au panneau. L'aspect (couleurs, flèche de 0,6 case, cartouche) est à juger à l'écran : le client n'a été exercé qu'en headless.
 - Les tests de la simulation durent près de 5 minutes en Debug (appels du moteur d'environ 130 ms).
-- Le garde `NoMovementRules` (scénario sans barème de marche) prime toujours : une unité agenouillée dotée d'un barème dans un scénario sans `MovementRules` est refusée.
+- Le garde `NoMovementRules` (scénario sans barème de marche) prime toujours : une unité agenouillée dotée d'un barème dans un scénario sans `MovementRules` est refusée (arbitrage A1, ci-dessous).
 
-## Points à décider par le propriétaire
+## Validation du propriétaire et arbitrages (mandat LOT-1U v1.3, 13 décembre 2026)
 
-1. Valider la présentation de l'aperçu (trait, flèche, cartouche) après essai.
-2. Un profil doté de `KneelingWalk` dans un scénario sans `MovementRules` : refus `NoMovementRules` conservé, ou marche basse indépendante du barème du scénario ? Le test correspondant n'exige que la cohérence entre zone, ordre et aperçu.
-3. Si un abri plus profond pour la progression de P4 est souhaité, une modification du scénario est à mandater ; sans elle, l'objectif est démontré par P1 (flanc nord) et par l'aller-retour en (0,7).
-4. `MEC-0009` : l'état d'implémentation (« non commencé ») n'est pas mis à jour ici (registre protégé) ; annotation à faire après fusion, par mandat distinct.
+**Essai graphique du propriétaire** (client Godot, touche 0, procédure ci-dessous) : marche accroupie, lisibilité du trajet, affichage des coûts et des ressources, interruption et perception, ergonomie générale et fluidité : tous « Satisfaisant », aucune observation. Cet essai est le seul contrôle réalisé à l'écran : les contrôles de l'agent (fumée Godot, tests) sont exécutés en mode headless, sans rendu observé, et ne tiennent pas lieu de jugement graphique.
+
+Arbitrages définitifs du propriétaire :
+
+- **A1** : le refus `NoMovementRules` est conservé quand un scénario ne définit aucun barème général de marche, même si le profil possède un barème de marche basse. Le test correspondant est renforcé (voir ci-dessous).
+- **A2** : les attributions Git automatiques imposées par l'environnement sont tolérées ; aucun identifiant de modèle n'est ajouté volontairement aux livrables techniques ; l'historique n'est pas réécrit.
+- **A3** : l'agrandissement de l'abri de P4 sur la touche 0 est reporté.
+- **A4** : l'annotation de l'état d'implémentation de `MEC-0009` est autorisée après la fusion de U1 (non faite ici : registre protégé jusqu'à la fusion).
+- **A5** : ChatGPT est autorisé à fusionner la PR nº 45 après la correction du test, l'archivage de la validation et la réussite de la CI. Claude Code ne fusionne pas.
+
+**Correction du test (v1.3, §5).** `WithoutAScenarioScale_StandingIsRefusedNoMovementRules_AndKneelingIsConsistent` devient `WithoutAScenarioScale_StandingAndKneelingAreBothRefusedNoMovementRules_WithoutAnyChange` : pour l'unité debout et pour l'unité agenouillée dotée d'un barème de marche basse, la zone, l'ordre de marche et l'aperçu sont refusés `NoMovementRules`, sans cases, sans pas, sans chemin, avec l'état, les vues et les ressources (60 TU, 100 d'énergie) et la position inchangés ; l'alternative qui admettait une exécution réussie est supprimée. Vérification : le test passe ; avec un sabotage temporaire du moteur qui laisserait marcher l'unité agenouillée sans barème de scénario, il échoue ; le moteur a été restauré (aucune modification de `src/`).
 
 ## Procédure de validation manuelle (client, touche 0)
 
