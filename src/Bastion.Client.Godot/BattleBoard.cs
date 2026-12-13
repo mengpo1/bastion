@@ -42,6 +42,13 @@ internal sealed record BoardFrame(
     WalkPreview? Preview = null);
 
 /// <summary>
+/// Volume final prévu d'un couché qui rampe, relevé au dessin (U2) : <paramref name="CenterMm"/>, centre du volume ;
+/// <paramref name="Facing"/>, orientation conservée ; <paramref name="CornersMm"/>, sommets de l'emprise (repère du plateau) ;
+/// <paramref name="Cells"/>, cases soulignées ; <paramref name="HeadMm"/>, centre au sol de la tête peinte, du côté de la face.
+/// </summary>
+internal sealed record CrawlVolumeMark(Vector2 CenterMm, Direction Facing, Vector2[] CornersMm, IReadOnlyList<GridPosition> Cells, Vector2 HeadMm);
+
+/// <summary>
 /// Mode « orienter vers une case » (LOT-1T v1.1, §5), pour le dessin : unité sélectionnée à tourner, et orientation que
 /// <see cref="BattleRules.DirectionToward"/> donne de sa case à la case survolée (<c>null</c> sans case survolée, ou sur
 /// sa propre case). Simple aperçu : le coût, le sens et les refus restent ceux du moteur, au clic.
@@ -330,6 +337,14 @@ internal sealed class BattleBoard
     /// sa base à sa pointe (vecteur unité), et orientation qu'elle figure ; <c>null</c> sans aperçu.
     /// </summary>
     internal (Direction Facing, Vector2 Arrow)? LastPreviewArrow { get; private set; }
+
+    /// <summary>
+    /// Volume final prévu d'un couché qui rampe (U2), tel que le dernier <see cref="Draw"/> l'a peint : centre du volume
+    /// (<c>WalkPreview.FinalBodyCenter</c>, repère du plateau, en millimètres), orientation, sommets de l'emprise, case de la
+    /// tête puis des jambes soulignées (<c>WalkPreview.FinalCells</c>) et centre de la tête peinte à la face ; <c>null</c> sans
+    /// aperçu de reptation (la marche et la marche basse ne dessinent aucun volume).
+    /// </summary>
+    internal CrawlVolumeMark? LastPreviewVolume { get; private set; }
 
     /// <summary>
     /// Coordonnées de la case ciblée peintes par le dernier <see cref="Draw"/> sous son losange, par exemple « (4,1) », ou
@@ -968,7 +983,7 @@ internal sealed class BattleBoard
         $"{BattleRules.Label(preview.Mode!.Value)} ({BattleRules.Label(preview.Posture!.Value)}) : {preview.Path!.Steps.Count} pas",
         $"Coût : {preview.Path.Tu} TU, {preview.Path.Energy} énergie",
         $"Restant : {preview.TuRemaining} TU, {preview.EnergyRemaining} énergie",
-        $"Orientation finale : {preview.FinalOrientation}",
+        $"Orientation finale : {preview.FinalOrientation}{(preview.Mode == LocomotionMode.Crawl ? " (conservée)" : string.Empty)}",
     ];
 
     /// <summary>
@@ -982,9 +997,16 @@ internal sealed class BattleBoard
         LastPreviewText = string.Empty;
         LastPreviewRoute = [];
         LastPreviewArrow = null;
+        LastPreviewVolume = null;
         if (frame.Preview is not { Accepted: true, Route.Count: > 1 } preview)
         {
             return;
+        }
+
+        // Reptation seulement : volume final du couché, sous le trait, la flèche et le cartouche.
+        if (preview.Mode == LocomotionMode.Crawl)
+        {
+            LastPreviewVolume = PaintCrawlVolume(canvas, frame, preview);
         }
 
         Vector2[] line = preview.Route.Select(ScreenPointOf).ToArray();
@@ -1019,6 +1041,70 @@ internal sealed class BattleBoard
         }
 
         LastPreviewText = string.Join("\n", lines);
+    }
+
+    /// <summary>
+    /// Volume final prévu d'un couché qui rampe (U2) : contour filaire du rectangle de l'unité (largeur et profondeur de sa
+    /// vue connue, sa posture ne changeant pas) placé au <c>FinalBodyCenter</c> du moteur, orienté selon la
+    /// <c>FinalOrientation</c> du moteur, dans la teinte de l'aperçu cernée d'encre ; la face est le bord avant, épaissi, avec le
+    /// cercle de la tête (même rayon et même côté que la tête peinte d'un couché) ; les <c>FinalCells</c> sont soulignées par
+    /// le contour de leur losange. Rien n'est calculé : centre, orientation et cases viennent du moteur ; seule la conversion
+    /// du centre au repère du plateau est celle de <see cref="BodyCenterMm"/>. Rend le relevé, ou <c>null</c> si l'unité ou
+    /// l'un des champs manque.
+    /// </summary>
+    private CrawlVolumeMark? PaintCrawlVolume(CanvasItem canvas, BoardFrame frame, WalkPreview preview)
+    {
+        if (preview.FinalBodyCenter is not GroundPoint engine || preview.FinalOrientation is not Direction facing
+            || frame.Units.FirstOrDefault(unit => unit.Id == preview.Unit) is not { } unit)
+        {
+            return null;
+        }
+
+        float half = Projection.CellWidthMm / 2f;
+        var center = new Vector2((float)engine.XMm + half, (float)engine.YMm + half);
+        Vector2[] foot = Footprint(center, facing, unit.WidthMm, unit.DepthMm);
+        float height = TopMm(unit);
+
+        // Cases du volume, soulignées d'abord : sous le filaire.
+        foreach (GridPosition cell in preview.FinalCells)
+        {
+            Vector2[] diamond = CellPolygon(cell, 0f);
+            canvas.DrawPolyline([.. diamond, diamond[0]], InkColor, 5f, antialiased: true);
+            canvas.DrawPolyline([.. diamond, diamond[0]], PreviewColor with { A = 0.75f }, 2f, antialiased: true);
+        }
+
+        PaintOutlinedWireBox(canvas, foot, height);
+
+        // Face : bord avant épaissi, et tête (cercle) du même rayon et du même côté que celle d'un couché peint.
+        Vector2 forward = Forward(facing);
+        Vector2 front0 = foot[2];
+        Vector2 front1 = foot[3];
+        float radius = Mathf.Min(ProneHeadRadiusMm, Mathf.Min(0.45f * Mathf.Min(unit.WidthMm, unit.DepthMm), 0.4f * height));
+        Vector2 headGround = center + (forward * Mathf.Max(0f, (unit.DepthMm / 2f) - radius));
+        Vector2 a = Projection.Project(front0, height);
+        Vector2 b = Projection.Project(front1, height);
+        canvas.DrawLine(a, b, InkColor, 7f, antialiased: true);
+        canvas.DrawLine(a, b, PreviewColor, 3.5f, antialiased: true);
+        Vector2 head = Projection.Project(headGround, Mathf.Max(0f, height - radius));
+        float pixels = radius * Projection.PixelsPerMm * HeadScreenShare;
+        canvas.DrawArc(head, pixels, 0f, Mathf.Tau, 32, InkColor, 4f, antialiased: true);
+        canvas.DrawArc(head, pixels, 0f, Mathf.Tau, 32, PreviewColor, 2f, antialiased: true);
+        return new CrawlVolumeMark(center, facing, foot, preview.FinalCells, headGround);
+    }
+
+    /// <summary>Boîte filaire de l'aperçu : <see cref="PaintWireBox"/> cernée d'encre, dans la teinte de l'aperçu.</summary>
+    private void PaintOutlinedWireBox(CanvasItem canvas, Vector2[] footMm, float heightMm)
+    {
+        Vector2[] bottom = footMm.Select(point => Projection.Project(point)).ToArray();
+        Vector2[] top = footMm.Select(point => Projection.Project(point, heightMm)).ToArray();
+        Outline(canvas, bottom, InkColor, 5f);
+        Outline(canvas, top, InkColor, 5f);
+        for (int index = 0; index < bottom.Length; index++)
+        {
+            canvas.DrawLine(bottom[index], top[index], InkColor, 5f, antialiased: true);
+        }
+
+        PaintWireBox(canvas, footMm, heightMm, PreviewColor);
     }
 
     /// <summary>
@@ -1175,14 +1261,21 @@ internal sealed class BattleBoard
     /// centrée sur le centre de son volume que le moteur donne (<see cref="BodyCenterMm"/> : le centre de sa case debout et
     /// à genou, 750 mm derrière lui couchée) ; réduite par <paramref name="share"/> ou élargie de <paramref name="marginMm"/>.
     /// </summary>
-    private Vector2[] Footprint(KnownUnit unit, float share = 1f, float marginMm = 0f)
+    private Vector2[] Footprint(KnownUnit unit, float share = 1f, float marginMm = 0f) =>
+        Footprint(BodyCenterMm(unit), unit.Orientation, unit.WidthMm, unit.DepthMm, share, marginMm);
+
+    /// <summary>
+    /// Emprise orientée de largeur <paramref name="widthMm"/> et de profondeur <paramref name="depthMm"/>, centrée sur
+    /// <paramref name="center"/> (repère du plateau, en millimètres) : celle d'une unité (<see cref="Footprint(KnownUnit, float, float)"/>)
+    /// et celle du volume final prévu d'un couché qui rampe (<see cref="PaintCrawlVolume"/>).
+    /// </summary>
+    private static Vector2[] Footprint(Vector2 center, Direction orientation, float widthMm, float depthMm, float share = 1f, float marginMm = 0f)
     {
-        float angle = (int)unit.Orientation * Mathf.Pi / 4f;
+        float angle = (int)orientation * Mathf.Pi / 4f;
         var forward = new Vector2(Mathf.Sin(angle), -Mathf.Cos(angle));
         var right = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
-        Vector2 center = BodyCenterMm(unit);
-        Vector2 lateral = right * ((unit.WidthMm * share / 2f) + marginMm);
-        Vector2 longitudinal = forward * ((unit.DepthMm * share / 2f) + marginMm);
+        Vector2 lateral = right * ((widthMm * share / 2f) + marginMm);
+        Vector2 longitudinal = forward * ((depthMm * share / 2f) + marginMm);
         return
         [
             center - lateral - longitudinal,
