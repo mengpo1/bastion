@@ -192,10 +192,11 @@ public class CombatHostileAcceptanceTests
     /// <summary>
     /// Fin d'activation après un tir refusé (M8-C10 : « en fin d'activation, s'il lui reste les TU et que sa réserve
     /// contient un chargeur plus plein que celui engagé », recharger). H1 couché en (5,4), face au nord, 5 cartouches,
-    /// réserve [10], 60 TU ; P1, déclaré, au sud-est (rotation de deux huitièmes horaires) ; P3, inconnu du camp Hostile, en
-    /// (4,4), à l'ouest, sur le passage des pieds. Le tir est refusé par le contrôle réel de la rotation, P3 est révélé au
-    /// camp Hostile par obstruction ; l'activation se termine, et la fin d'activation doit recharger (60 TU, réserve plus
-    /// pleine). Lecture la plus probable de la règle ; le moteur termine l'activation sans recharger.
+    /// réserve [10], 60 TU ; P1, déclaré, au sud-est (rotation de deux huitièmes horaires) ; N1, civil inconnu du camp
+    /// Hostile, en (4,4), à l'ouest, sur le passage des pieds. Le tir est refusé par le contrôle réel de la rotation, N1 est
+    /// révélé au camp Hostile par obstruction ; il ne reste aucune cible (un Neutre n'en est pas une), et la fin
+    /// d'activation recharge (60 TU, réserve plus pleine). (Version d'origine : P3 du Joueur à la place de N1 ; adaptée par
+    /// le coordinateur quand le contrôleur a continué avec la cible révélée, voir le test suivant.)
     /// </summary>
     [Fact]
     public void EndOfActivationReload_AlsoFollowsARefusedShot()
@@ -203,16 +204,42 @@ public class CombatHostileAcceptanceTests
         BattleState state = Scripted(Start(Open(14, 8),
         [
             Fighter("P1", Side.Player, 12, 6, Direction.W),
-            Fighter("P3", Side.Player, 4, 4, Direction.W),
+            Civil("N1", 4, 4, Direction.W),
             Fighter("H1", Side.Hostile, 5, 4, Direction.N, Posture.Prone, loaded: 5, spares: [10], tu: 60),
         ], Declare(Side.Hostile, "P1")));
-        Assert.Null(Bases(state, Side.Hostile, "P3"));
+        Assert.Null(Bases(state, Side.Hostile, "N1"));
         BattleProgress progress = End(state);
         Assert.Empty(progress.Shots);
-        Assert.Equal("Obstruction", Bases(progress.State, Side.Hostile, "P3"));
+        Assert.Equal("Obstruction", Bases(progress.State, Side.Hostile, "N1"));
         Assert.Equal(Direction.N, Own(progress.State, "H1").Orientation);
         KnownUnit h1 = Own(progress.State, "H1");
         Assert.Equal((10, 48), (h1.Combat!.LoadedRounds, h1.Resources!.Tu));
+    }
+
+    /// <summary>
+    /// Suite d'une activation après un tir refusé (M8-C10 : « il continue tant qu'il a une cible et les TU d'un tir » ;
+    /// mandat §14 : aucune boucle sur une action refusée). Même position, mais l'unité cachée sur le passage des pieds est
+    /// P3, du Joueur : révélée par obstruction, elle devient une cible ; H1 tire sur elle (deux tirs visés, manqués par les
+    /// tirages imposés 100) et ne retente jamais P1, dont le tir a été refusé. Un tirage de plus lèverait une exception.
+    /// </summary>
+    [Fact]
+    public void ARefusedShot_DoesNotEndTheActivation_TheRevealedTargetIsShot()
+    {
+        BattleState state = Scripted(Start(Open(14, 8),
+        [
+            Fighter("P1", Side.Player, 12, 6, Direction.W),
+            Fighter("P3", Side.Player, 4, 4, Direction.W),
+            Fighter("H1", Side.Hostile, 5, 4, Direction.N, Posture.Prone, loaded: 5, spares: [10], tu: 60),
+        ], Declare(Side.Hostile, "P1")), 100, 100);
+        BattleProgress progress = End(state);
+        Assert.Equal(["P3", "P3"], progress.Shots.Select(shot => shot.Target.Value));
+        Assert.All(progress.Shots, shot => Assert.False(shot.Hit));
+        Assert.Contains("Obstruction", Bases(progress.State, Side.Hostile, "P3"));
+        KnownUnit h1 = Own(progress.State, "H1");
+        Assert.Equal(3, h1.Combat!.LoadedRounds);
+        Assert.Equal([10], h1.Combat.SpareMagazines);
+        Assert.True(h1.Resources!.Tu < 12);
+        Assert.Equal(2, Draws(progress.State));
     }
 
     // ------------------------------------------------------------------------------------------------

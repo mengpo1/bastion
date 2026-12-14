@@ -12,8 +12,10 @@ namespace Bastion.Simulation.Battle;
 /// permettent, sinon instantané ; retenir la meilleure chance, puis la plus faible distance, puis l'ordre canonique ;
 /// tirer ; recommencer tant qu'il a une cible et les TU d'un tir. Une chance nulle n'écarte pas une cible (mandat LOT-1W,
 /// §14). En fin d'activation, recharger s'il lui reste les TU et si sa réserve contient un chargeur plus plein que celui
-/// engagé. Choix technique contre les boucles : tout refus du moteur (rotation bloquée, rechargement impossible) termine
-/// l'activation, et chaque tir accepté consomme une cartouche, en nombre fini.
+/// engagé. Choix technique contre les boucles (mandat LOT-1W, §14) : une cible dont le tir est refusé par le contrôle
+/// réel (rotation bloquée par une unité inconnue, alors révélée par obstruction) est écartée pour le reste de
+/// l'activation, qui continue avec les autres cibles (« il continue tant qu'il a une cible ») ; un rechargement refusé
+/// arrête les tirs ; chaque tir accepté consomme une cartouche, en nombre fini. La fin d'activation suit dans tous les cas.
 /// </remarks>
 internal static class HostileController
 {
@@ -44,6 +46,7 @@ internal static class HostileController
     private static BattleState Activate(BattleState state, UnitId hostile, int turn, List<ShotReport> reports)
     {
         BattleState current = state;
+        var refused = new HashSet<UnitId>();
         while (current.Status != BattleStatus.Ended && Self(current, hostile).Condition.IsFit())
         {
             if (Self(current, hostile).Combat!.LoadedRounds == 0)
@@ -51,13 +54,13 @@ internal static class HostileController
                 ReloadResult reload = Reloading.Reload(current, hostile);
                 if (!reload.Accepted)
                 {
-                    return current;
+                    break;
                 }
 
                 current = reload.State;
             }
 
-            if (ChooseTarget(current, Self(current, hostile)) is not (UnitId target, FireMode mode))
+            if (ChooseTarget(current, Self(current, hostile), refused) is not (UnitId target, FireMode mode))
             {
                 break;
             }
@@ -66,7 +69,8 @@ internal static class HostileController
             current = shot.State;
             if (!shot.Accepted)
             {
-                return current;
+                refused.Add(target);
+                continue;
             }
 
             BattleUnit victim = current.Units.Single(unit => unit.Id == target);
@@ -93,14 +97,15 @@ internal static class HostileController
     /// <summary>
     /// Cible et mode (M8-C10) : parmi les unités du Joueur conscientes connues du camp Hostile, celles qu'un tir visé, à
     /// défaut instantané, atteindrait sur la connaissance du camp ; meilleure chance, puis plus faible distance, puis ordre
-    /// canonique. <c>null</c> sans cible.
+    /// canonique ; les cibles déjà refusées dans l'activation (<paramref name="refused"/>) sont écartées. <c>null</c> sans
+    /// cible.
     /// </summary>
-    private static (UnitId Target, FireMode Mode)? ChooseTarget(BattleState state, BattleUnit shooter)
+    private static (UnitId Target, FireMode Mode)? ChooseTarget(BattleState state, BattleUnit shooter, IReadOnlySet<UnitId> refused)
     {
         (UnitId Target, FireMode Mode, int Chance, long Distance)? best = null;
         foreach (KnownUnit known in state.ViewOf(Side.Hostile).Units)
         {
-            if (known.Side != Side.Player || !known.Condition.IsConscious())
+            if (known.Side != Side.Player || !known.Condition.IsConscious() || refused.Contains(known.Id))
             {
                 continue;
             }
