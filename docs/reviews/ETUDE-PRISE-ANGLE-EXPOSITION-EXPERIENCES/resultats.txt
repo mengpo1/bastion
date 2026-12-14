@@ -1,0 +1,107 @@
+# Code de T1 : 35b60accbdf9f2d00c3cb10e879a6a19bf85e325 ; SDK .NET : 10.0.116. L'ordre des sections suit l'ordre d'exécution de xUnit, qui peut varier.
+== R3 — perception effective (bataille réelle du moteur de T1 ; penché simulé par le seul décalage de l'œil de P3)
+(a) œil à 600 mm : H3 connu du Joueur par Sight ; tir visé : refus None, 10/18, chance 42 %
+(b) œil à 555 mm : H3 connu par Sight ; tir visé : refus NoLineOfFire
+(c) sans penché : H3 connu par personne ; tir : UnknownTarget
+(d) H3 connaît P3 redressé : tir de H3 : NoLineOfFire
+(e) riposte de H3 sur P3 penché : 2/18, chance du tir visé 7 % (chance de P3 sur H3 : 42 %)
+(f) cible connue par déclaration (M8-C14), hors de vue du tireur (vue : False) : refus None, 18/18, chance 66 %
+== R1 — volume penché (tête et épaules) : débord maximal depuis le centre de la case, murs d'arête touchés, voisins
+N droite : murs d'arête bloquants E
+N gauche : murs d'arête bloquants W
+NE droite : murs d'arête bloquants E,S
+NE gauche : murs d'arête bloquants N,W
+E droite : murs d'arête bloquants S
+E gauche : murs d'arête bloquants N
+SE droite : murs d'arête bloquants S,W
+SE gauche : murs d'arête bloquants N,E
+S droite : murs d'arête bloquants W
+S gauche : murs d'arête bloquants E
+SW droite : murs d'arête bloquants N,W
+SW gauche : murs d'arête bloquants E,S
+W droite : murs d'arête bloquants N
+W gauche : murs d'arête bloquants S
+NW droite : murs d'arête bloquants N,E
+NW gauche : murs d'arête bloquants S,W
+tête et épaules : débord maximal 750 mm (bord de case : 750)
+tête seule : débord maximal 750 mm (bord de case : 750)
+version 1 de l'étude : débord maximal 900 mm (bord de case : 750)
+couchés conscients voisins compatibles avec le corps neutre : 960 cas ; en conflit avec le haut du corps penché, en plan : 24
+== Généralité — angle sud-ouest d'un bâtiment, tireur en (7,9) face à l'est, 100 cibles debout des colonnes 10 à 19, lignes 10 à 19
+tête et épaules, Standing : visables sans penché 36 ; gagnées par le penché 51, dont vues 36, non vues hors du champ 0, non vues dans le champ au-delà de 18 m 15
+  sur les 51 gagnées : exposition moyenne de la cible 17.76/18, du tireur penché 5.10/18 ; sans riposte possible 0 ; sans point exposé dans la tranche de la tête 0 ; elles voient le tireur sans tourner 36
+  sur les 36 vues : exposition moyenne de la cible 17.67/18, du tireur penché 4.67/18
+tête et épaules, Kneeling : visables sans penché 36 ; gagnées par le penché 51, dont vues 36, non vues hors du champ 0, non vues dans le champ au-delà de 18 m 15
+  sur les 51 gagnées : exposition moyenne de la cible 17.76/18, du tireur penché 5.10/18 ; sans riposte possible 0 ; sans point exposé dans la tranche de la tête 0 ; elles voient le tireur sans tourner 36
+  sur les 36 vues : exposition moyenne de la cible 17.67/18, du tireur penché 4.67/18
+buste (moitié haute), Standing : visables sans penché 36 ; gagnées par le penché 51, dont vues 36, non vues hors du champ 0, non vues dans le champ au-delà de 18 m 15
+  sur les 51 gagnées : exposition moyenne de la cible 17.76/18, du tireur penché 6.88/18 ; sans riposte possible 0 ; sans point exposé dans la tranche de la tête 0 ; elles voient le tireur sans tourner 36
+  sur les 36 vues : exposition moyenne de la cible 17.67/18, du tireur penché 6.42/18
+== Cas A sans penché : P3 debout face à l'est, colonnes 2 à 5 de la ligne 5, puis (5,6)
+P3 en (2,5) : P3 → H3 14/18 ; H3 → P3 17/18
+P3 en (3,5) : P3 → H3 10/18 ; H3 → P3 10/18
+P3 en (4,5) : P3 → H3 0/18 ; H3 → P3 0/18
+P3 en (5,5) : P3 → H3 0/18 ; H3 → P3 0/18
+P3 en (5,6) : P3 → H3 18/18 ; H3 → P3 18/18
+== R6 — seuils du cas A : plus petit décalage L (mm) de l'œil de P3 en (5,5) face à l'est, par point de H3
+tranche 0 (z = 150), bande -1 (y = 10700) : seuil 562, analytique 562
+tranche 0 (z = 150), bande 0 (y = 10500) : seuil jamais (caisse (10,6)), analytique 577
+tranche 0 (z = 150), bande 1 (y = 10300) : seuil jamais (caisse (10,6)), analytique 593
+tranche 1 (z = 450), bande -1 (y = 10700) : seuil 562, analytique 562
+tranche 1 (z = 450), bande 0 (y = 10500) : seuil jamais (caisse (10,6)), analytique 577
+tranche 1 (z = 450), bande 1 (y = 10300) : seuil jamais (caisse (10,6)), analytique 593
+tranche 2 (z = 750), bande -1 (y = 10700) : seuil 562, analytique 562
+tranche 2 (z = 750), bande 0 (y = 10500) : seuil jamais (caisse (10,6)), analytique 577
+tranche 2 (z = 750), bande 1 (y = 10300) : seuil jamais (caisse (10,6)), analytique 593
+tranche 3 (z = 1050), bande -1 (y = 10700) : seuil 562, analytique 562
+tranche 3 (z = 1050), bande 0 (y = 10500) : seuil jamais (caisse (10,6)), analytique 577
+tranche 3 (z = 1050), bande 1 (y = 10300) : seuil jamais (caisse (10,6)), analytique 593
+tranche 4 (z = 1350), bande -1 (y = 10700) : seuil 562, analytique 562
+tranche 4 (z = 1350), bande 0 (y = 10500) : seuil 577, analytique 577
+tranche 4 (z = 1350), bande 1 (y = 10300) : seuil 593, analytique 593
+tranche 5 (z = 1650), bande -1 (y = 10700) : seuil 562, analytique 562
+tranche 5 (z = 1650), bande 0 (y = 10500) : seuil 577, analytique 577
+tranche 5 (z = 1650), bande 1 (y = 10300) : seuil 593, analytique 593
+L = 547 : exposition de H3 0/18 ; P3 voit H3 : False
+L = 548 : exposition de H3 0/18 ; P3 voit H3 : True
+L = 561 : exposition de H3 0/18 ; P3 voit H3 : True
+L = 562 : exposition de H3 6/18 ; P3 voit H3 : True
+L = 576 : exposition de H3 6/18 ; P3 voit H3 : True
+L = 577 : exposition de H3 8/18 ; P3 voit H3 : True
+L = 592 : exposition de H3 8/18 ; P3 voit H3 : True
+L = 593 : exposition de H3 10/18 ; P3 voit H3 : True
+L = 600 : exposition de H3 10/18 ; P3 voit H3 : True
+L = 750 : exposition de H3 10/18 ; P3 voit H3 : True
+L = 548 : points visés de H3 visibles : (17700 ; 10800 ; 1800)
+== R1 / cas C — P3 (5,5) face à l'est penché à droite (sud) contre H3 (12,7) face à l'ouest
+Standing, tête et épaules : P3 → H3 10/18, P3 voit H3 True ; H3 → P3 2/18, H3 voit P3 True
+Standing, tête seule : P3 → H3 10/18, P3 voit H3 True ; H3 → P3 2/18, H3 voit P3 True
+Standing, buste (moitié haute) : P3 → H3 10/18, P3 voit H3 True ; H3 → P3 3/18, H3 voit P3 True
+Standing, version 1 de l'étude : P3 → H3 10/18, P3 voit H3 True ; H3 → P3 4/18, H3 voit P3 True
+Kneeling, tête et épaules : P3 → H3 8/18, P3 voit H3 True ; H3 → P3 2/18, H3 voit P3 True
+Kneeling, tête seule : P3 → H3 8/18, P3 voit H3 True ; H3 → P3 2/18, H3 voit P3 True
+Kneeling, buste (moitié haute) : P3 → H3 8/18, P3 voit H3 True ; H3 → P3 3/18, H3 voit P3 True
+Kneeling, version 1 de l'étude : P3 → H3 8/18, P3 voit H3 True ; H3 → P3 4/18, H3 voit P3 True
+== R6 — cas B : P4 (1,7) face à l'est derrière la caisse (2,7) de 1 300 mm, contre H3 (12,7) debout face à l'ouest
+à genou : P4 → H3 0/18 ; H3 → P4 0/18 — debout : P4 → H3 18/18 ; H3 → P4 6/18
+à genou penché à droite : P4 → H3 0/18 ; H3 → P4 0/18
+à genou penché à gauche : P4 → H3 0/18 ; H3 → P4 0/18
+œil à 1200 mm : P4 → H3 0/18
+œil à 1300 mm : P4 → H3 6/18
+œil à 1350 mm : P4 → H3 9/18
+œil à 1400 mm : P4 → H3 12/18
+œil à 1500 mm : P4 → H3 18/18
+== R6 — muret du potager (cases (12..15,2), 1 000 mm), carte originale de la touche 0
+soldat (13,1) face au sud Standing / Hostile (14,5) face au nord Standing : soldat → Hostile 18/18 ; Hostile → soldat 9/18
+soldat (13,1) face au sud Standing / Hostile (14,5) face au nord Kneeling : soldat → Hostile 18/18 ; Hostile → soldat 9/18
+soldat (13,1) face au sud Standing / Hostile (14,5) face au nord Prone : soldat → Hostile 18/18 ; Hostile → soldat 3/18
+soldat (13,1) face au sud Kneeling / Hostile (14,5) face au nord Standing : soldat → Hostile 9/18 ; Hostile → soldat 3/18
+soldat (13,1) face au sud Kneeling / Hostile (14,5) face au nord Kneeling : soldat → Hostile 3/18 ; Hostile → soldat 3/18
+soldat (13,1) face au sud Kneeling / Hostile (14,5) face au nord Prone : soldat → Hostile 0/18 ; Hostile → soldat 0/18
+soldat (13,1) face au sud Prone / Hostile (14,5) face au nord Standing : soldat → Hostile 0/18 ; Hostile → soldat 0/18
+soldat (13,1) face au sud Prone / Hostile (14,5) face au nord Kneeling : soldat → Hostile 0/18 ; Hostile → soldat 0/18
+soldat (13,1) face au sud Prone / Hostile (14,5) face au nord Prone : soldat → Hostile 0/18 ; Hostile → soldat 0/18
+== R2 — rotation en penché : rayon des coins du haut du corps autour du pivot (centre de la case)
+tête et épaules : rayon² maximal 652500 mm² (bord de case orthogonal : 750² = 562500) ; côté intérieur de la boîte à 150 mm du pivot
+tête seule : rayon² maximal 652500 mm² (bord de case orthogonal : 750² = 562500) ; côté intérieur de la boîte à 450 mm du pivot
+# Synthèse de dotnet test : Passed!  - Failed:     0, Passed:     8, Skipped:     0, Total:     8

@@ -1,5 +1,7 @@
 # Annexe — Mesures de l'étude « Prise d'angle et exposition tactique »
 
+> **Annexe de la version 1, remplacée.** Les mesures de référence sont désormais celles de la version 2 : `ETUDE-PRISE-ANGLE-EXPOSITION-EXPERIENCES/` (assertions reproductibles, `run.sh`, `resultats.txt`). Les écarts de la version 1 (seuils tronqués, volume de réciprocité sortant de la case) sont décrits au §14 de l'étude. Cette annexe est conservée pour la traçabilité.
+
 Annexe de `ETUDE-PRISE-ANGLE-EXPOSITION.md`. Mesures exactes faites avec le noyau de Bastion de la PR nº 49 (commit `35b60ac`), dans un arbre de travail séparé, par un test jetable qui n'est pas versionné dans le dépôt. Le code est reproduit ici pour permettre de refaire les mesures ; il n'ajoute aucune règle.
 
 ## Commande
