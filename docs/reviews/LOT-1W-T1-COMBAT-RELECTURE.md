@@ -309,3 +309,13 @@ Aucun ne demande de modifier une règle ; ils éclairent les comportements du §
   - dans le scénario livré, le camp Hostile ne peut acquérir aucune connaissance par obstruction : ses rotations debout ne sont jamais bloquées, et il ne marche ni ne change de posture ;
   - le camp du Joueur, lui, peut en acquérir par un pas, une rotation ou une posture bloqués par un Hostile caché. Elle dure jusqu'au pas du révélateur, et indéfiniment s'il meurt. Les Hostiles étant immobiles en T1, elle reste exacte ;
   - la question deviendra sensible en T2, avec des unités mobiles des deux côtés.
+
+## 6. Suites données (ajout du coordinateur, hors relecture)
+
+Section ajoutée après la relecture par le coordinateur du lot ; elle ne fait pas partie des constats du relecteur et n'en vaut pas confirmation.
+
+- **M-1** : corrigé au commit `d161994`. L'ensemble des cibles refusées est supprimé. Après un tir refusé par le contrôle réel, si le refus a révélé une unité au camp Hostile, la décision est reprise sur cette connaissance accrue ; sinon les tirs s'arrêtent. Le nombre de refus d'une activation reste borné par le nombre d'unités. Nouveau test d'acceptation sur le cas du relecteur : `CombatHostileAcceptanceTests.ARefusedShot_TheSameTargetIsRetriedInTheOtherSenseOnceTheBlockerIsRevealed` (rotation antihoraire vers NO, deux tirs visés sur P1, N1 révélé, 9 TU, deux tirages). Commentaire du test `ARefusedShot_DoesNotEndTheActivation_TheRevealedTargetIsShot` mis à jour.
+- **m-1** : corrigé au même commit. L'aperçu rendu avec l'ordre convertit la rotation connue bloquée en refus `Blocked`, comme `PreviewShot`. Test : `CombatOrderAcceptanceTests.KnownBlockedRotation_ThePreviewOfTheOrderMatchesThePreview`.
+- **m-2** : captures régénérées depuis le commit final pour le rapport de lot.
+- **m-3** : tests ajoutés au même commit : `CombatOrderAcceptanceTests.EncounterDuringTheShotRotation_IsRestitutedOverTheWholeOrder` (corps rencontré puis quitté : disparition restituée ; corps rencontré et toujours au contact : connu par contact, sans disparition).
+- Les deux comportements à observer (§5) sont signalés au propriétaire sans modification des règles.
