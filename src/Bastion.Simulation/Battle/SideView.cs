@@ -40,6 +40,13 @@ public enum KnowledgeBasis
     /// jamais par une sélection, une fin de phase ou un changement de tour.
     /// </summary>
     Sight,
+
+    /// <summary>
+    /// Révélation par le tir (<c>MEC-0008</c>, M8-C09) : l'unité a tiré sur une unité du camp observateur, touché ou
+    /// manqué ; la source dure jusqu'à son premier pas exécuté et accepté, sa mort, ou la clôture de la première phase
+    /// complète du camp observateur qui commence après le tir. Scénarios de combat seulement.
+    /// </summary>
+    Shot,
 }
 
 /// <summary>
@@ -48,6 +55,10 @@ public enum KnowledgeBasis
 /// <paramref name="Bases"/> liste la ou les sources de cette connaissance.
 /// </summary>
 /// <param name="Profile">Profil du type (MEC-0007), donné seulement pour les unités du camp observateur qui en ont un.</param>
+/// <param name="Combat">
+/// Caractéristiques, santé et munitions (<c>MEC-0008</c>, M8-C01, M8-C02), données seulement pour les unités du camp
+/// observateur qui en ont, comme les ressources ; jamais pour une unité d'un autre camp.
+/// </param>
 /// <param name="ForwardOffsetMm">
 /// Ancrage du volume (A1) : décalage signé, en millimètres, du centre du volume par rapport au centre de la case, le long
 /// de la face (négatif vers l'arrière) ; −750 pour un couché ancré par la tête, 0 pour un volume centré. Donné pour toute
@@ -66,7 +77,8 @@ public sealed record KnownUnit(
     UnitResources? Resources,
     IReadOnlyList<KnowledgeBasis> Bases,
     UnitProfile? Profile = null,
-    int ForwardOffsetMm = 0);
+    int ForwardOffsetMm = 0,
+    Combatant? Combat = null);
 
 /// <summary>
 /// Vue d'un camp (M6-C08) : la carte entière, connue de tous (B-7), et les unités que ce camp connaît, dans l'ordre

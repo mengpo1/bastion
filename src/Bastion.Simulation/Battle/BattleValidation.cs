@@ -55,6 +55,7 @@ internal static class BattleValidation
         CheckUnknownTerrain(unknownTerrain, errors);
         CheckDeclarations(units, declarations, errors);
         CheckRelations(relations, errors);
+        CheckCombat(scenario.Combat, units, errors);
 
         if (errors.Count > 0)
         {
@@ -66,7 +67,16 @@ internal static class BattleValidation
         var orderedDeclarations = new ValueList<DeclaredKnowledge>(
             declarations.OrderBy(declaration => declaration.Observer).ThenBy(declaration => declaration.Unit));
         var state = new BattleState(
-            map, relations, battleUnits, orderedDeclarations, scenario.MovementRules, 1, Side.Player, BattleStatus.Created, null);
+            map,
+            relations,
+            battleUnits,
+            orderedDeclarations,
+            scenario.MovementRules,
+            1,
+            Side.Player,
+            BattleStatus.Created,
+            null,
+            scenario.Combat is CombatSettings combat ? CombatState.Start(combat) : null);
         return new BattleCreation(state, new ValueList<BattleSetupError>([]));
     }
 
@@ -437,6 +447,144 @@ internal static class BattleValidation
                     new ValueList<UnitId>([])));
             }
         }
+    }
+
+    /// <summary>
+    /// Données de combat (<c>MEC-0008</c> ; mandat LOT-1W, §6, §7 et §15). Hors scénario de combat, toute donnée de combat
+    /// d'une unité ou de son profil est une erreur <see cref="BattleSetupErrorCode.InvalidCombatData"/>. Dans un scénario de
+    /// combat : tables de six entrées positives ou nulles ; pour chaque unité qui en porte, arme et points de vie du profil,
+    /// caractéristiques de 1 à 6, points de vie de 1 au maximum (0 admis pour une unité morte), cartouches de 0 à la
+    /// capacité, chargeurs de réserve de 1 à la capacité ; chaque unité consciente du Joueur ou Hostile doit porter des
+    /// données complètes, unité et profil (<see cref="BattleSetupErrorCode.MissingCombatData"/>) ; chacun de ces deux camps
+    /// doit avoir au moins un combattant apte (<see cref="BattleSetupErrorCode.NoFitCombatant"/>).
+    /// </summary>
+    private static void CheckCombat(CombatSettings? settings, IReadOnlyList<BattleUnitSetup> units, List<BattleSetupError> errors)
+    {
+        if (settings is null)
+        {
+            foreach (BattleUnitSetup unit in units.Where(unit => unit.Combat is not null || unit.Profile?.Combat is not null))
+            {
+                errors.Add(Error(
+                    BattleSetupErrorCode.InvalidCombatData,
+                    $"Unité « {unit.Id} » : données de combat hors d'un scénario de combat ; le scénario ne porte pas de réglages de combat.",
+                    unit.Id));
+            }
+
+            return;
+        }
+
+        CombatTables tables = settings.Tables ?? throw new ArgumentNullException("scenario", "Les réglages de combat doivent donner des tables.");
+        if (tables.BaseAccuracy is null || tables.DistanceLossHalfPoints is null)
+        {
+            throw new ArgumentNullException("scenario", "Les tables de combat ne doivent pas être nulles.");
+        }
+
+        if (tables.BaseAccuracy.Count != CombatTables.Entries || tables.DistanceLossHalfPoints.Count != CombatTables.Entries
+            || tables.BaseAccuracy.Any(value => value < 0) || tables.DistanceLossHalfPoints.Any(value => value < 0))
+        {
+            errors.Add(new BattleSetupError(
+                BattleSetupErrorCode.InvalidCombatData,
+                $"Tables de combat invalides : {CombatTables.Entries} valeurs positives ou nulles attendues pour la précision de base et pour la pente de la perte.",
+                new ValueList<UnitId>([])));
+        }
+
+        foreach (BattleUnitSetup unit in units)
+        {
+            bool conscious = Enum.IsDefined(unit.Condition) && unit.Condition.IsConscious();
+            bool fighter = Enum.IsDefined(unit.Side) && unit.Side != Side.Neutral;
+            CombatProfile? profile = unit.Profile?.Combat;
+            if (unit.Combat is null || profile is null)
+            {
+                if (conscious && fighter)
+                {
+                    errors.Add(Error(
+                        BattleSetupErrorCode.MissingCombatData,
+                        $"Unité « {unit.Id} » : dans un scénario de combat, une unité consciente du Joueur ou Hostile porte des données de "
+                        + "combat (caractéristiques, santé et munitions) et un profil doté d'une arme et de points de vie.",
+                        unit.Id));
+                }
+                else if (unit.Combat is not null)
+                {
+                    errors.Add(Error(
+                        BattleSetupErrorCode.MissingCombatData,
+                        $"Unité « {unit.Id} » : données de combat sans profil doté d'une arme et de points de vie.",
+                        unit.Id));
+                }
+
+                continue;
+            }
+
+            List<string> defects = CombatDefects(unit, profile, conscious);
+            if (defects.Count > 0)
+            {
+                errors.Add(Error(
+                    BattleSetupErrorCode.InvalidCombatData,
+                    $"Unité « {unit.Id} » : données de combat invalides : {string.Join(" ; ", defects)}.",
+                    unit.Id));
+            }
+        }
+
+        foreach (Side side in new[] { Side.Player, Side.Hostile })
+        {
+            bool fit = units.Any(unit => unit.Side == side && unit.Condition == UnitCondition.ConsciousFit
+                && unit.Combat is not null && unit.Profile?.Combat is not null);
+            if (!fit)
+            {
+                errors.Add(new BattleSetupError(
+                    BattleSetupErrorCode.NoFitCombatant,
+                    $"Scénario de combat sans combattant apte dans le camp {BattleRules.Label(side)}.",
+                    new ValueList<UnitId>([])));
+            }
+        }
+    }
+
+    private static List<string> CombatDefects(BattleUnitSetup unit, CombatProfile profile, bool conscious)
+    {
+        var defects = new List<string>();
+        Weapon? weapon = profile.Weapon;
+        if (weapon is null || weapon.Snap is null || weapon.Aimed is null)
+        {
+            throw new ArgumentException($"Le profil de l'unité « {unit.Id} » doit donner une arme et ses deux modes.", "scenario");
+        }
+
+        if (unit.Combat!.SpareMagazines is null)
+        {
+            throw new ArgumentException($"L'unité « {unit.Id} » doit donner la liste de ses chargeurs de réserve.", "scenario");
+        }
+
+        if (profile.MaxHitPoints < 1)
+        {
+            defects.Add($"points de vie maximaux {profile.MaxHitPoints} (au moins 1 attendu)");
+        }
+
+        if (string.IsNullOrWhiteSpace(weapon.Name) || weapon.Power < 0 || weapon.Snap.TuCost < 0 || weapon.Aimed.TuCost < 0
+            || weapon.EffectiveRangeCells < 0 || weapon.MaximumRangeCells < 1 || weapon.EffectiveRangeCells > weapon.MaximumRangeCells
+            || weapon.MagazineCapacity < 1 || weapon.ReloadTu < 0)
+        {
+            defects.Add($"arme « {weapon.Name} » invalide (nom non vide, puissance et coûts positifs ou nuls, portée efficace de 0 à la "
+                + "portée maximale, portée maximale et capacité d'au moins 1 attendus)");
+        }
+
+        Combatant combat = unit.Combat;
+        if (combat.Dexterity is < 1 or > CombatTables.Entries || combat.Perception is < 1 or > CombatTables.Entries)
+        {
+            defects.Add($"Dextérité {combat.Dexterity} et Perception {combat.Perception} (de 1 à {CombatTables.Entries} attendues)");
+        }
+
+        int minimum = conscious ? 1 : 0;
+        if (combat.HitPoints < minimum || combat.HitPoints > profile.MaxHitPoints)
+        {
+            defects.Add($"points de vie {combat.HitPoints} (de {minimum} à {profile.MaxHitPoints} attendus)");
+        }
+
+        if (combat.LoadedRounds < 0 || combat.LoadedRounds > weapon.MagazineCapacity
+            || combat.SpareMagazines.Any(rounds => rounds < 1 || rounds > weapon.MagazineCapacity))
+        {
+            defects.Add($"munitions invalides (chargeur engagé de 0 à {weapon.MagazineCapacity} cartouches, chargeurs de réserve de 1 à "
+                + $"{weapon.MagazineCapacity} attendus)");
+        }
+
+        return defects;
     }
 
     private static BattleSetupError Error(BattleSetupErrorCode code, string message, UnitId unit) =>
