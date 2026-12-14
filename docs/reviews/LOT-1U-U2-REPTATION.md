@@ -85,6 +85,33 @@ Les sabotages ont été faits dans des copies jetables ; le moteur publié n'en 
 
 Aucune décision fonctionnelle n'est requise pour publier U2. À l'essai : lisibilité du volume final prévu, affichage des cases d'un couché en cap diagonal (r5), formulation du refus quand les jambes ne tiennent pas.
 
+## Validation du propriétaire et clôture U2
+
+Validation manuelle du propriétaire, le 14 décembre 2026, sur la PR nº 47 (commit `ccc6aaa58e168763a428a1e7b8a372a0393d341e`) :
+
+| Critère | Résultat déclaré par le propriétaire |
+|---|---|
+| Reptation dans les différentes directions | Satisfaisant |
+| Conservation de l'orientation | Satisfaisant |
+| Collisions et refus liés aux jambes | Satisfaisant |
+| Interruption et perception | Satisfaisant |
+| Lisibilité du volume final prévu | Satisfaisant |
+| Affichage de l'emprise diagonale | Satisfaisant |
+| Ergonomie générale et fluidité | Satisfaisant |
+
+Observations : aucune. Cet essai manuel est distinct des contrôles headless et des captures sous Xvfb des agents.
+
+Décisions explicites de clôture du propriétaire :
+
+- Archiver la validation manuelle U2.
+- Conserver l'affichage actuel de l'emprise diagonale.
+- Conserver le message de refus générique lorsque les jambes sont bloquées.
+- Autoriser la fusion de la PR nº 47 après archivage et réussite de la CI.
+- Autoriser l'annotation définitive de l'état d'implémentation de `MEC-0009` après fusion.
+- Autoriser la fusion documentaire de la PR nº 46, sans acceptation implicite de ses propositions de combat.
+
+Cette annotation clôt les points soumis au propriétaire ci-dessus. Elle ne modifie aucun comportement du moteur, du client ou des tests. La fusion U2 et l'annotation définitive du registre restent conditionnées aux contrôles et opérations autorisés.
+
 ## Procédure de validation manuelle (client, touche 0)
 
 Ouvrir la bataille (touche 5 du prototype), puis la touche 0. Touche R avant chaque cas. Valeurs certifiées par `CrawlScenarioTests` (moteur et oracle d'observation). « Restant » : TU et énergie.
