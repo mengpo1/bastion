@@ -3432,6 +3432,8 @@ internal static class BattleSmokeTest
         // Aperçu de l'ordre de marche (LOT-1U, tranche U1, M9-C07, critères U1 de la fiche MEC-0009) : survoler une case de la
         // zone de l'unité sélectionnée montre le trajet, le coût, les ressources restantes, l'orientation finale et le mode ;
         // tout est égal à BattleRules.PreviewWalk, puis au résultat de l'ordre que le clic exécute ; le survol ne change rien.
+        // Volume final prévu relevé au dessin du dernier survol : il n'existe que pour la reptation (U2).
+        CrawlVolumeMark? shownVolume = null;
         async Task<(WalkPreview? Shown, string Text, IReadOnlyList<GridPosition> Route, (Direction Facing, Vector2 Arrow)? Arrow)> PreviewAt(
             GridPosition cell, string capture)
         {
@@ -3439,6 +3441,7 @@ internal static class BattleSmokeTest
             Move(root, Aim(scene, cell));
             await settle(capture);
             Watch(capture);
+            shownVolume = scene.PreviewVolume;
             return (scene.Preview, scene.PreviewText, scene.PreviewRoute, scene.PreviewArrow);
         }
 
@@ -3458,7 +3461,8 @@ internal static class BattleSmokeTest
             && shown.Arrow is { } arrow && arrow.Facing == expected.FinalOrientation && Mathf.Abs(arrow.Arrow.Length() - 1f) < 0.001f;
 
         // Aucune trace d'aperçu : ni sa valeur, ni son cartouche, ni son trait, ni sa flèche.
-        bool NoPreview() => scene.Preview is null && scene.PreviewText.Length == 0 && scene.PreviewRoute.Count == 0 && scene.PreviewArrow is null;
+        bool NoPreview() => scene.Preview is null && scene.PreviewText.Length == 0 && scene.PreviewRoute.Count == 0 && scene.PreviewArrow is null
+            && scene.PreviewVolume is null;
 
         // P3, debout : un trajet en L (deux pas diagonaux) vers (4,3), égal à l'aperçu du moteur ; le survol ne change rien.
         await Restart("observation-apercu-r");
@@ -3469,7 +3473,7 @@ internal static class BattleSmokeTest
         var previewCell = new GridPosition(4, 3);
         WalkPreview expectedP3 = BattleRules.PreviewWalk(beforePreview, p3, previewCell);
         var shownP3 = await PreviewAt(previewCell, "observation-apercu-p3-survol");
-        bool p3Matches = PreviewMatches(expectedP3, shownP3);
+        bool p3Matches = PreviewMatches(expectedP3, shownP3) && shownVolume is null;
         bool p3Cached = ReferenceEquals(scene.Preview, shownP3.Shown);
         bool p3Quiet = ReferenceEquals(scene.State, beforePreview) && scene.LastWalk is null && scene.LastAction is null && scene.Trace.Count == 0
             && scene.LastResult == beforePreviewMessage && scene.Journal.Count == beforePreviewJournal && scene.Selected == p3 && !scene.Replaying;
@@ -3493,10 +3497,10 @@ internal static class BattleSmokeTest
         WalkPreview expectedOne = BattleRules.PreviewWalk(kneelingBefore, p4, oneStep);
         WalkPreview expectedDiagonal = BattleRules.PreviewWalk(kneelingBefore, p4, diagonalStep);
         var shownDiagonal = await PreviewAt(diagonalStep, "observation-apercu-p4-diagonale");
-        bool diagonalMatches = PreviewMatches(expectedDiagonal, shownDiagonal) && expectedDiagonal.Path!.Steps.Count == 1
+        bool diagonalMatches = PreviewMatches(expectedDiagonal, shownDiagonal) && shownVolume is null && expectedDiagonal.Path!.Steps.Count == 1
             && expectedDiagonal.Path.Tu == 9 && expectedDiagonal.Path.Energy == 5 && expectedDiagonal.Route.Count == 3;
         var shownOne = await PreviewAt(oneStep, "observation-apercu-p4-un-pas");
-        bool oneMatches = PreviewMatches(expectedOne, shownOne) && expectedOne.Mode == LocomotionMode.LowWalk && expectedOne.Posture == Posture.Kneeling
+        bool oneMatches = PreviewMatches(expectedOne, shownOne) && shownVolume is null && expectedOne.Mode == LocomotionMode.LowWalk && expectedOne.Posture == Posture.Kneeling
             && expectedOne.Path!.Steps.SequenceEqual([Direction.S]) && expectedOne.Path.Tu == 6 && expectedOne.Path.Energy == 3
             && expectedOne.FinalOrientation == Direction.S && shownOne.Text.StartsWith("marche basse (agenouillée) : 1 pas\n", StringComparison.Ordinal)
             && scene.HudText.Contains("  mode de déplacement : marche basse (agenouillée)\n", StringComparison.Ordinal);
@@ -3513,8 +3517,12 @@ internal static class BattleSmokeTest
         check(previewP4Picked && diagonalMatches && oneMatches && p4Quiet && noAutoStand && previewClearedInReplay && NoPreview(),
             $"aperçu de P4, agenouillé : (2,8) « {shownDiagonal.Text.Replace("\n", " ; ", StringComparison.Ordinal)} » ; (1,8) « {shownOne.Text.Replace("\n", " ; ", StringComparison.Ordinal)} », égaux à BattleRules.PreviewWalk, panneau « mode de déplacement : marche basse (agenouillée) » ; l'ordre vers (1,8) a le même chemin, 6 TU et 3 d'énergie, P4 en (1,8) face S, 54 TU, 97 d'énergie, toujours agenouillé (aucun redressement automatique) ({lowWalk.Message})");
 
-        // Pas d'aperçu hors de la zone, en mode « orienter vers une case », sans unité sélectionnée ; une unité couchée est
-        // refusée (NotStanding, sans barème) : pas d'aperçu et son message de refus actuel.
+        // Pas d'aperçu hors de la zone, en mode « orienter vers une case », sans unité sélectionnée. Adapté au barème de
+        // reptation du profil de la touche 0 (LOT-1U U2, M9-C03, M9-C06) : une unité couchée de ce profil (ici P1) n'est plus
+        // refusée NotStanding ; l'intention du contrôle reste, aucun redressement automatique (la posture est toujours
+        // « couchée » après l'ordre) et le message de l'ordre est celui du moteur ; l'aperçu, jadis absent, est désormais celui
+        // de la reptation, égal au moteur (détail dans le contrôle de la reptation plus bas). Les refus NotStanding des profils
+        // sans barème (touches 5 à 9) sont inchangés (contrôles de la bataille principale et de l'essai 7).
         await Restart("observation-apercu-r3");
         bool previewOutPicked = await Pick(p3, "observation-apercu-hors-zone-p3");
         var farCell = new GridPosition(15, 11);
@@ -3539,16 +3547,147 @@ internal static class BattleSmokeTest
             () => PressKey(root, Key.C, Key.C), "observation-apercu-p1-couche");
         BattleState proneState = scene.State;
         var proneTarget = new GridPosition(2, 1);
-        WalkResult proneRefused = BattleRules.OrderWalk(proneState, p1, proneTarget);
-        await PreviewAt(proneTarget, "observation-apercu-couche");
-        bool proneNone = lyingDown.Accepted && lyingDownSame && scene.Zone is { Refusal: BattleCommandRefusal.NotStanding } && NoPreview()
-            && BattleRules.PreviewWalk(proneState, p1, proneTarget).Refusal == BattleCommandRefusal.NotStanding;
-        Click(root, Aim(scene, proneTarget));
-        await settle("observation-apercu-couche-refus");
-        bool proneRefusal = proneRefused.Refusal == BattleCommandRefusal.NotStanding && ReferenceEquals(scene.State, proneState)
-            && scene.LastResult == proneRefused.Message && scene.View.Units.Single(unit => unit.Id == p1).Posture == Posture.Prone && NoPreview();
-        check(previewOutPicked && outsideNone && shownBeforeOrient && orientNone && backAfterOrient && deselectedNone && previewProneSelected && proneNone && proneRefusal,
-            $"aucun aperçu hors de la zone ({farCell}), en mode « orienter vers une case » (il revient à Échap), sans unité sélectionnée ; P1, couché : zone refusée, aucun aperçu, ordre refusé NotStanding sans redressement (« {scene.LastResult} »)");
+        WalkPreview expectedProne = BattleRules.PreviewWalk(proneState, p1, proneTarget);
+        var shownProne = await PreviewAt(proneTarget, "observation-apercu-couche");
+        bool crawlShown = lyingDown.Accepted && lyingDownSame && scene.Zone is { Accepted: true, Mode: LocomotionMode.Crawl } && PreviewMatches(expectedProne, shownProne)
+            && expectedProne.Mode == LocomotionMode.Crawl && expectedProne.Posture == Posture.Prone && shownVolume is not null;
+        (WalkResult proneOrdered, _) = await WalkTo(p1, proneTarget, "observation-apercu-couche-ordre");
+        KnownUnit crawled = scene.View.Units.Single(unit => unit.Id == p1);
+        bool proneOrder = proneOrdered.Accepted && scene.LastResult == proneOrdered.Message && crawled.Posture == Posture.Prone && crawled.Position == proneTarget
+            && crawled.Orientation == Direction.E && IsAt(scene, p1, proneTarget, Direction.E, expectedProne.TuRemaining, expectedProne.EnergyRemaining) && NoPreview();
+        check(previewOutPicked && outsideNone && shownBeforeOrient && orientNone && backAfterOrient && deselectedNone && previewProneSelected && crawlShown && proneOrder,
+            $"aucun aperçu hors de la zone ({farCell}), en mode « orienter vers une case » (il revient à Échap), sans unité sélectionnée ; P1, couché : zone en reptation, aperçu « {shownProne.Text.Replace("\n", " ; ", StringComparison.Ordinal)} » égal au moteur, ordre de reptation exécuté sans redressement ni rotation (« {scene.LastResult} »)");
+
+        // Reptation (LOT-1U, tranche U2, M9-C03, M9-C06, critères U2 de la fiche MEC-0009) : P3, couchée en (2,5) face N (touche
+        // 0), a une zone atteignable en mode « reptation » ; survoler une case en montre l'aperçu (trajet, coût, ressources
+        // restantes, orientation conservée, flèche) et le volume final prévu (centre, orientation, cases, face), tout égal à
+        // BattleRules.PreviewWalk, puis à l'ordre que le clic exécute ; le survol ne change rien. Le recul se vise par la case
+        // des jambes, en mode terrain (bouton) ou avec Alt ; en mode normal, la silhouette garde la sélection (arbitrage M2).
+        await Restart("reptation-r");
+        bool crawlPicked = await Pick(p3, "reptation-p3");
+        (UnitActionResult crawlLying, bool crawlLyingSame) = await Act(state => BattleRules.ChangePosture(state, p3, Posture.Prone),
+            () => PressKey(root, Key.C, Key.C), "reptation-p3-couche");
+        async Task PressTerrainButtonAt(string capture)
+        {
+            Vector2 buttonCenter = ui.TerrainButton.GetGlobalRect().GetCenter();
+            Move(root, buttonCenter);
+            Click(root, buttonCenter);
+            await settle(capture);
+        }
+
+        KnownUnit CrawlerNow() => scene.View.Units.Single(unit => unit.Id == p3);
+        int cellMm = scene.View.Map.CellWidthMm;
+        BattleState crawlBefore = scene.State;
+        var crawlHead = new GridPosition(2, 5);
+        var crawlAhead = new GridPosition(2, 4);
+        ReachableZone crawlZone = BattleRules.ComputeReachableZone(crawlBefore, p3);
+        bool crawlStart = crawlPicked && crawlLyingSame && crawlLying.Accepted && CrawlerNow().Posture == Posture.Prone
+            && IsAt(scene, p3, crawlHead, Direction.N, 52, 100);
+        bool crawlZoneShown = scene.Zone is { Accepted: true, Mode: LocomotionMode.Crawl } shownZone && crawlZone.Mode == LocomotionMode.Crawl
+            && crawlZone.Cells.Count > 0 && shownZone.Cells.SequenceEqual(crawlZone.Cells) && shownZone.Contains(crawlAhead)
+            && scene.HudText.Contains("  mode de déplacement : reptation (couchée)\n", StringComparison.Ordinal);
+
+        // Volume final prévu, comparé au moteur : centre (en clair : 750 mm derrière le centre de la case d'arrivée, le long de
+        // la face), orientation, sommets de l'emprise de 1 800 × 600, cases et tête (à la case d'arrivée, bout avant du corps).
+        (bool Ok, string Text) VolumeMatches(WalkPreview expected, Direction facing, GridPosition head, GridPosition legs)
+        {
+            Vector2 headCenter = scene.Projection.CellCenterMm(head);
+            Vector2 center = LyingSurvey.AnchoredCenter(headCenter, facing);
+            GroundPoint? engine = expected.FinalBodyCenter;
+            bool engineSame = engine is { } point && new Vector2((float)point.XMm + (cellMm / 2f), (float)point.YMm + (cellMm / 2f)).DistanceTo(center) < 0.5f;
+            bool ok = shownVolume is { } mark && engineSame && mark.Facing == facing && mark.Facing == expected.FinalOrientation
+                && mark.CenterMm.DistanceTo(center) < 0.5f
+                && LyingSurvey.SameCorners(mark.CornersMm, LyingSurvey.Corners(center, facing, LyingSurvey.LengthMm / 2f, LyingSurvey.WidthMm / 2f))
+                && mark.Cells.SequenceEqual(expected.FinalCells) && mark.Cells.SequenceEqual([head, legs])
+                && mark.HeadMm.DistanceTo(headCenter) < 0.5f;
+            return (ok, shownVolume is { } shown
+                ? $"volume prévu : centre {LyingSurvey.Offsets([shown.CenterMm], headCenter)} de la case d'arrivée (attendu {LyingSurvey.Offsets([center], headCenter)}), face {shown.Facing}, sommets relatifs au centre {LyingSurvey.Offsets(shown.CornersMm, shown.CenterMm)}, cases {CellsText(shown.Cells)} (attendues {head} puis {legs}), tête à {LyingSurvey.Offsets([shown.HeadMm], headCenter)} du centre de la case d'arrivée"
+                : "aucun volume prévu");
+        }
+
+        // Aperçu en avant, vers (2,4) : un pas vers la face, 8 TU et 4 d'énergie (barème du profil), orientation conservée.
+        WalkPreview expectedAhead = BattleRules.PreviewWalk(crawlBefore, p3, crawlAhead);
+        var shownAhead = await PreviewAt(crawlAhead, "reptation-apercu-avant");
+        (bool aheadVolumeOk, string aheadVolumeText) = VolumeMatches(expectedAhead, Direction.N, crawlAhead, crawlHead);
+        bool aheadMatches = PreviewMatches(expectedAhead, shownAhead) && expectedAhead.Mode == LocomotionMode.Crawl && expectedAhead.Posture == Posture.Prone
+            && expectedAhead.Path!.Steps.SequenceEqual([Direction.N]) && expectedAhead.Path.Tu == 8 && expectedAhead.Path.Energy == 4
+            && expectedAhead.FinalOrientation == Direction.N && expectedAhead.TuRemaining == 44 && expectedAhead.EnergyRemaining == 96
+            && shownAhead.Text.StartsWith("reptation (couchée) : 1 pas\n", StringComparison.Ordinal)
+            && shownAhead.Text.Contains("Orientation finale : N (conservée)", StringComparison.Ordinal)
+            && scene.HudText.Contains("  mode de déplacement : reptation (couchée)\n", StringComparison.Ordinal);
+        bool aheadQuiet = ReferenceEquals(scene.State, crawlBefore) && scene.LastWalk is null && scene.Trace.Count == 0 && !scene.Replaying && scene.Selected == p3;
+        previewClearedInReplay = true;
+        (WalkResult aheadOrdered, _) = await WalkTo(p3, crawlAhead, "reptation-ordre-avant");
+        KnownUnit crawlerAhead = CrawlerNow();
+        bool aheadExecuted = aheadOrdered.Accepted && aheadOrdered.Order!.Path!.Steps.SequenceEqual(expectedAhead.Path!.Steps)
+            && aheadOrdered.Order.Path.Tu == expectedAhead.Path.Tu && aheadOrdered.Order.Path.Energy == expectedAhead.Path.Energy
+            && IsAt(scene, p3, crawlAhead, Direction.N, expectedAhead.TuRemaining, expectedAhead.EnergyRemaining) && crawlerAhead.Posture == Posture.Prone
+            && scene.Trace.SequenceEqual(expectedAhead.Route) && BattleRules.BodyCenter(crawlerAhead, cellMm) == expectedAhead.FinalBodyCenter
+            && BattleRules.UnitCells(crawlerAhead).SequenceEqual(expectedAhead.FinalCells) && previewClearedInReplay && NoPreview();
+        check(crawlStart && crawlZoneShown && aheadMatches && aheadVolumeOk && aheadQuiet && aheadExecuted,
+            $"reptation de P3 (touche 0), couchée en {crawlHead} face N (8 TU) : zone en mode « reptation » égale à celle du moteur ({crawlZone.Cells.Count} cases), panneau « mode de déplacement : reptation (couchée) » ; aperçu vers {crawlAhead} : « {shownAhead.Text.Replace("\n", " ; ", StringComparison.Ordinal)} », trait de {shownAhead.Route.Count} cases, flèche vers N (orientation conservée), égal à BattleRules.PreviewWalk (état inchangé par le survol) ; {aheadVolumeText} ; l'ordre exécuté ensuite a le même chemin, le même coût (attendu : 8 TU, 4 d'énergie, soit 44 TU et 96 d'énergie restants), la même position, la même orientation N, P3 toujours couchée, et le volume réel après l'ordre (centre du moteur, cases) est le volume prévu ({aheadOrdered.Message})");
+
+        // Mode normal inchangé (arbitrage M2) : un point du volume de P3 au-dessus de la case des jambes (2,5) vise P3 ; survol
+        // sur sa case (2,4), sans aperçu ; clic : sélection, sans ordre.
+        var crawlLegs = BattleRules.UnitCells(crawlerAhead)[1];
+        Vector2? overLegs = PointOnVolume(scene, crawlerAhead, crawlerAhead.HeightMm,
+            point => scene.Projection.CellAt(point) == crawlLegs && scene.PickedUnitAt(point)?.Id == p3, below: 0.5f);
+        bool normalOk = false;
+        string normalText = "aucun point du volume au-dessus de la case des jambes";
+        if (overLegs is Vector2 legsPoint)
+        {
+            BattleState beforeNormal = scene.State;
+            Move(root, away);
+            Move(root, legsPoint);
+            await settle("reptation-jambes-normal-survol");
+            Watch("reptation-jambes-normal-survol");
+            bool hoverOwn = scene.Targeting == TargetingMode.Normal && scene.Hovered == crawlAhead && NoPreview();
+            Click(root, legsPoint);
+            await settle("reptation-jambes-normal-clic");
+            normalOk = hoverOwn && scene.LastClickCell == crawlAhead && scene.Selected == p3 && ReferenceEquals(scene.State, beforeNormal)
+                && scene.LastResult == BattleRules.CheckSelection(beforeNormal, p3).Message;
+            normalText = $"point du volume de P3 au-dessus de {crawlLegs} : survol {scene.Hovered?.ToString() ?? "aucun"} sans aperçu, clic {scene.LastClickCell?.ToString() ?? "aucun"} « {scene.LastResult} »";
+        }
+
+        // Recul par la case des jambes : (2,5), sous les jambes de P3 (tête en (2,4)). Avec Alt tenue : aperçu égal au moteur.
+        BattleState crawlMid = scene.State;
+        WalkPreview expectedBack = BattleRules.PreviewWalk(crawlMid, p3, crawlLegs);
+        Vector2 legsGround = scene.ScreenPointOf(crawlLegs);
+        PushAlt(root, pressed: true);
+        MoveAlt(root, away, alt: true);
+        MoveAlt(root, legsGround, alt: true);
+        await settle("reptation-recul-alt-survol");
+        Watch("reptation-recul-alt-survol");
+        var shownAlt = (scene.Preview, scene.PreviewText, scene.PreviewRoute, scene.PreviewArrow);
+        shownVolume = scene.PreviewVolume;
+        (bool altVolumeOk, string altVolumeText) = VolumeMatches(expectedBack, Direction.N, crawlLegs, new GridPosition(2, 6));
+        bool altOk = scene.Targeting == TargetingMode.Terrain && scene.AltHeld && scene.Hovered == crawlLegs && PreviewMatches(expectedBack, shownAlt) && altVolumeOk
+            && ReferenceEquals(scene.State, crawlMid);
+        PushAlt(root, pressed: false);
+        await settle("reptation-recul-alt-relachee");
+        bool altReleased = scene.Targeting == TargetingMode.Normal && !scene.AltHeld;
+
+        // Mode terrain (bouton) : survol de la case des jambes, aperçu du recul (un pas vers l'arrière, 10 TU et 5 d'énergie,
+        // orientation N conservée), puis clic : ordre exécuté égal à l'aperçu.
+        await PressTerrainButtonAt("reptation-recul-terrain-bouton");
+        var shownBack = await PreviewAt(crawlLegs, "reptation-recul-terrain-survol");
+        (bool backVolumeOk, string backVolumeText) = VolumeMatches(expectedBack, Direction.N, crawlLegs, new GridPosition(2, 6));
+        bool backMatches = scene.Targeting == TargetingMode.Terrain && scene.Hovered == crawlLegs && PreviewMatches(expectedBack, shownBack) && backVolumeOk
+            && expectedBack.Mode == LocomotionMode.Crawl && expectedBack.Path!.Steps.SequenceEqual([Direction.S]) && expectedBack.Path.Tu == 10 && expectedBack.Path.Energy == 5
+            && expectedBack.FinalOrientation == Direction.N && expectedBack.TuRemaining == 34 && expectedBack.EnergyRemaining == 91
+            && shownBack.Text.Contains("Orientation finale : N (conservée)", StringComparison.Ordinal) && ReferenceEquals(scene.State, crawlMid);
+        previewClearedInReplay = true;
+        (WalkResult backOrdered, _) = await WalkTo(p3, crawlLegs, "reptation-recul-ordre");
+        KnownUnit crawlerBack = CrawlerNow();
+        bool backExecuted = backOrdered.Accepted && backOrdered.Order!.Path!.Steps.SequenceEqual(expectedBack.Path!.Steps)
+            && backOrdered.Order.Path.Tu == expectedBack.Path.Tu && backOrdered.Order.Path.Energy == expectedBack.Path.Energy
+            && IsAt(scene, p3, crawlLegs, Direction.N, expectedBack.TuRemaining, expectedBack.EnergyRemaining) && crawlerBack.Posture == Posture.Prone
+            && scene.Trace.SequenceEqual(expectedBack.Route) && BattleRules.BodyCenter(crawlerBack, cellMm) == expectedBack.FinalBodyCenter
+            && BattleRules.UnitCells(crawlerBack).SequenceEqual(expectedBack.FinalCells) && previewClearedInReplay && NoPreview();
+        await PressTerrainButtonAt("reptation-recul-terrain-relache");
+        bool backNormalAgain = scene.Targeting == TargetingMode.Normal && !ui.TerrainPressed;
+        check(normalOk && altOk && altReleased && backMatches && backExecuted && backNormalAgain,
+            $"recul de P3 par la case des jambes ({crawlLegs}, tête en {crawlAhead}) : mode normal inchangé, {normalText} (sélection, aucun ordre) ; Alt tenue (mode terrain) : survol {crawlLegs}, aperçu égal au moteur, {altVolumeText} ; Alt relâchée, mode normal ({altReleased}) ; mode terrain par le bouton : aperçu « {shownBack.Text.Replace("\n", " ; ", StringComparison.Ordinal)} », {backVolumeText} ; clic : ordre de reptation vers l'arrière exécuté comme l'aperçu (attendu : 10 TU, 5 d'énergie, soit 34 TU et 91 d'énergie restants), P3 en {crawlLegs}, face N conservée, toujours couchée ({backOrdered.Message}) ; bouton relâché : mode normal ({backNormalAgain})");
 
         // Objectifs 5, 7 et 4 : zone de P3 avant ; P4, agenouillé, ne se relève pas tout seul ; debout, il voit H3 par-dessus
         // la caisse, et H3 le voit (vue Hostile, au débogage) ; la case de H3 sort de la zone de P3, qui ne le voit pas ;
@@ -3815,11 +3954,31 @@ internal static class BattleSmokeTest
                 bool acrossHover = acrossHovered == ground && !Names(scene.HoverDetailText, "P3");
                 BattleState beforeAcross = scene.State;
                 WalkResult refused = BattleRules.OrderWalk(beforeAcross, p3, ground);
-                Click(root, point);
-                await settle($"couche-p3-{facing}-clic-travers");
-                bool acrossClick = ground == lying.Position
-                    || (scene.LastClickCell == ground && !refused.Accepted && scene.LastResult == refused.Message && ReferenceEquals(scene.State, beforeAcross)
-                        && scene.Selected == p3);
+
+                // Adapté au barème de reptation du profil (LOT-1U U2) : un clic sur le sol voisin d'un couché peut être un ordre
+                // de reptation accepté, qui le déplacerait et fausserait les huit mesures suivantes ; l'intention du contrôle est
+                // que le point en travers vise le sol et non l'unité. Il est donc cliqué seulement si le moteur le refuse (refus
+                // inchangé, comme avant) ; sinon, la case que le clic recevrait est la case du sol, sans clic (l'ordre de reptation
+                // accepté est exercé plus bas, par le contrôle de la reptation).
+                bool acrossClick;
+                if (ground == lying.Position)
+                {
+                    Click(root, point);
+                    await settle($"couche-p3-{facing}-clic-travers");
+                    acrossClick = true;
+                }
+                else if (refused.Accepted)
+                {
+                    acrossClick = scene.PickAt(point) == ground && scene.Selected == p3 && ReferenceEquals(scene.State, beforeAcross);
+                }
+                else
+                {
+                    Click(root, point);
+                    await settle($"couche-p3-{facing}-clic-travers");
+                    acrossClick = scene.LastClickCell == ground && scene.LastResult == refused.Message && ReferenceEquals(scene.State, beforeAcross)
+                        && scene.Selected == p3;
+                }
+
                 acrossOk = acrossUnit is null && (ground == lying.Position || acrossHover) && acrossClick;
                 acrossText = $"point en travers à {offset:0} mm du grand axe, à {height:0} mm de haut, hors de la silhouette attendue de {-InsideBy(hull, point):0.0} px (sol {ground}) : cible {acrossUnit?.Id.Value ?? "sol"}, survol {acrossHovered?.ToString() ?? "aucun"}, clic {scene.LastClickCell?.ToString() ?? "aucun"} « {scene.LastResult} »";
             }

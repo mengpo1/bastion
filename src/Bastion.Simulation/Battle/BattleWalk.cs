@@ -9,12 +9,19 @@ namespace Bastion.Simulation.Battle;
 /// reçoit seulement, en plus des obstacles fixes, les volumes réels des autres unités conscientes
 /// (<see cref="UnitOccupants"/>). La planification (zone, chemin, passages) n'utilise que la vue du Joueur, unités
 /// révélées comprises ; l'exécution contrôle chaque pas sur l'état réel (QO-16, M6-I09), puis réévalue la connaissance
-/// du Joueur (R4) avant le pas suivant, sans jamais recalculer le chemin.
+/// du Joueur (R4) avant le pas suivant, sans jamais recalculer le chemin. Le mode de déplacement suit la posture courante
+/// (MEC-0009, M9-C01, <see cref="ModeOf"/>) : marche, marche basse, ou reptation, qui conserve l'orientation de l'unité ;
+/// la planification, l'exécution, le pas communiqué et la détection physique lisent le même cap
+/// (<see cref="MovementModel.HeadingOf"/>).
 /// </summary>
 internal static class BattleWalk
 {
-    /// <summary>Chemin planifié et passage retenu pour chacun de ses pas (<c>null</c> pour un pas orthogonal), figés (A-6).</summary>
-    internal sealed record WalkPlan(PlannedPath Path, IReadOnlyList<Direction?> Passages);
+    /// <summary>
+    /// Chemin planifié et passage retenu pour chacun de ses pas (<c>null</c> pour un pas orthogonal), figés (A-6), et
+    /// orientation de l'unité à l'arrivée selon le mode (celle du dernier pas pour les marches, l'orientation de départ pour
+    /// la reptation).
+    /// </summary>
+    internal sealed record WalkPlan(PlannedPath Path, IReadOnlyList<Direction?> Passages, Direction FinalOrientation);
 
     internal static ReachableZone Zone(BattleState state, UnitId unit)
     {
@@ -32,7 +39,16 @@ internal static class BattleWalk
         // L'aperçu d'une case de la zone réutilise la recherche déjà faite : même chemin, mêmes passages que l'ordre.
         WalkPreview PreviewTo(GridPosition cell) =>
             PlanFrom(planning, start, reachability, cell) is WalkPlan plan
-                ? new WalkPreview(unit, cell, walker.Posture, ModeOf(state, walker)!.Value, plan.Path, plan.Passages, walker.Position, walker.Resources)
+                ? new WalkPreview(
+                    unit,
+                    cell,
+                    walker.Posture,
+                    ModeOf(state, walker)!.Value,
+                    plan,
+                    walker.Position,
+                    walker.Resources,
+                    walker.Body.ForwardOffsetMm,
+                    state.Map.CellWidthMm)
                 : new WalkPreview(unit, cell, BattleCommandRefusal.DestinationOutsideZone);
         return new ReachableZone(unit, refusal, reachability, ModeOf(state, walker), PreviewTo);
     }
@@ -82,7 +98,8 @@ internal static class BattleWalk
             return null;
         }
 
-        // Passages retenus par la planification, figés pour l'exécution (A-6) : ceux du plan de chaque pas du chemin.
+        // Passages retenus par la planification, figés pour l'exécution (A-6) : ceux du plan de chaque pas du chemin, l'unité
+        // prenant après chaque pas l'orientation de son mode (MEC-0009, M9-C03 pour la reptation).
         var passages = new List<Direction?>(path.Steps.Count);
         GridPosition cell = start.Position;
         Direction orientation = start.Orientation;
@@ -90,10 +107,10 @@ internal static class BattleWalk
         {
             passages.Add(planning.PlanStep(cell, orientation, step).Passage);
             cell = cell.Step(step);
-            orientation = step;
+            orientation = planning.HeadingOf(orientation, step);
         }
 
-        return new WalkPlan(path, passages);
+        return new WalkPlan(path, passages, orientation);
     }
 
     /// <summary>
@@ -158,7 +175,7 @@ internal static class BattleWalk
             {
                 // Le marcheur ne bouge pas et ne paie rien : l'état physique, donc la perception, est inchangé (M7-C09) ;
                 // révélation par blocage selon M6-C12 (a) et (b).
-                obstructed = Obstructed(current, mover.Body, position, outcome, passage, others);
+                obstructed = Obstructed(current, mover.Body, position, outcome, real.HeadingOf(position.Orientation, direction), passage, others);
                 next = current.WithKnowledge(
                     current.Units,
                     current.Obstructions.Concat(obstructed.Select(revealed => new Obstruction(unit, revealed.Unit.Id))),
@@ -226,8 +243,8 @@ internal static class BattleWalk
     /// sélection (M6-C07 : bataille non commencée ou suspendue, unité inconnue, d'un autre camp ou non apte ; une unité
     /// cachée reçoit la même réponse qu'une unité inexistante, M6-C16) ; absence de mode de déplacement pour la posture
     /// de l'unité (B-8, MEC-0009 M9-C01) : debout, la marche ; à genou, la marche basse si le profil en définit le barème ;
-    /// sinon « posture non debout », sans redressement automatique (1Q-T1). Aucun de ces refus ne tente de pas, donc
-    /// aucun ne révèle quoi que ce soit (1P-C-3).
+    /// couchée, la reptation si le profil en définit le barème ; sinon « posture non debout », sans redressement
+    /// automatique (1Q-T1). Aucun de ces refus ne tente de pas, donc aucun ne révèle quoi que ce soit (1P-C-3).
     /// </summary>
     private static BattleCommandRefusal Check(BattleState state, UnitId unit)
     {
@@ -242,27 +259,23 @@ internal static class BattleWalk
             return selection;
         }
 
-        return RulesOf(state, state.Units.Single(candidate => candidate.Id == unit)) is null
+        return ModeOf(state, state.Units.Single(candidate => candidate.Id == unit)) is null
             ? BattleCommandRefusal.NotStanding
             : BattleCommandRefusal.None;
     }
 
     /// <summary>
-    /// Barème du mode de déplacement de l'unité dans sa posture courante (MEC-0009, M9-C01) : la marche du scénario
-    /// debout, la marche basse du profil à genou ; <c>null</c> si la posture n'a pas de mode (couchée ; à genou sans
-    /// barème dans le profil). Précondition : le scénario fournit un barème de marche.
+    /// Mode de déplacement de l'unité dans sa posture courante (MEC-0009, M9-C01) : debout, la marche, avec le barème du
+    /// scénario ; à genou, la marche basse, si le profil en définit le barème ; couchée, la reptation, si le profil en
+    /// définit le barème ; sinon <c>null</c> : la posture n'a pas de mode.
     /// </summary>
-    internal static MovementRules? RulesOf(BattleState state, BattleUnit walker) => walker.Posture switch
+    internal static LocomotionMode? ModeOf(BattleState state, BattleUnit walker) => walker.Posture switch
     {
-        Posture.Standing => state.MovementRules,
-        Posture.Kneeling => walker.Profile?.KneelingWalk,
+        Posture.Standing when state.MovementRules is not null => LocomotionMode.Walk,
+        Posture.Kneeling when walker.Profile?.KneelingWalk is not null => LocomotionMode.LowWalk,
+        Posture.Prone when walker.Profile?.ProneCrawl is not null => LocomotionMode.Crawl,
         _ => null,
     };
-
-    /// <summary>Mode de déplacement de l'unité, ou <c>null</c> si sa posture n'en a pas (voir <see cref="RulesOf"/>).</summary>
-    internal static LocomotionMode? ModeOf(BattleState state, BattleUnit walker) => RulesOf(state, walker) is null
-        ? null
-        : walker.Posture == Posture.Kneeling ? LocomotionMode.LowWalk : LocomotionMode.Walk;
 
     /// <summary>
     /// Rencontres d'un pas accepté (M6-C13) : unités non-Joueur cachées avant le pas, conscientes ou non, que le volume
@@ -300,6 +313,7 @@ internal static class BattleWalk
         UnitBody body,
         UnitState start,
         StepOutcome refused,
+        Direction heading,
         Direction? passage,
         IReadOnlyList<(BattleUnit Unit, ConvexPolygon Shape)> others)
     {
@@ -309,7 +323,7 @@ internal static class BattleWalk
         }
 
         (StepPortion Portion, IReadOnlyList<BattleUnit> Blockers) blocked =
-            PhysicalDetection.FirstBlockedPortion(current.Map, body, start, refused.Direction, passage, others)
+            PhysicalDetection.FirstBlockedPortion(current.Map, body, start, refused.Direction, heading, passage, others)
             ?? throw new InvalidOperationException(
                 $"Pas {refused.Direction} refusé ({refused.Refusal}), payable, sans portion physiquement bloquée : contradiction.");
         return blocked.Blockers
@@ -412,6 +426,19 @@ internal static class BattleWalk
         return Model(state, walker, real);
     }
 
-    private static MovementModel Model(BattleState state, BattleUnit walker, IEnumerable<(GridPosition, Direction, UnitBody)> occupants) =>
-        new(state.Map, RulesOf(state, walker)!, walker.Body, new UnitOccupants(occupants, walker.Body, state.Map.CellWidthMm));
+    /// <summary>
+    /// Modèle du mode de déplacement de l'unité (<see cref="ModeOf"/>) : marche ou marche basse de MEC-0003 avec leur barème,
+    /// reptation à orientation conservée avec le barème du profil (MEC-0009, M9-C03). Précondition : la posture a un mode.
+    /// </summary>
+    private static MovementModel Model(BattleState state, BattleUnit walker, IEnumerable<(GridPosition, Direction, UnitBody)> occupants)
+    {
+        var others = new UnitOccupants(occupants, walker.Body, state.Map.CellWidthMm);
+        return ModeOf(state, walker) switch
+        {
+            LocomotionMode.Walk => new MovementModel(state.Map, state.MovementRules!, walker.Body, others),
+            LocomotionMode.LowWalk => new MovementModel(state.Map, walker.Profile!.KneelingWalk!, walker.Body, others),
+            LocomotionMode.Crawl => new MovementModel(state.Map, walker.Profile!.ProneCrawl!, walker.Body, others),
+            _ => throw new InvalidOperationException($"L'unité {walker.Id} n'a pas de mode de déplacement dans sa posture."),
+        };
+    }
 }

@@ -4,8 +4,7 @@ namespace Bastion.Simulation.Battle;
 
 /// <summary>
 /// Mode de déplacement d'une unité, déduit de sa posture courante (MEC-0009, M9-C01) : un seul ordre de déplacement,
-/// exécuté dans la posture, sans changement automatique de posture. La reptation du couché (tranche U2) n'existe pas
-/// encore.
+/// exécuté dans la posture, sans changement automatique de posture.
 /// </summary>
 public enum LocomotionMode
 {
@@ -14,6 +13,12 @@ public enum LocomotionMode
 
     /// <summary>Marche basse, à genou, avec l'emprise agenouillée et le barème propre du profil (MEC-0009, M9-C02).</summary>
     LowWalk,
+
+    /// <summary>
+    /// Reptation, couchée : translation du volume couché, ancré par la tête, dans les huit directions, à orientation conservée,
+    /// avec le barème du profil selon la direction relative du pas (MEC-0009, M9-C03, M9-C06).
+    /// </summary>
+    Crawl,
 }
 
 /// <summary>
@@ -39,11 +44,14 @@ public sealed class WalkPreview
         GridPosition destination,
         Posture posture,
         LocomotionMode mode,
-        PlannedPath path,
-        IReadOnlyList<Direction?> passages,
+        BattleWalk.WalkPlan plan,
         GridPosition start,
-        UnitResources resources)
+        UnitResources resources,
+        int forwardOffsetMm,
+        int cellWidthMm)
     {
+        PlannedPath path = plan.Path;
+        IReadOnlyList<Direction?> passages = plan.Passages;
         Unit = unit;
         Destination = destination;
         Refusal = BattleCommandRefusal.None;
@@ -70,7 +78,9 @@ public sealed class WalkPreview
         Cells = new ValueList<GridPosition>(cells);
         TuRemaining = resources.Tu - path.Tu;
         EnergyRemaining = resources.Energy - path.Energy;
-        FinalOrientation = path.Steps[^1];
+        FinalOrientation = plan.FinalOrientation;
+        FinalBodyCenter = BattleRules.BodyCenter(destination, plan.FinalOrientation, forwardOffsetMm, cellWidthMm);
+        FinalCells = BattleRules.UnitCells(destination, plan.FinalOrientation, forwardOffsetMm);
     }
 
     public UnitId Unit { get; }
@@ -113,10 +123,24 @@ public sealed class WalkPreview
     public int EnergyRemaining { get; }
 
     /// <summary>
-    /// Orientation de l'unité à l'arrivée : celle du dernier pas, la marche et la marche basse orientant l'unité vers le
-    /// pas engagé (Q4.17) sans supplément de TU ni d'énergie ; <c>null</c> si l'aperçu est refusé.
+    /// Orientation de l'unité à l'arrivée : celle du dernier pas pour la marche et la marche basse, qui orientent l'unité
+    /// vers le pas engagé (Q4.17) sans supplément de TU ni d'énergie ; l'orientation de départ, conservée, pour la
+    /// reptation (M9-C03) ; <c>null</c> si l'aperçu est refusé.
     /// </summary>
     public Direction? FinalOrientation { get; }
+
+    /// <summary>
+    /// Centre du volume de l'unité à l'arrivée, dans sa posture et son orientation finale, pour le dessin du volume prévu :
+    /// même calcul que <see cref="BattleRules.BodyCenter(KnownUnit, int)"/> (centre de la destination, décalé le long de la
+    /// face, en arrière pour un couché) ; <c>null</c> si l'aperçu est refusé.
+    /// </summary>
+    public GroundPoint? FinalBodyCenter { get; }
+
+    /// <summary>
+    /// Cases du volume de l'unité à l'arrivée, pour la lecture seulement, comme <see cref="BattleRules.UnitCells(KnownUnit)"/> :
+    /// la destination, puis, pour un couché, la case de ses jambes. Aucune règle ne les lit. Vide si l'aperçu est refusé.
+    /// </summary>
+    public IReadOnlyList<GridPosition> FinalCells { get; } = [];
 
     /// <summary>Compte rendu, en français : posture, mode, nombre de pas, coût, ressources restantes et orientation finale.</summary>
     public string Message => Refusal switch

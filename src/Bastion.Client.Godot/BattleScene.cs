@@ -255,7 +255,7 @@ public partial class BattleScene : Node2D
     /// <summary>
     /// Aperçu (LOT-1U, M9-C07) de l'ordre de marche de l'unité sélectionnée vers la case survolée, rendu par
     /// <see cref="ReachableZone.PreviewTo"/> sur l'état courant : le même plan que le clic exécutera. <c>null</c> hors de la
-    /// zone atteignable (donc pour une unité refusée, couchée ou agenouillée sans barème), sans case survolée ou sans unité
+    /// zone atteignable (donc pour une unité refusée : agenouillée ou couchée sans barème), sans case survolée ou sans unité
     /// sélectionnée, pendant une relecture et en mode « orienter vers une case ». Mis en cache par (état, unité, case) : le
     /// moteur n'est interrogé qu'à un changement de l'un des trois ; la lecture ne modifie rien.
     /// </summary>
@@ -288,6 +288,12 @@ public partial class BattleScene : Node2D
 
     /// <summary>Flèche d'orientation finale de l'aperçu au dernier dessin (orientation et direction à l'écran), ou <c>null</c> sans aperçu.</summary>
     internal (Direction Facing, Vector2 Arrow)? PreviewArrow => _board?.LastPreviewArrow;
+
+    /// <summary>
+    /// Volume final prévu d'un couché qui rampe au dernier dessin (centre du moteur, orientation conservée, sommets, cases
+    /// soulignées, tête), ou <c>null</c> sans aperçu de reptation : la marche et la marche basse n'en dessinent aucun.
+    /// </summary>
+    internal CrawlVolumeMark? PreviewVolume => _board?.LastPreviewVolume;
 
     /// <summary>Dernier ordre de marche soumis au moteur depuis le chargement du scénario, ou <c>null</c>.</summary>
     internal WalkResult? LastWalk { get; private set; }

@@ -15,7 +15,9 @@ namespace Bastion.Simulation.Battle;
 /// Portions d'un pas, dans l'ordre physique (matrice du LOT-1P, §3.5) : la rotation préparatoire, s'il y en a une, au
 /// centre de la case de départ ; la translation d'un pas orthogonal, ou la première branche d'un pas diagonal jusqu'au
 /// centre de la case intermédiaire du passage retenu à la planification ; la seconde branche d'un pas diagonal.
-/// Pendant les translations, l'unité est orientée vers le pas engagé (ARB-A, A2), comme dans <see cref="MovementModel"/>.
+/// Pendant les translations, l'unité garde le cap du pas, comme dans <see cref="MovementModel"/> : orientée vers le pas
+/// engagé pour la marche et la marche basse (ARB-A, A2), son orientation inchangée pour la reptation (MEC-0009, M9-C03),
+/// qui n'a donc pas de portion de rotation.
 /// </para>
 /// <para>
 /// Aucun préfiltre de proximité n'est employé ici : chaque unité est soumise au noyau. Le préfiltre de
@@ -37,12 +39,17 @@ internal static class PhysicalDetection
     /// bloqueurs sont alors les unités chevauchées dans l'un ou l'autre sens. Les bloqueurs sont rendus même si la
     /// carte bloque aussi la portion ; aucune portion ultérieure n'est examinée (1P-C-2 b2, 1P-Q8).
     /// </summary>
+    /// <param name="heading">
+    /// Cap de l'unité pendant le pas (<see cref="MovementModel.HeadingOf"/>) : la direction du pas pour la marche, précédée
+    /// d'une rotation depuis l'orientation de départ ; l'orientation de départ pour la reptation, sans rotation.
+    /// </param>
     /// <param name="others">Unités conscientes réelles autres que le marcheur, avec leurs emprises.</param>
     internal static (StepPortion Portion, IReadOnlyList<BattleUnit> Blockers)? FirstBlockedPortion(
         TacticalMap map,
         UnitBody body,
         UnitState start,
         Direction direction,
+        Direction heading,
         Direction? passage,
         IReadOnlyList<(BattleUnit Unit, ConvexPolygon Shape)> others)
     {
@@ -50,7 +57,7 @@ internal static class PhysicalDetection
         int width = map.CellWidthMm;
         GridPosition cell = start.Position;
 
-        int eighths = RotationRules.ClockwiseEighths(start.Orientation, direction);
+        int eighths = RotationRules.ClockwiseEighths(start.Orientation, heading);
         if (eighths != 0)
         {
             RotationSense[] senses = eighths == 4
@@ -61,10 +68,10 @@ internal static class PhysicalDetection
             foreach (RotationSense sense in senses)
             {
                 List<BattleUnit> overlapped = others
-                    .Where(other => UnitFootprints.RotationOverlaps(cell, start.Orientation, direction, sense, body, width, other.Shape))
+                    .Where(other => UnitFootprints.RotationOverlaps(cell, start.Orientation, heading, sense, body, width, other.Shape))
                     .Select(other => other.Unit)
                     .ToList();
-                blocked &= overlapped.Count > 0 || !geometry.RotationIsFree(cell, start.Orientation, direction, sense);
+                blocked &= overlapped.Count > 0 || !geometry.RotationIsFree(cell, start.Orientation, heading, sense);
                 blockers.AddRange(overlapped);
             }
 
@@ -79,9 +86,9 @@ internal static class PhysicalDetection
             bool byMap = !map.Contains(leg.To)
                 || map.IsBlocked(leg.To)
                 || map.WallBetween(leg.From, leg.Side) is not null
-                || !geometry.TranslationIsFree(leg.From, leg.To, direction);
+                || !geometry.TranslationIsFree(leg.From, leg.To, heading);
             List<BattleUnit> overlapped = others
-                .Where(other => UnitFootprints.TranslationOverlaps(leg.From, leg.To, direction, body, width, other.Shape))
+                .Where(other => UnitFootprints.TranslationOverlaps(leg.From, leg.To, heading, body, width, other.Shape))
                 .Select(other => other.Unit)
                 .ToList();
             if (byMap || overlapped.Count > 0)
@@ -101,12 +108,16 @@ internal static class PhysicalDetection
     /// possible qu'avec un corps, que le marcheur peut toucher ou recouvrir.
     /// </summary>
     /// <param name="start">État du marcheur avant le pas.</param>
-    /// <param name="accepted">Résultat réel du pas, accepté : sens de rotation et passage effectifs.</param>
+    /// <param name="accepted">
+    /// Résultat réel du pas, accepté : sens de rotation et passage effectifs ; l'orientation de son état d'arrivée est le cap
+    /// de l'unité pendant les translations (la direction du pas pour la marche, l'orientation de départ pour la reptation).
+    /// </param>
     internal static StepPortion? FirstMeeting(int cellWidthMm, UnitBody body, UnitState start, StepOutcome accepted, ConvexPolygon shape)
     {
+        Direction heading = accepted.State.Orientation;
         bool rotates = accepted.Rotation != RotationSense.None;
         if (rotates && UnitFootprints.RotationMeetsAfterStart(
-            start.Position, start.Orientation, accepted.Direction, accepted.Rotation, body, cellWidthMm, shape))
+            start.Position, start.Orientation, heading, accepted.Rotation, body, cellWidthMm, shape))
         {
             return StepPortion.Rotation;
         }
@@ -114,7 +125,7 @@ internal static class PhysicalDetection
         bool first = !rotates;
         foreach (Leg leg in Legs(start.Position, accepted.Direction, accepted.Passage))
         {
-            if (UnitFootprints.TranslationMeets(leg.From, leg.To, accepted.Direction, body, cellWidthMm, shape, excludeStart: first))
+            if (UnitFootprints.TranslationMeets(leg.From, leg.To, heading, body, cellWidthMm, shape, excludeStart: first))
             {
                 return leg.Portion;
             }

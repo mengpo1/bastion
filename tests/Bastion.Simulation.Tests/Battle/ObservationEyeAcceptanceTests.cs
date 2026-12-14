@@ -677,7 +677,9 @@ public class ObservationEyeAcceptanceTests
     /// qui voit H dès la création : la zone ne change que par l'orientation, les TU et la perception (la case de H, dans la
     /// zone avant, n'y est plus) ; un ordre de marche vers (3,2) donne la même réponse dans les deux. (2) P désigne la case de
     /// H, connue : une rotation acceptée ou « inchangée », jamais un refus de marche. (3) Couché, P désigne une case : il
-    /// pivote et reste couché, sans redressement ; un ordre de marche reste refusé (« posture non debout »).
+    /// pivote et reste couché, sans redressement ; un ordre de déplacement s'exécute en reptation (MEC-0009, U2 : le profil
+    /// du scénario porte désormais un barème de reptation ; jadis refusé « posture non debout »), toujours sans redressement
+    /// et sans rotation : un pas latéral, 10 TU et 5 d'énergie, P restant couché face au sud.
     /// </summary>
     [Fact]
     public void RotateToward_NeverMovesNorStandsUp_ZoneAndPathsChangeOnlyThroughOrientationTuAndPerception()
@@ -709,7 +711,9 @@ public class ObservationEyeAcceptanceTests
         UnitActionResult proneTurn = Toward(lying, "P", At(1, 4));
         Assert.True(proneTurn.Accepted, proneTurn.Message);
         AssertOwn(proneTurn.State, "P", At(1, 2), S, Posture.Prone, 56, 100);
-        Assert.Equal(BattleCommandRefusal.NotStanding, BattleRules.OrderWalk(proneTurn.State, Id("P"), At(2, 2)).Refusal);
+        WalkResult crawl = BattleRules.OrderWalk(proneTurn.State, Id("P"), At(2, 2));
+        Assert.Equal(BattleCommandRefusal.None, crawl.Refusal);
+        AssertOwn(crawl.State, "P", At(2, 2), S, Posture.Prone, 46, 95);
     }
 
     // ================================================================================================

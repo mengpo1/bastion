@@ -1377,7 +1377,7 @@ Mandat LOT-1T, §12 : combat et tirs, armement et inventaire, blessures et dég�
 | Éléments exclus | La section 7, les limites de la section 8 (consignées, non corrigées), tout ce que la fiche ne décrit pas. |
 | Tests de référence | Aucun : aucune fidélité à OXCE n'est revendiquée. `MEC-0003`, `MEC-0004`, `MEC-0006`, `MEC-0007`, leurs tests et les scénarios Godot 0 à 9 servent de références de non-régression, sauf les assertions directement concernées par la section 6. |
 | Tests de modification | Critères de la section 9, séparés pour U1 et pour U2. |
-| État d'implémentation | non commencé — aucun mandat d'implémentation n'est délivré ; le mandat de U1 sera distinct. |
+| État d'implémentation | non commencé — aucun mandat d'implémentation n'est délivré ; le mandat de U1 sera distinct. *(Annotation ajoutée le 13 décembre 2026 par le LOT-1U v1.4, au titre de l'autorisation A4 du propriétaire (mandat LOT-1U v1.3) : texte historique conservé. **U1 implémentée et validée** : marche basse et aperçu du trajet et du coût, intégrés dans `main` par la PR nº 45 (commit de fusion `b4e6b103c037e950018f6a165704bf1335790cc4`, 13 décembre 2026) ; validation manuelle du propriétaire satisfaisante sur les cinq critères (marche accroupie, lisibilité du trajet, affichage des coûts et ressources, interruption et perception, ergonomie générale et fluidité ; `docs/mandates/BASTION-MANDAT-LOT-1U-v1.3-transcription.md`). **U2 (reptation) non encore validée.**)* |
 
 #### 1. Articulation avec les autres fiches
 

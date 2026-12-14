@@ -79,8 +79,23 @@ internal sealed class StepGeometry
     /// voisine orthogonale, l'unité restant orientée selon <paramref name="heading"/> : le volume réel
     /// balayé est-il libre ? Le volume balayé est l'enveloppe convexe des deux emprises extrêmes.
     /// </summary>
+    /// <remarks>
+    /// Le test des axes séparateurs n'emploie que les normales de l'emprise (<see cref="Axes"/>) et celles du pavé : il
+    /// n'est exact que si les arêtes de l'enveloppe parallèles au déplacement ont une normale du pavé, c'est-à-dire pour un
+    /// déplacement orthogonal, quels que soient le cap et le décalage (étude LOT-1U, Dém. 2). Pour un autre déplacement,
+    /// l'axe perpendiculaire manquerait et le test pourrait refuser à tort (MEC-0009, section 8). Le contrat est donc gardé :
+    /// les marches et la reptation ne translatent que d'une case à une voisine orthogonale, et aucun appel valide n'est
+    /// changé.
+    /// </remarks>
+    /// <exception cref="ArgumentException">Les deux cases ne sont pas voisines orthogonales.</exception>
     public bool TranslationIsFree(GridPosition from, GridPosition to, Direction heading)
     {
+        if (Math.Abs((long)to.Column - from.Column) + Math.Abs((long)to.Row - from.Row) != 1)
+        {
+            throw new ArgumentException(
+                $"Translation hors contrat : les cases {from} et {to} ne sont pas voisines orthogonales.", nameof(to));
+        }
+
         (Rational x0, Rational y0) = Center(from);
         (Rational x1, Rational y1) = Center(to);
         Vec[] start = Corners(new Vec(x0, y0), heading);

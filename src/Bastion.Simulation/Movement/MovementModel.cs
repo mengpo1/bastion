@@ -11,6 +11,7 @@ public sealed class MovementModel
 {
     private readonly StepGeometry _geometry;
     private readonly IStepOccupants? _occupants;
+    private readonly CrawlRules? _crawl;
     private readonly Dictionary<(GridPosition Cell, Direction Orientation, Direction Step), StepPlan> _plans = new();
 
     public MovementModel(TacticalMap map, MovementRules rules, UnitBody body)
@@ -31,11 +32,31 @@ public sealed class MovementModel
         _occupants = occupants;
     }
 
+    /// <summary>
+    /// Modèle de la reptation (MEC-0009, M9-C03, tranche U2) : l'unité translate son volume sans le tourner. Son orientation
+    /// est conservée à chaque pas : aucune rotation préparatoire, translations au cap de l'unité, état d'arrivée de même
+    /// orientation ; le coût d'un pas suit sa direction relative à cette orientation (<see cref="CrawlRules"/>). Trajets,
+    /// passages en L (A2, A3), ordre des contrôles, refus atomiques et occupants sont ceux de la marche. Ici,
+    /// <see cref="Rules"/> désigne le barème des pas vers l'avant ; le coût de chaque pas est celui de <paramref name="crawl"/>.
+    /// </summary>
+    internal MovementModel(TacticalMap map, CrawlRules crawl, UnitBody body, IStepOccupants? occupants)
+        : this(map, (crawl ?? throw new ArgumentNullException(nameof(crawl))).Forward, body, occupants)
+    {
+        _crawl = crawl;
+    }
+
     public TacticalMap Map { get; }
 
     public MovementRules Rules { get; }
 
     public UnitBody Body { get; }
+
+    /// <summary>
+    /// Cap de l'unité pendant un pas dans la direction <paramref name="direction"/>, et à son arrivée, depuis l'orientation
+    /// <paramref name="orientation"/> : la direction du pas pour la marche, orientée vers le pas engagé (Q4.17, A2) ;
+    /// l'orientation inchangée pour la reptation (M9-C03).
+    /// </summary>
+    internal Direction HeadingOf(Direction orientation, Direction direction) => _crawl is null ? direction : orientation;
 
     /// <summary>
     /// Crée l'état d'une unité après avoir vérifié qu'il est admissible : case de la carte, non
@@ -106,7 +127,7 @@ public sealed class MovementModel
         UnitState next = state with
         {
             Position = state.Position.Step(direction),
-            Orientation = direction,
+            Orientation = HeadingOf(state.Orientation, direction),
             Tu = state.Tu - cost.Tu,
             Energy = state.Energy - cost.Energy,
         };
@@ -206,20 +227,22 @@ public sealed class MovementModel
             return StepPlan.Refused(StepRefusal.OutsideMap, null);
         }
 
-        StepCost cost = Rules.CostOf(direction, Map.TerrainAt(to));
+        StepCost cost = _crawl?.CostOf(orientation, direction, Map.TerrainAt(to)) ?? Rules.CostOf(direction, Map.TerrainAt(to));
         if (Map.IsBlocked(to))
         {
             return StepPlan.Refused(StepRefusal.ArrivalBlocked, cost);
         }
 
-        // 1. Rotation vers le pas engagé (Q4.17), au centre de la case de départ (A5, A7).
+        // 1. Rotation vers le pas engagé (Q4.17), au centre de la case de départ (A5, A7). La reptation conserve son
+        // orientation (M9-C03) : son cap est l'orientation de départ, et aucune rotation n'a lieu.
+        Direction heading = HeadingOf(orientation, direction);
         RotationSense rotation = RotationSense.None;
-        int eighths = RotationRules.ClockwiseEighths(orientation, direction);
+        int eighths = RotationRules.ClockwiseEighths(orientation, heading);
         if (eighths == 4)
         {
-            bool clockwiseFree = RotationIsFree(from, orientation, direction, RotationSense.Clockwise);
+            bool clockwiseFree = RotationIsFree(from, orientation, heading, RotationSense.Clockwise);
             bool counterClockwiseFree = !clockwiseFree
-                && RotationIsFree(from, orientation, direction, RotationSense.CounterClockwise);
+                && RotationIsFree(from, orientation, heading, RotationSense.CounterClockwise);
             RotationSense? chosen = RotationRules.ChooseHalfTurn(clockwiseFree, counterClockwiseFree);
             if (chosen is null)
             {
@@ -232,13 +255,14 @@ public sealed class MovementModel
         {
             // Rotation de 45°, 90° ou 135° : du côté le plus court (A5).
             rotation = eighths < 4 ? RotationSense.Clockwise : RotationSense.CounterClockwise;
-            if (!RotationIsFree(from, orientation, direction, rotation))
+            if (!RotationIsFree(from, orientation, heading, rotation))
             {
                 return StepPlan.Refused(StepRefusal.RotationBlocked, cost);
             }
         }
 
-        // 2. Passage et volume le long du trajet (G1, A2, A3).
+        // 2. Passage et volume le long du trajet (G1, A2, A3), au cap du pas : le volume réel, décalé s'il l'est, est
+        // translaté sans tourner, le long de côtés de case seulement.
         if (!direction.IsDiagonal())
         {
             if (Map.WallBetween(from, direction) is not null)
@@ -246,7 +270,7 @@ public sealed class MovementModel
                 return StepPlan.Refused(StepRefusal.WallOnEdge, cost);
             }
 
-            return TranslationIsFree(from, to, direction)
+            return TranslationIsFree(from, to, heading)
                 ? StepPlan.Admitted(cost, rotation, null)
                 : StepPlan.Refused(StepRefusal.VolumeCollision, cost);
         }
@@ -255,7 +279,7 @@ public sealed class MovementModel
         Direction[] passages = requiredPassage is Direction only ? [only] : [first, second];
         foreach (Direction passage in passages)
         {
-            if (PassageIsPracticable(from, passage, to, direction))
+            if (PassageIsPracticable(from, passage, to, heading))
             {
                 return StepPlan.Admitted(cost, rotation, passage);
             }
@@ -267,7 +291,8 @@ public sealed class MovementModel
     /// <summary>
     /// Passage orthogonal d'un pas diagonal : ouvert au sens de S3 et N2 (case intermédiaire franchissable,
     /// aucun mur sur les deux arêtes traversées), puis libre au sens physique sur tout le trajet en L,
-    /// l'unité restant orientée vers le pas engagé (ARB-A, G1, A2).
+    /// l'unité gardant le cap <paramref name="heading"/> : orientée vers le pas engagé pour la marche (ARB-A, G1, A2),
+    /// son orientation de départ pour la reptation (M9-C03).
     /// </summary>
     private bool PassageIsPracticable(GridPosition from, Direction passage, GridPosition to, Direction heading)
     {
