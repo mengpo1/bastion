@@ -220,7 +220,8 @@ public class CombatHostileAcceptanceTests
     /// Suite d'une activation après un tir refusé (M8-C10 : « il continue tant qu'il a une cible et les TU d'un tir » ;
     /// mandat §14 : aucune boucle sur une action refusée). Même position, mais l'unité cachée sur le passage des pieds est
     /// P3, du Joueur : révélée par obstruction, elle devient une cible ; H1 tire sur elle (deux tirs visés, manqués par les
-    /// tirages imposés 100) et ne retente jamais P1, dont le tir a été refusé. Un tirage de plus lèverait une exception.
+    /// tirages imposés 100). P1 n'est plus retenu parce que sa rotation, à sens unique, est désormais connue bloquée par P3
+    /// (le test suivant traite d'une cible qui redevient possible). Un tirage de plus lèverait une exception.
     /// </summary>
     [Fact]
     public void ARefusedShot_DoesNotEndTheActivation_TheRevealedTargetIsShot()
@@ -239,6 +240,34 @@ public class CombatHostileAcceptanceTests
         Assert.Equal(3, h1.Combat!.LoadedRounds);
         Assert.Equal([10], h1.Combat.SpareMagazines);
         Assert.True(h1.Resources!.Tu < 12);
+        Assert.Equal(2, Draws(progress.State));
+    }
+
+    /// <summary>
+    /// Même cible reprise après un refus (cas du relecteur indépendant ; M8-C10 « il continue tant qu'il a une cible »,
+    /// M8-C06). H1 couché, tête en (5,4), face à l'est (corps vers l'ouest), 60 TU ; P1, déclaré au camp Hostile, plein
+    /// ouest en (0,4) : il faut trois huitièmes dans un sens ou dans l'autre (SO ou NO), égalité départagée sur la
+    /// connaissance du camp, les deux sens étant libres pour lui. N1, civil inconnu du camp Hostile, en (5,3) : les pieds
+    /// le heurtent en tournant dans le sens horaire (ils passent au nord), pas dans le sens antihoraire (ils passent au
+    /// sud). Le premier essai est refusé et révèle N1 par obstruction ; le sens horaire devient connu bloqué, le tir vers NO
+    /// redevient possible et H1 le fait : 3 + 24 TU, puis un second tir visé (24 TU), 9 TU restantes, trop peu pour un
+    /// autre tir ou un rechargement. Tirages imposés 100 (manqués) ; aucun tirage avant le premier tir accepté.
+    /// </summary>
+    [Fact]
+    public void ARefusedShot_TheSameTargetIsRetriedInTheOtherSenseOnceTheBlockerIsRevealed()
+    {
+        BattleState state = Scripted(Start(Open(14, 9),
+        [
+            Fighter("P1", Side.Player, 0, 4, Direction.E),
+            Civil("N1", 5, 3, Direction.N),
+            Fighter("H1", Side.Hostile, 5, 4, Direction.E, Posture.Prone, tu: 60),
+        ], Declare(Side.Hostile, "P1")), 100, 100);
+        BattleProgress progress = End(state);
+        Assert.Equal(["P1", "P1"], progress.Shots.Select(shot => shot.Target.Value));
+        Assert.All(progress.Shots, shot => Assert.False(shot.Hit));
+        Assert.Contains("Obstruction", Bases(progress.State, Side.Hostile, "N1")); // vu aussi, une fois H1 tourné vers NO
+        KnownUnit h1 = Own(progress.State, "H1");
+        Assert.Equal((Direction.NW, 9, 8), (h1.Orientation, h1.Resources!.Tu, h1.Combat!.LoadedRounds));
         Assert.Equal(2, Draws(progress.State));
     }
 

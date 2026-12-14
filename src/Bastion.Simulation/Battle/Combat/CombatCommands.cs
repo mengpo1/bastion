@@ -43,8 +43,8 @@ internal static class CombatCommands
         BattleUnit actor = state.Units.Single(unit => unit.Id == shooter);
         HashSet<UnitId> before = KnownNonPlayer(state);
         ShotResolution.Resolution resolution = ShotResolution.Execute(state, shooter, target, mode);
-        var preview = new ShotPreview(
-            shooter, target, mode, BattleCommandRefusal.None, resolution.Planned.Refusal, resolution.Planned.Plan, actor);
+        ShotRefusal planned = resolution.Planned.KnownBlocked ? ShotRefusal.Blocked : resolution.Planned.Refusal;
+        var preview = new ShotPreview(shooter, target, mode, BattleCommandRefusal.None, planned, resolution.Planned.Plan, actor);
         BattleState next = resolution.State;
         if (!resolution.Accepted)
         {

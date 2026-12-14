@@ -12,10 +12,13 @@ namespace Bastion.Simulation.Battle;
 /// permettent, sinon instantané ; retenir la meilleure chance, puis la plus faible distance, puis l'ordre canonique ;
 /// tirer ; recommencer tant qu'il a une cible et les TU d'un tir. Une chance nulle n'écarte pas une cible (mandat LOT-1W,
 /// §14). En fin d'activation, recharger s'il lui reste les TU et si sa réserve contient un chargeur plus plein que celui
-/// engagé. Choix technique contre les boucles (mandat LOT-1W, §14) : une cible dont le tir est refusé par le contrôle
-/// réel (rotation bloquée par une unité inconnue, alors révélée par obstruction) est écartée pour le reste de
-/// l'activation, qui continue avec les autres cibles (« il continue tant qu'il a une cible ») ; un rechargement refusé
-/// arrête les tirs ; chaque tir accepté consomme une cartouche, en nombre fini. La fin d'activation suit dans tous les cas.
+/// engagé. Choix technique contre les boucles (mandat LOT-1W, §14) : un tir refusé par le contrôle réel (rotation
+/// bloquée par une unité que le camp ignorait) révèle le bloqueur au camp par obstruction ; la décision est alors reprise
+/// sur cette connaissance accrue (« il continue tant qu'il a une cible ») : même cible dans l'autre sens d'un demi-tour
+/// devenu le seul libre, autre cible, ou aucune. Un refus qui n'aurait rien révélé arrête les tirs, puisque la même
+/// connaissance redonnerait la même décision ; le nombre de refus d'une activation est ainsi borné par le nombre
+/// d'unités. Un rechargement refusé arrête aussi les tirs ; chaque tir accepté consomme une cartouche, en nombre fini. La
+/// fin d'activation suit dans tous les cas.
 /// </remarks>
 internal static class HostileController
 {
@@ -46,7 +49,6 @@ internal static class HostileController
     private static BattleState Activate(BattleState state, UnitId hostile, int turn, List<ShotReport> reports)
     {
         BattleState current = state;
-        var refused = new HashSet<UnitId>();
         while (current.Status != BattleStatus.Ended && Self(current, hostile).Condition.IsFit())
         {
             if (Self(current, hostile).Combat!.LoadedRounds == 0)
@@ -60,17 +62,22 @@ internal static class HostileController
                 current = reload.State;
             }
 
-            if (ChooseTarget(current, Self(current, hostile), refused) is not (UnitId target, FireMode mode))
+            if (ChooseTarget(current, Self(current, hostile)) is not (UnitId target, FireMode mode))
             {
                 break;
             }
 
+            int obstructions = current.Obstructions.Count;
             ShotResolution.Resolution shot = ShotResolution.Execute(current, hostile, target, mode);
             current = shot.State;
             if (!shot.Accepted)
             {
-                refused.Add(target);
-                continue;
+                if (current.Obstructions.Count > obstructions)
+                {
+                    continue;
+                }
+
+                break;
             }
 
             BattleUnit victim = current.Units.Single(unit => unit.Id == target);
@@ -97,15 +104,14 @@ internal static class HostileController
     /// <summary>
     /// Cible et mode (M8-C10) : parmi les unités du Joueur conscientes connues du camp Hostile, celles qu'un tir visé, à
     /// défaut instantané, atteindrait sur la connaissance du camp ; meilleure chance, puis plus faible distance, puis ordre
-    /// canonique ; les cibles déjà refusées dans l'activation (<paramref name="refused"/>) sont écartées. <c>null</c> sans
-    /// cible.
+    /// canonique. <c>null</c> sans cible.
     /// </summary>
-    private static (UnitId Target, FireMode Mode)? ChooseTarget(BattleState state, BattleUnit shooter, IReadOnlySet<UnitId> refused)
+    private static (UnitId Target, FireMode Mode)? ChooseTarget(BattleState state, BattleUnit shooter)
     {
         (UnitId Target, FireMode Mode, int Chance, long Distance)? best = null;
         foreach (KnownUnit known in state.ViewOf(Side.Hostile).Units)
         {
-            if (known.Side != Side.Player || !known.Condition.IsConscious() || refused.Contains(known.Id))
+            if (known.Side != Side.Player || !known.Condition.IsConscious())
             {
                 continue;
             }

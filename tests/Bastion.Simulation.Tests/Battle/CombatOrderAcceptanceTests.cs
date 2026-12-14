@@ -468,4 +468,59 @@ public class CombatOrderAcceptanceTests
         Assert.Equal(expected, reload.ReloadRefusal);
         Assert.Same(state, reload.State);
     }
+
+    /// <summary>
+    /// Ajout après la relecture (constat m-1) : rotation connue bloquée (bloc de la carte sur le passage des pieds). L'aperçu
+    /// et l'aperçu rendu avec l'ordre disent la même chose : refus <c>Blocked</c>, aperçu non valide ; l'ordre est refusé
+    /// sans effet ni tirage.
+    /// </summary>
+    [Fact]
+    public void KnownBlockedRotation_ThePreviewOfTheOrderMatchesThePreview()
+    {
+        // P1 couché en (5,4) face au nord, corps vers le sud ; H1 déclaré au sud-est : deux huitièmes horaires, les pieds
+        // passent par l'ouest, où se trouve le bloc (4,4).
+        BattleState state = Scripted(Start(new TacticalMapBuilder(14, 8, 1500m).Block(At(4, 4)).Build(),
+        [
+            Fighter("P1", Side.Player, 5, 4, Direction.N, Posture.Prone),
+            Fighter("H1", Side.Hostile, 12, 6, Direction.W, tu: 0),
+        ], Declare(Side.Player, "H1")));
+        ShotPreview preview = BattleRules.PreviewShot(state, Id("P1"), Id("H1"), FireMode.Aimed);
+        ShotResult result = BattleRules.OrderShot(state, Id("P1"), Id("H1"), FireMode.Aimed);
+        Assert.Equal((ShotRefusal.Blocked, false), (preview.ShotRefusal, preview.Valid));
+        Assert.Equal((ShotRefusal.Blocked, false), (result.ShotRefusal, result.Accepted));
+        Assert.Equal((ShotRefusal.Blocked, false), (result.Preview.ShotRefusal, result.Preview.Valid));
+        Assert.Equal(preview.Message, result.Preview.Message);
+        Assert.Same(state, result.State);
+        Assert.Equal(0, Draws(result.State));
+    }
+
+    /// <summary>
+    /// Ajout après la relecture (constat m-3) : rencontre pendant la rotation de tir du Joueur et restitution de l'ordre
+    /// entier. P1 couché en (5,4), face au nord, corps vers le sud ; le corps d'un Hostile, inconnu, en (4,4) (à l'ouest) ;
+    /// H1 déclaré. Vers H1 en (8,8), trois huitièmes horaires (SE) : les pieds passent par l'ouest, rencontrent le corps
+    /// (il ne bloque pas) puis s'en éloignent (nord-ouest) : rencontré, il n'est plus connu après l'ordre et figure parmi
+    /// les disparitions. Vers H1 en (9,8), deux huitièmes (E) : les pieds finissent à l'ouest, sur le corps : rencontré, il
+    /// reste connu par contact et ne disparaît pas.
+    /// </summary>
+    [Theory]
+    [InlineData(8, 8, 3, true)]
+    [InlineData(9, 8, 2, false)]
+    public void EncounterDuringTheShotRotation_IsRestitutedOverTheWholeOrder(int column, int row, int eighths, bool disappears)
+    {
+        BattleUnitSetup body = new(Id("H9"), Side.Hostile, UnitCondition.Dead, Posture.Prone, At(4, 4), Direction.N, Civilian.Prone.Body, Tu(0), Civilian);
+        BattleState state = Scripted(Start(Open(14, 10),
+        [
+            Fighter("P1", Side.Player, 5, 4, Direction.N, Posture.Prone),
+            body,
+            Fighter("H1", Side.Hostile, column, row, Direction.W, tu: 0),
+        ], Declare(Side.Player, "H1")), 100);
+        Assert.Null(Bases(state, Side.Player, "H9"));
+        ShotResult result = BattleRules.OrderShot(state, Id("P1"), Id("H1"), FireMode.Snap);
+        Assert.True(result.Accepted, result.Message);
+        Assert.Equal((eighths, RotationSense.Clockwise), (result.Preview.Plan!.RotationEighths, result.Preview.Plan.RotationSense));
+        Assert.Equal(["H9"], result.Encountered.Select(unit => unit.Id.Value));
+        Assert.Equal(disappears ? ["H9"] : [], result.Disappeared.Select(unit => unit.Value));
+        Assert.Equal(disappears ? null : "Contact", Bases(result.State, Side.Player, "H9"));
+        Assert.DoesNotContain("H1", result.Disappeared.Select(unit => unit.Value));
+    }
 }
