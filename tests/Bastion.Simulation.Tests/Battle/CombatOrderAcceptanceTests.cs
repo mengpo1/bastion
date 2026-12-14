@@ -57,6 +57,9 @@ public class CombatOrderAcceptanceTests
         Assert.Equal(24 + eighths, preview.Plan.TotalTu);
         Assert.Equal(60 - 24 - eighths, preview.TuAfter);
         Assert.Equal(18, preview.Plan.ExposedPoints);
+        Assert.Equal(10, preview.LoadedRounds);
+        Assert.Equal(10, preview.MagazineCapacity);
+        Assert.Equal(new[] { 10, 10 }, preview.SpareMagazines!.ToArray());
 
         ShotResult shot = Shoot(state);
         Assert.True(shot.Accepted, shot.Message);
