@@ -6,7 +6,7 @@
 
 - **`MEC-0009` est close** : annotation définitive de son état d'implémentation (U1 et U2 intégrées et validées), dans un commit isolé ; texte historique conservé ; U3 reste hors périmètre.
 - **`MEC-0008` — Premier affrontement tactique est inscrite**, `MODIFICATION-VALIDEE`, décision acceptée du 14 décembre 2026, périmètre T1 et T2, un mandat d'implémentation par tranche. Elle consigne CB1 à CB8 avec les amendements CB2 (Dextérité et Perception), CB3 (chance bornée à 0 et 100 %, 18 points d'exposition) et CB6 (révélation du tireur jusqu'à son premier déplacement ou la fin de la prochaine phase du camp visé).
-- **Les huit modifications du §4.9** sont annotées à leur place dans `MEC-0006`, `MEC-0007` et `MEC-0009`, limitées aux scénarios de combat, mécanismes provisoires compris.
+- **Les huit modifications du §4.9** sont annotées à leur place dans `MEC-0006`, `MEC-0007` et `MEC-0009`, limitées aux scénarios de combat, mécanismes provisoires compris (une neuvième, M8-Q3, est ajoutée par la v1.1).
 - **À soumettre au propriétaire avant T1** : les tables expérimentales de conversion de la Dextérité et de la Perception (§5) et trois questions fonctionnelles que les décisions ne tranchent pas (§7).
 - **Mise à jour LOT-1V v1.1 (§12)** : le propriétaire a accepté les tables, les profils et les paramètres du fusil comme paramètres expérimentaux de T1, et tranché M8-Q1 à M8-Q3. Plus rien n'est en attente de décision pour `MEC-0008`.
 
@@ -37,9 +37,9 @@ Insérée entre `MEC-0007` et `MEC-0009`, sur le gabarit du registre et le modè
 | 4 | révélation du tireur dans le cycle Joueur, Hostile, Neutre ; tests R1 à R9 | CB6 amendée ; mandat §6 |
 | 5 | invariants M8-I01 à M8-I05 | `MEC-0006`, `MEC-0007` |
 | 6 | les huit modifications du §4.9, avec leur lieu d'annotation | mandat §7 |
-| 7 | valeurs acceptées ; propositions de travail non acceptées | mandat §8 |
+| 7 | valeurs acceptées ; propositions de travail non acceptées (acceptées depuis comme paramètres expérimentaux de T1, mandat v1.1) | mandat §8 |
 | 8, 9 | mécanismes provisoires et échéances envisagées ; exclusions | mandat §9 ; synthèse §6.2 |
-| 10 | questions ouvertes M8-Q1 à M8-Q3 | §7 du présent rapport |
+| 10 | questions ouvertes M8-Q1 à M8-Q3 (closes depuis, mandat v1.1) | §7 du présent rapport |
 | 11, 12 | critères d'acceptation de T1 et T2 ; traçabilité | mandat §10 |
 
 **Traitement des amendements.**
@@ -68,9 +68,9 @@ Annotations de cohérence, sans changement de règle : en-tête du registre (neu
 
 Chaque annotation dit « dans les seuls scénarios de combat » et la tranche ; les anciens scénarios techniques gardent leurs comportements (M8-I01).
 
-## 5. Paramètres expérimentaux : proposition unique (acceptée par le mandat v1.1, §12)
+## 5. Paramètres expérimentaux : proposition unique (acceptée par le mandat v1.1 ; voir le §12 du présent rapport)
 
-Distinction tenue dans la fiche (section 7) : sont **acceptés** l'échelle de 1 à 6, les bornes de 0 et 100 %, les 18 points d'exposition, l'intensité de 50 à 150 %, ainsi que le tirage de 1 à 100 (CB3) et l'absence de dépense d'énergie (CB4) ; sont **proposés** les points de vie, le fusil, les coûts, les portées et les munitions du §8 du mandat. Le §8 range aussi « Énergie des actions de combat : 0 » parmi les propositions : la fiche l'y garde pour mémoire en notant que CB4 l'impose. Les tables ci-dessous sont nouvelles, **non inscrites au registre**, et soumises au propriétaire.
+*(Texte de la v1.0 ; depuis la v1.1, ces tables, profils et paramètres sont des paramètres expérimentaux acceptés pour T1, fiche section 7.)* Distinction tenue dans la fiche (section 7) : sont **acceptés** l'échelle de 1 à 6, les bornes de 0 et 100 %, les 18 points d'exposition, l'intensité de 50 à 150 %, ainsi que le tirage de 1 à 100 (CB3) et l'absence de dépense d'énergie (CB4) ; sont **proposés** les points de vie, le fusil, les coûts, les portées et les munitions du §8 du mandat. Le §8 range aussi « Énergie des actions de combat : 0 » parmi les propositions : la fiche l'y garde pour mémoire en notant que CB4 l'impose. Les tables ci-dessous sont nouvelles, **non inscrites au registre**, et soumises au propriétaire.
 
 ### 5.1 Tables proposées
 
@@ -138,10 +138,10 @@ Constats, sans règle nouvelle ; ils relèvent des mandats (choix techniques, `C
 12. **Œil décalé.** Avec les données actuelles, la rotation de tir ne déplace pas l'œil (décalages nuls debout et à genou, œil couché au centre de la case de référence). Si un profil futur décalait l'œil, l'exposition devrait se calculer après la rotation : à fixer par le mandat de T1.
 13. **Client.** U2 étant fusionnée, T1 peut toucher `BattleBoard` et `BattleScene` sans conflit de séquencement avec la locomotion.
 
-## 7. Ambiguïtés fonctionnelles signalées par la version 1.0 (résolues par le mandat v1.1, §12)
+## 7. Ambiguïtés fonctionnelles signalées par la version 1.0 (résolues par le mandat v1.1 ; voir le §12 du présent rapport)
 
 Le mandat demandait d'examiner trois points de CB6.
-- **Renouvellement par un nouveau tir.** Lecture directe : chaque tir accepté crée une révélation, avec ses propres échéances (test R7). Ce n'est pas une ambiguïté.
+- **Renouvellement par un nouveau tir.** Lecture de la v1.0 : chaque tir accepté crée une révélation, avec ses propres échéances. Remplacée par la décision M8-Q1 de la v1.1 : « Chaque nouveau tir accepté renouvelle la révélation » (§12) ; l'effet est le même dans T1 et T2.
 - **Calendrier des phases.** Il est entièrement défini dans T1 et T2 (fiche, section 4) :
   - un tir a toujours lieu hors des phases du camp visé ;
   - la phase Neutre ne clôt aucune révélation ;
@@ -174,7 +174,7 @@ Restent trois questions pour le propriétaire :
 - Le texte des amendements CB2, CB3 et CB6 n'est connu que par le mandat ; aucune autre trace dans le dépôt.
 - Kowlting et OXCE n'ont pas été relus (mandat §3) ; leurs apports sont ceux des documents cités.
 
-## 10. Points soumis au propriétaire (version 1.0 ; tranchés par le mandat v1.1, §12)
+## 10. Points soumis au propriétaire (version 1.0 ; tranchés par le mandat v1.1 ; voir le §12 du présent rapport)
 
 1. Les tables expérimentales du §5.1 (Dextérité, pente selon la Perception) et les profils d'essai, à valider ou corriger avant l'autorisation de T1.
 2. Les questions M8-Q1 à M8-Q3 du §7.
@@ -199,3 +199,17 @@ Agent distinct du rédacteur, en lecture seule sur le dépôt : `docs/reviews/LO
 - Aucun autre arbitrage du combat n'est modifié.
 
 **Lecture retenue, à confirmer par la relecture.** « Changement effectif d'orientation » (M8-Q3) comprend toute rotation exécutée : volontaire, nécessaire au tir ou préparatoire d'un pas ; c'est la lecture de « effectif » et de « un tir sans rotation effective », marquée « déduit » dans M8-C14. Une déclaration expirée ne renaît pas (« expire »).
+
+**Relecture indépendante de la v1.1** (section ajoutée à `docs/reviews/LOT-1V-INSCRIPTION-MEC-0008-RELECTURE.md`) : **conforme avec réserves** ; aucun bloquant, un majeur, dix mineurs, six suggestions. Corrigés : M1 (exclusion « Perception » de la section 9 alignée sur M8-C14), m1 (section 1 : M6-C08 et M6-C14), m2 (titre et introduction de la section 6), m3 (annotations M7-C09 et « Maintenus » datées aussi v1.1), m4 (reste du modèle v1.0 retiré de la section 4), m5 (obstruction ajoutée à R10), m6, s2 et s3 (déductions de M8-C14 marquées, redondance retirée), m7 et m8 (passages v1.0 du rapport signalés comme tels, renvois corrigés), m9 (contrôles ci-dessous), m10 (section 12 alignée sur le §3 du mandat), s1 sans objet (libellés seulement développés), s4 (exposition imposée dans les critères de T1). Laissés au mandat de T1 : s5 (la limite « les déclarations ne s'usent jamais » de `MEC-0006` §10 et la ligne 1P-Q6 a ne sont pas annotées, hors de la liste du §6 du mandat v1.1 ; M6-C08 et M6-C14 annotées suffisent à l'effet) et s6 (atomicité de la rotation de tir et de la révélation, à tester). Point signalé : le mandat accepte les paramètres « pour T1 » ; la section 7 le dit, et leur reprise pour T2 relève du mandat de T2.
+
+**Contrôles de la v1.1.**
+
+| Contrôle | Résultat |
+|---|---|
+| Références de départ | `origin/main` = `e0660e4`, branche = `54fcb6c`, CI réussie sur `54fcb6c` (push et pull_request) |
+| Empreinte du mandat v1.1 | `3dbd3967…0c8727a4`, reportée à l'index |
+| Texte historique de `main` | chaque ligne retirée par la PR se retrouve en tête d'une ligne ajoutée (annotation en fin de ligne seulement) ; `git diff --check` propre |
+| Contrôle de traçabilité appliqué à `MEC-0008` | décision lue « acceptée », sans « refusée » ni « reportée » |
+| `bash scripts/harness/test-hooks.sh` | 75 tests, 0 échec, code 0 |
+| Exemples numériques | 72 chances et diagonale recalculées par la relecture, identiques |
+| CI sur le commit final | voir la PR nº 48 |

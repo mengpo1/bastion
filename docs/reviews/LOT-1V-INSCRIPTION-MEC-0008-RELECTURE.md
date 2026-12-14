@@ -140,3 +140,95 @@ Script indépendant, en fractions exactes (`fractions.Fraction`), hors dépôt :
 - La proposition du LOT-1T, l'étude du LOT-1U (hormis son §7) et les documents du LOT-1K n'ont été consultés que ponctuellement ; Kowlting et OXCE n'ont pas été relus.
 - La géométrie de l'exposition n'a pas été recalculée (§5).
 - Le relecteur ne s'accorde pas la validation finale.
+
+## Relecture de la version 1.1 (14 décembre 2026)
+
+**Relecteur :** agent distinct du rédacteur, sans part à la rédaction de la version 1.1. **Mandat :** LOT-1V v1.1, §8 (`docs/mandates/BASTION-MANDAT-LOT-1V-v1.1-transcription.md`), qui fait foi. **Diff relu :** `git diff 54fcb6c..HEAD`, `HEAD` = `06daaa8` (non encore poussé), base `origin/main` = `e0660e4ca72caaa4783190958ad89e9c597e57bc`. Les sections précédentes ne sont pas modifiées ; aucune commande Git en écriture n'a été exécutée ; seul le présent ajout modifie le dépôt.
+
+### V1. Contrôles exécutés
+
+| Contrôle | Commande ou méthode | Résultat observé |
+|---|---|---|
+| Références | `git fetch origin main` ; `git rev-parse origin/main HEAD 54fcb6c` | `e0660e4…7c57bc` ; `06daaa8…` ; `54fcb6c…` conformes au mandat §2 |
+| CI | `gh run list --branch claude/lot-1v-inscription-mec-0008` | CI réussie sur `54fcb6c` (push et pull_request) ; `06daaa8` non poussé, donc sans CI à ce stade |
+| Fichiers | `git diff --stat 54fcb6c..HEAD` | registre, transcription v1.1, index des mandats, rapport : ni moteur, ni client, ni tests, ni harnais, ni `CLAUDE.md` |
+| Empreinte du mandat | `sha256sum` | `3dbd3967…0c8727a4`, conforme à l'index et au rapport §12 ; saut de ligne final présent |
+| Texte historique de `main` | script `python3 -I` hors dépôt sur `git diff origin/main...HEAD -- docs/gameplay/GAMEPLAY-DECISIONS.md` | **24 lignes « - », 24 retrouvées** : 19 en préfixe exact d'une ligne « + », 5 lignes de tableau en préfixe avant le ` |` final de la cellule annotée ; `git diff --check` propre |
+| Tableaux | décompte des `|` par tableau de `MEC-0008` et des lignes annotées | structure conservée |
+| Citations | script : chaque citation « … » des quatre nouvelles lignes de la section 2 et de la cellule « Décision du propriétaire » rapprochée du mandat v1.1 | toutes présentes mot pour mot (la citation de M8-Q3 réunit la phrase et ses puces, séparateurs compris) |
+| Traçabilité | logique de `scripts/harness/check-simulation-trace.sh` appliquée à `MEC-0008` | cellule lue : commence par « acceptée », sans « refusée » ni « reportée », sans `|` interne : **acceptée** |
+| Harnais | `bash scripts/harness/test-hooks.sh` | 75 tests, 0 échec, code 0 |
+| Calculs | script `python3 -I` hors dépôt, fractions exactes, `decimal` à 50 chiffres pour √2 | voir V2 |
+
+### V2. Tables et exemples numériques
+
+- **Section 7 de la fiche contre le mandat §3** : toutes les valeurs sont identiques, y compris « 2, pleins au départ », « Valeur validée pour les essais », les trois formules et « La portée efficace reste une propriété de l'arme ». Écarts de forme seulement (s1) : « Valeur de la caractéristique » pour « Valeur », « selon la Dextérité » pour « selon DEX », « Puissance du fusil » pour « Puissance », « + 15 » pour « +15 », profils rédigés en toutes lettres.
+- **Tables** : 36 + 8 × DEX = 44, 52, 60, 68, 76, 84 ; (9 − PER) / 2 = 4 ; 3,5 ; 3 ; 2,5 ; 2 ; 1,5. Exact.
+- **Rapport §5.2** : les 72 chances (3 profils × 4 distances × 3 expositions × 2 modes) recalculées sont **toutes identiques** au rapport ; exemple limite : faible, 25 cases, instantané, (52 − 52,5) × 1 = − 0,5 → 0.
+- **Diagonale**, profil moyen : d = 15√2 ≈ 21,2132 ; perte ≈ 33,6396 ; 26,36 → 26 et 41,36 → 41 à découvert ; 13,18 → 13 et 20,68 → 21 à 9/18. Identiques au rapport.
+- Maximum avant exposition 99 et minimum − 16 (DEX 1, PER 1, 25 cases) : exacts.
+
+### V3. Constats
+
+Aucun constat bloquant.
+
+**Majeur**
+
+- **M1 — Exclusion « Perception » de la section 9 non mise à jour.** Emplacement : `MEC-0008`, section 9, puce « Perception » : « toute règle nouvelle ou modifiée, hors les deux ajouts de M7-C09 de la section 6 ». L'annotation de M7-C09 porte désormais trois points, et la section 6 une neuvième ligne (déclarations, M8-C14) ; la section 9 ouvre par « Rien de ce qui suit n'est autorisé ». On peut soutenir que la déclaration est « connaissance, et non perception » (M6-C14), mais la lettre de l'exclusion contredit l'annotation (3) de M7-C09. Correction proposée : « hors les ajouts de M7-C09 et l'expiration des connaissances déclarées (M8-C14) inscrits à la section 6 ».
+
+**Mineurs**
+
+- **m1 — Section 1 de la fiche.** La liste « Les modifications de M6-C03, M6-C06, M6-C09, M6-C12, M6-C13 et M6-C16 » omet M6-C08 et M6-C14, désormais annotées. Ajouter « M6-C08, M6-C14 ».
+- **m2 — Section 6, phrase d'introduction.** « annotations du 14 décembre 2026, LOT-1V v1.0 » : les annotations de la dernière ligne sont du LOT-1V v1.1. Écrire « LOT-1V v1.0, et v1.1 pour la dernière ligne ». Le titre « (§4.9 de la synthèse) » ne couvre plus la dernière ligne : ajouter « et décision M8-Q3 ».
+- **m3 — Attribution des annotations réécrites.** L'annotation de M7-C09 et celle de la ligne « Maintenus » de `MEC-0007` §5 restent datées « par le LOT-1V v1.0 » alors qu'elles portent un contenu v1.1. M7-C09 cite les décisions v1.1, pas « Maintenus » (« dont l'expiration est précisée par `MEC-0008`, M8-C14 »). Ces annotations n'étant pas dans `main`, la réécriture est admissible, mais l'en-tête devrait dire « LOT-1V v1.0, complétée par le LOT-1V v1.1 ».
+- **m4 — Reste du modèle v1.0 dans la section 4.** Puce « À l'échéance… » : « révélation par un autre tir non échue ». Depuis M8-Q1, un nouveau tir renouvelle la source au lieu d'en créer une autre. Dans T1 et T2, l'effet est le même : tous les tirs d'un tireur visent le même camp et expirent ensemble au pas ou à la mort. Supprimer l'item, ou écrire « révélation renouvelée par un tir ultérieur ».
+- **m5 — R10, liste des autres sources.** « que si une autre source le fait connaître (vue, contact) » omet l'obstruction. Une révélation par obstruction de M6-C12 (c) dure jusqu'au premier pas accepté de l'observateur, sans lien avec la mort de l'unité révélée. Écrire « (vue, contact, obstruction) » ou « par exemple ».
+- **m6 — M8-C14, « Une déclaration expirée ne renaît pas. »** Déduction légitime : « initialement déclarée » situe la source à la création, « expire » la termine, et aucune règle ne la recrée, même si l'unité revient à sa situation initiale. Elle n'est cependant pas marquée « (déduit) ». Ajouter « (déduit de « initialement déclarée » et de « expire ») ».
+- **m7 — Rapport, restes obsolètes non signalés.**
+  - « En bref », 3ᵉ puce : « À soumettre au propriétaire avant T1… » ; ajouter « (version 1.0 ; tranché, voir §12) ».
+  - §3, tableau des sections : lignes 4 (« tests R1 à R9 »), 7 (« propositions de travail non acceptées ») et 10 (« questions ouvertes »).
+  - §5 : « sont **proposés** », « Les tables ci-dessous sont nouvelles, non inscrites au registre, et soumises au propriétaire », « 5.1 Tables proposées », « Profils d'essai proposés ».
+  - §7, puce « Renouvellement » : « chaque tir accepté crée une révélation, avec ses propres échéances », contraire à M8-Q1, « renouvelle ».
+
+  Les titres de §5, §7 et §10 portent une mention, mais ces phrases restent lisibles comme actuelles. Une note d'une ligne en tête de chacune de ces sections suffit, par exemple : « Texte de la version 1.0 ; voir §12 ».
+- **m8 — Rapport, renvois « mandat v1.1, §12 ».** Dans les titres de §5, §7 et §10, « (… par le mandat v1.1, §12) » renvoie à un §12 du mandat, qui n'existe pas. Écrire « (mandat v1.1, §3 à §6 ; voir §12) ».
+- **m9 — Rapport, vérifications de la v1.1.** Le §12 ne donne ni les contrôles exécutés pour la v1.1 (préservation du texte historique, traçabilité, `test-hooks.sh`) ni la CI du commit final (`CLAUDE.md` §6). À compléter avant publication.
+- **m10 — Section 12 de la fiche.** « toute table de conversion […] exige[nt] une décision du propriétaire » se lisait quand aucune table n'était acceptée. Proposition : « toute modification des tables et valeurs de la section 7 (mandat v1.1, §3 : « Toute modification ultérieure nécessite l'accord du propriétaire. »), toute autre table de conversion ».
+
+**Suggestions**
+
+- **s1** — Aligner la section 7 sur le libellé exact du mandat §3 (V2), ou dire « valeurs identiques au mandat, libellés développés ».
+- **s2** — M8-C14, « préparatoire d'un pas » : lecture légitime de « effectif », mais redondante. Une rotation préparatoire n'est exécutée qu'au sein d'un pas accepté (M6-C10 : « Un pas refusé ne modifie rien »), qui fait déjà expirer la déclaration par le changement de position. Préciser « (comprise dans un pas accepté, M6-C10) » pour qu'aucun lecteur n'y voie une rotation exécutée isolément.
+- **s3** — M8-C14 et l'annotation de M6-C08, « quel que soit le camp qui la détient » : lecture fidèle (le mandat ne restreint pas le camp ; M6-C08 donne à chaque camp ses propres déclarations). La marquer « (déduit de M6-C08) » par homogénéité.
+- **s4** — Section 11, « chances calculées vérifiées contre les exemples du rapport LOT-1V (§5) ». Ces exemples supposent les expositions 9/18 et 3/18 de la coupe plane de la synthèse, non certifiées par l'oracle (rapport §9). Préciser « à exposition imposée ».
+- **s5** — `MEC-0006` §10, ligne « Contrôleurs Hostile et Neutre sans action », limite « les déclarations ne s'usent jamais », et ligne 1P-Q6 a du tableau des décisions de `MEC-0006` : non annotées. Le mandat §6 limite les annotations à M6-C08, M6-C14 et M7-C09, et la ligne de §10 est déjà déclarée terminée pour les Hostiles : à ne traiter que si le coordinateur le juge dans le périmètre.
+- **s6** — Point pour le mandat de T1 (technique, non fonctionnel). Un Hostile déclaré qui pivote pour tirer perd sa déclaration à la rotation (M8-C14) et gagne la révélation au tir (M8-C09). L'ordre de tir étant atomique (M8-C06, M8-I04 : un tir refusé n'exécute pas la rotation), aucun intervalle ne devrait être restitué au Joueur entre les deux. Le mandat de T1 devrait le fixer et le tester.
+
+### V4. Fidélité aux arbitrages, composition, non-fuite, restriction
+
+- **M8-Q1.** M8-C09, section 4 (événement 1), tests R2, R3a, R3b et R7, ainsi que M7-C09 (2), reprennent la décision sans écart :
+  - premier pas physiquement exécuté et accepté, tout mode ;
+  - ni ordre refusé, ni premier pas bloqué, ni rotation sur place, ni posture, ni rechargement ;
+  - renouvellement par tout tir accepté ;
+  - fin de la prochaine phase complète maintenue comme échéance.
+
+  « Rotation sur place, volontaire ou nécessaire au tir » : la rotation de tir est une rotation sur place, donc déduction directe. **R7** est cohérent avec le calendrier : deux tirs Joueur sans pas intermédiaire ont lieu dans la même phase Joueur du tour n, et l'échéance est la fin de la phase Hostile du tour n. Dans T1 et T2, le renouvellement ne prolonge jamais l'échéance de fin de phase ; il n'est observable qu'après un pas (seconde branche de R7).
+- **M8-Q2.** La mort est l'événement 2 de la section 4 et figure dans M8-C09, R10, M7-C09 (2) et la section 10. Le corps ne reste connu que par une autre source, sans visibilité artificielle. La mort est bien ajoutée aux événements d'expiration de CB6. Voir m5 pour la liste des sources.
+- **M8-Q3.** M8-C14, la ligne de section 6, les annotations de M6-C08, de M6-C14 (source « déclaration ») et de M7-C09 (3), ainsi que la ligne « Maintenus », reprennent les quatre événements, les trois non-événements et l'indépendance des sources. Lectures ajoutées :
+  - « toute rotation exécutée, y compris préparatoire d'un pas » : légitime et redondante (s2) ;
+  - « ne renaît pas » : déduction légitime, non marquée (m6) ;
+  - « quel que soit le camp » : fidèle (s3).
+
+  Aucune autre invention n'est relevée.
+- **Composition indépendante.** M8-C09 (« indépendante des autres »), la section 4 (« seule cette source disparaît »), M8-C14 (« n'annule aucune autre source »), M6-C14 annotée et M7-C09 (2) et (3) l'énoncent. Aucune expiration ne touche une autre source, et la révélation par le tir ne prolonge pas une déclaration expirée.
+- **Non-fuite.** Aucune nouvelle exception à M6-C16 et M7-C10. Les disparitions par expiration concernent des unités que le camp connaît au moment où elles surviennent. Elles renseignent sur un changement de situation de l'unité, ce qui est l'effet même des décisions CB6 et M8-Q3, et non une fuite au sens de M7-C10. R9 est inchangé.
+- **Restriction aux scénarios de combat.** M6-C08 et M7-C09 annotées disent « dans les seuls scénarios de combat » ; M6-C14 annotée dit « Dans les scénarios de combat de `MEC-0008` ». M8-C14 conserve la règle de M6-C08 pour les autres scénarios, et la section 11 exige des déclarations inchangées hors combat. Le texte historique est conservé.
+- **Autres arbitrages.** Les changements de M8-C01, M8-C02 et M8-C05 se limitent aux renvois à la section 7 ; ceux des cellules « Décision », « Périmètre » et « Éléments exclus » découlent de la v1.1. Aucun autre arbitrage du combat n'est modifié.
+
+### V5. Ambiguïtés fonctionnelles à signaler au propriétaire
+
+Aucune ambiguïté nouvelle n'empêche T1. Un seul point pourrait mériter confirmation, sans être tranché ici. La cellule « Périmètre autorisé » range la section 7 « pour les tranches T1 et T2 », alors que le mandat accepte ces paramètres « pour T1 ». Leur reprise en T2 suit la convention « « T1 » vaut aussi pour T2 » de la section 3, mais le mandat ne le dit pas.
+
+### V6. Verdict
+
+**Conforme avec réserves.** Les tables et les 72 exemples sont exacts. Les trois arbitrages sont fidèlement inscrits, sans règle ajoutée au-delà de déductions légitimes. La composition des sources et la non-fuite sont préservées, et la restriction aux scénarios de combat est tenue. Le texte historique de `main` est intact, et la traçabilité CI accepte toujours `MEC-0008`. Il reste un constat majeur (M1, une ligne à corriger dans la section 9) et dix mineurs, rédactionnels pour l'essentiel. Le relecteur recommande de corriger M1 et, de préférence, m1 à m10 avant publication. Il ne s'accorde pas la validation finale : elle appartient au propriétaire.
