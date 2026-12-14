@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Bastion.Simulation.Battle;
 using Bastion.Simulation.Movement;
@@ -317,6 +318,10 @@ internal static class BattleSmokeTest
 
         // Relevé des couchés pris depuis sa dernière vérification, vérifié à la toute fin, avant le bilan.
         CheckLyingSinceMark(lying, Check);
+
+        // LOT-1W (MEC-0008) : scénario de combat, touche A, après tous les contrôles antérieurs, inchangés et dans le même ordre ;
+        // placé après le dernier relevé des couchés, qu'il ne modifie donc pas.
+        await CombatAsync(tree, Check, Settle);
         return failures;
 
         void CheckSuspended(int key, BattleProgress expected, string when)
@@ -6010,6 +6015,518 @@ internal static class BattleSmokeTest
             "touche Échap après les contrôles du couché face à la caisse : retour au prototype "
             + $"({tree.CurrentScene?.Name ?? "aucune scène"})");
         GD.Print($"SMOKE INFO : contrôles du couché face à la caisse, durée totale {watch.Elapsed.TotalSeconds:0.0} s");
+    }
+
+    /// <summary>
+    /// Contrôles du scénario de combat (<c>MEC-0008</c>, mandat LOT-1W, §16), chargé par la touche A depuis la scène de bataille,
+    /// après tous les contrôles antérieurs, inchangés et dans le même ordre. Aucun contrôle ne dépend des placements précis du
+    /// scénario : un tireur et une cible dont l'aperçu est valide sont cherchés dans la vue du Joueur (au besoin après quelques
+    /// marches vers les Hostiles des données), et seules des propriétés générales sont vérifiées, chaque attendu venant du
+    /// moteur appelé sur l'état d'avant l'ordre (aperçu, tir, rechargement, fin de phase) et jamais recalculé ici.
+    /// Hors combat, les touches S, I, V et L n'ont aucun effet. Touche A : scénario chargé, panneau de combat, plateau cadré hors
+    /// du panneau. Sélection : points de vie, caractéristiques, arme, chargeur et réserve lus dans la vue du Joueur. Mode tir
+    /// (S), modes instantané et visé (I, V), priorité de la silhouette d'un ennemi connu, aperçu égal à celui du moteur. Tir par
+    /// un clic : message, journal, journal des tirs, bandeau, marque du plateau, munition et TU égaux à ceux du moteur ; rien
+    /// d'une unité adverse inconnue ni de ses points de vie. Rechargement (L), accepté puis éventuellement refusé comme le
+    /// moteur. Fin de phase (T) : tirs Hostiles rendus par le moteur, au journal après l'entrée dans la phase Hostile. Enfin,
+    /// deux petites batailles de test, choisies pour que le premier tir tue, mènent à la victoire et à la défaite : annonce de
+    /// l'issue, corps, et commandes refusées par le moteur. Échap quitte le mode tir, puis revient au prototype.
+    /// </summary>
+    private static async Task CombatAsync(SceneTree tree, Action<bool, string> check, Func<string, Task> settle)
+    {
+        Viewport root = tree.Root;
+        var watch = Stopwatch.StartNew();
+        BattleScenario data = BattleScenarios.For(BattleScenarios.Combat);
+        BattleCreation creation = BattleRules.Create(data);
+        check(creation.Succeeded && creation.Errors.Count == 0 && creation.State is { IsCombat: true },
+            $"combat : scénario créé sans erreur par le moteur, bataille de combat ({data.Units.Count} unités{string.Concat(creation.Errors.Select(error => " ; " + error.Message))})");
+
+        // Hors d'une bataille de combat, S, I, V et L n'ont aucun effet ; le panneau de combat est masqué.
+        PressKey(root, Key.Parenleft, Key.Key5);
+        await settle("combat-touche-5");
+        if (tree.CurrentScene is not BattleScene scene)
+        {
+            check(false, $"combat : scène de bataille attendue ({tree.CurrentScene?.Name ?? "aucune scène"})");
+            return;
+        }
+
+        scene.ReplayClockRunning = false;
+        BattleState mainState = scene.State;
+        string mainResult = scene.LastResult;
+        foreach (Key key in new[] { Key.S, Key.I, Key.V, Key.L })
+        {
+            PressKey(root, key, key);
+        }
+
+        await settle("combat-hors-combat");
+        check(!mainState.IsCombat && ReferenceEquals(scene.State, mainState) && !scene.Firing && scene.LastResult == mainResult
+            && !scene.Interface.CombatPanel.Visible && scene.CombatPanelText.Length == 0 && scene.CombatLog.Count == 0,
+            $"bataille principale : S, I, V et L sans effet (état, message, mode tir), panneau de combat masqué ({scene.LastResult})");
+
+        // Touche A : scénario de combat.
+        Vector2 away = scene.BoardArea.Position + new Vector2(4f, 4f);
+        Move(root, away);
+        PressKey(root, Key.A, Key.A);
+        await settle("combat-touche-a");
+        BattleProgress expectedBegin = BattleRules.Begin(BattleRules.Create(data).State!);
+        BattleState state = scene.State;
+        Rect2 panel = scene.Interface.CombatPanel.GetGlobalRect();
+        Check(scene.Scenario == BattleScenarios.Combat && state.IsCombat && state.Turn == 1 && state.ActiveSide == Side.Player
+            && state.Status == BattleStatus.AwaitingPlayer && state.Outcome is null
+            && scene.HudText.Contains("(touche A)", StringComparison.Ordinal) && scene.Journal.SequenceEqual(Messages(expectedBegin)),
+            $"touche A : scénario de combat chargé (tour 1, phase Joueur, en attente du Joueur, journal de l'entrée en phase, {scene.Journal.Count} lignes)");
+        Check(scene.Interface.CombatPanel.Visible && panel.Size.X >= BattleInterface.CombatPanelWidth - 1f
+            && scene.BoardArea.End.X <= panel.Position.X && scene.BoardArea.Position.X >= 0f && scene.OutcomeText.Length == 0
+            && panel.Position.Y >= scene.Interface.TurnPanel.GetGlobalRect().End.Y && panel.End.Y <= scene.GetViewportRect().Size.Y - BattleInterface.BottomReserve + 1f,
+            $"touche A : panneau de combat visible à droite ({panel.Position.X:0} à {panel.End.X:0}), plateau cadré à gauche de lui (bord droit {scene.BoardArea.End.X:0}), aucune issue annoncée");
+        KnownUnit[] soldiers = [.. scene.View.Units.Where(unit => unit.Side == Side.Player && unit.Combat is not null)];
+        Check(soldiers.Length >= 2 && soldiers.All(unit => scene.CombatPanelText.Contains($"{unit.Id} : PV {unit.Combat!.HitPoints} / {unit.Profile!.Combat!.MaxHitPoints}", StringComparison.Ordinal)),
+            $"touche A : l'escouade du panneau donne les points de vie de chacun des {soldiers.Length} soldats de la vue du Joueur ({string.Join(", ", soldiers.Select(unit => $"{unit.Id} {unit.Combat!.HitPoints}"))})");
+        CheckNoLeak(scene, data, check, "au chargement");
+
+        // Tireur, cible et mode dont l'aperçu est valide ; au besoin, quelques marches vers les Hostiles des données.
+        (UnitId Shooter, UnitId Target, FireMode Mode)? found = FindShot(scene);
+        string how = "au chargement";
+        if (found is null)
+        {
+            found = await ExploreAsync();
+            how = "après quelques marches vers les Hostiles";
+        }
+
+        if (found is { } shot)
+        {
+            GD.Print($"SMOKE INFO : combat, tir trouvé {how} : {shot.Shooter} sur {shot.Target}, {BattleRules.Label(shot.Mode)}");
+            await PlayAsync(shot);
+        }
+        else
+        {
+            check(false, "combat : aucun tireur ni cible dont l'aperçu soit valide, même après quelques marches (contrôle du tir impossible)");
+        }
+
+        // Issue d'une bataille : victoire et défaite, sur de petites données de test (sans toucher au scénario de combat).
+        await EndedAsync(true);
+        await EndedAsync(false);
+
+        Move(root, away);
+        PressKey(root, Key.Escape, Key.Escape);
+        await settle("combat-touche-echap");
+        check(tree.CurrentScene is PrototypeScene { Scenario: 1 },
+            $"touche Échap après les contrôles du combat : retour au prototype ({tree.CurrentScene?.Name ?? "aucune scène"})");
+        GD.Print($"SMOKE INFO : contrôles du combat, durée totale {watch.Elapsed.TotalSeconds:0.0} s");
+        return;
+
+        void Check(bool condition, string description) => check(condition, description);
+
+        // Sélection, mode tir, aperçu, tir, rechargement et fin de phase, pour un tireur, une cible et un mode dont l'aperçu est valide.
+        async Task PlayAsync((UnitId Shooter, UnitId Target, FireMode Mode) shot)
+        {
+            BattleState beforeSelect = scene.State;
+            KnownUnit shooterUnit = scene.View.Units.First(unit => unit.Id == shot.Shooter);
+            Click(root, Aim(scene, shooterUnit.Position));
+            await settle("combat-selection");
+            shooterUnit = scene.View.Units.First(unit => unit.Id == shot.Shooter);
+            Combatant combat = shooterUnit.Combat!;
+            CombatProfile profile = shooterUnit.Profile!.Combat!;
+            string text = scene.CombatPanelText;
+            Check(scene.Selected == shot.Shooter && ReferenceEquals(scene.State, beforeSelect) && scene.Interface.SoldierShown
+                && text.Contains($"Combat — {shot.Shooter}", StringComparison.Ordinal)
+                && scene.Interface.HitPointsText.Text == $"{combat.HitPoints} / {profile.MaxHitPoints}"
+                && text.Contains($"Dextérité {combat.Dexterity}   Perception {combat.Perception}", StringComparison.Ordinal)
+                && text.Contains($"Arme : {profile.Weapon.Name}", StringComparison.Ordinal)
+                && scene.Interface.MagazineText.Text == $"{combat.LoadedRounds} / {profile.Weapon.MagazineCapacity}"
+                && scene.Interface.ReserveText.Text.Contains(combat.SpareMagazines.Count.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
+                && combat.SpareMagazines.All(rounds => scene.Interface.ReserveText.Text.Contains(rounds.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal))
+                && scene.Interface.SnapButton.Text.Contains($"{profile.Weapon.Snap.TuCost} TU", StringComparison.Ordinal)
+                && scene.Interface.AimedButton.Text.Contains($"{profile.Weapon.Aimed.TuCost} TU", StringComparison.Ordinal)
+                && scene.Interface.ReloadButton.Text.Contains($"{profile.Weapon.ReloadTu} TU", StringComparison.Ordinal),
+                $"sélection de {shot.Shooter} : points de vie {combat.HitPoints} / {profile.MaxHitPoints}, Dextérité {combat.Dexterity}, Perception {combat.Perception}, {profile.Weapon.Name}, chargeur {combat.LoadedRounds} / {profile.Weapon.MagazineCapacity}, réserve {string.Join(", ", combat.SpareMagazines)}, coûts {profile.Weapon.Snap.TuCost} / {profile.Weapon.Aimed.TuCost} / {profile.Weapon.ReloadTu} TU, tous lus dans la vue du Joueur");
+
+            // Hors du mode tir, le ciblage est inchangé : un clic sur la silhouette d'un ennemi connu est un refus de sélection du moteur.
+            KnownUnit targetUnit = scene.View.Units.First(unit => unit.Id == shot.Target);
+            Vector2? plain = PointOnVolume(scene, targetUnit, targetUnit.HeightMm, point => scene.PickedUnitAt(point)?.Id == shot.Target && scene.BoardArea.HasPoint(point));
+            SelectionResult expectedRefusal = BattleRules.CheckSelection(scene.State, shot.Target);
+            if (plain is Vector2 plainPoint)
+            {
+                Click(root, plainPoint);
+                await settle("combat-clic-hors-mode-tir");
+                Check(!scene.Firing && scene.Selected == shot.Shooter && expectedRefusal.Refusal == BattleCommandRefusal.NotOwnUnit
+                    && ReferenceEquals(scene.State, beforeSelect) && scene.LastResult == expectedRefusal.Message && scene.LastShot is null,
+                    $"hors du mode tir : clic sur {shot.Target} = refus de sélection du moteur, aucun tir, sélection inchangée ({scene.LastResult})");
+            }
+
+            // Mode tir (S) : bouton enfoncé, panneau, modes I et V.
+            PressKey(root, Key.S, Key.S);
+            await settle("combat-mode-tir");
+            Check(scene.Firing && scene.Interface.FireShown && scene.Interface.FireButton.ButtonPressed && ReferenceEquals(scene.State, beforeSelect)
+                && scene.CombatPanelText.Contains("Mode tir : clic gauche", StringComparison.Ordinal),
+                $"touche S : mode tir actif, bouton enfoncé, état inchangé ({scene.LastResult})");
+            PressKey(root, Key.V, Key.V);
+            await settle("combat-mode-vise");
+            bool aimedOk = scene.FireModeChosen == FireMode.Aimed && scene.Interface.AimedButton.ButtonPressed && !scene.Interface.SnapButton.ButtonPressed && scene.Firing;
+            PressKey(root, Key.I, Key.I);
+            await settle("combat-mode-instantane");
+            Check(aimedOk && scene.FireModeChosen == FireMode.Snap && scene.Interface.SnapButton.ButtonPressed && !scene.Interface.AimedButton.ButtonPressed && scene.Firing,
+                "touches V puis I : tir visé puis tir instantané choisis, un seul des deux boutons enfoncé, mode tir conservé");
+            PressKey(root, shot.Mode == FireMode.Aimed ? Key.V : Key.I, shot.Mode == FireMode.Aimed ? Key.V : Key.I);
+            await settle("combat-mode-choisi");
+
+            // Priorité M8-C03 : en mode tir, la silhouette de chaque ennemi connu et conscient est ciblée avant toute autre.
+            KnownUnit[] enemies = [.. scene.View.Units.Where(unit => unit.Side == Side.Hostile && unit.Condition is not (UnitCondition.Dead or UnitCondition.Unconscious))];
+            var priorities = new List<string>();
+            bool prioritised = enemies.Length > 0;
+            foreach (KnownUnit enemy in enemies)
+            {
+                Vector2? onEnemy = PointOnVolume(scene, enemy, enemy.HeightMm, point => scene.BoardArea.HasPoint(point));
+                bool ok = onEnemy is Vector2 point && scene.TargetAt(point).Unit?.Id == enemy.Id;
+                prioritised &= ok;
+                priorities.Add($"{enemy.Id}{(ok ? string.Empty : " (ÉCART)")}");
+            }
+
+            Check(prioritised, $"mode tir : la silhouette de chaque ennemi connu est ciblée en priorité ({string.Join(", ", priorities)})");
+
+            // Survol : l'aperçu est celui du moteur, au panneau et au plateau.
+            Vector2? aim = PointOnVolume(scene, scene.View.Units.First(unit => unit.Id == shot.Target), scene.View.Units.First(unit => unit.Id == shot.Target).HeightMm,
+                point => scene.TargetAt(point).Unit?.Id == shot.Target && scene.BoardArea.HasPoint(point));
+            if (aim is not Vector2 hover)
+            {
+                check(false, $"combat : aucun point visible sur la silhouette de {shot.Target}");
+                return;
+            }
+
+            Move(root, hover);
+            await settle("combat-apercu");
+            ShotPreview expectedPreview = BattleRules.PreviewShot(scene.State, shot.Shooter, shot.Target, shot.Mode);
+            ShotPreview? shown = scene.ShotPreviewNow;
+            ShotPlan? plan = expectedPreview.Plan;
+            string preview = scene.Interface.PreviewBody.Text;
+            Check(shown is not null && shown.Valid && expectedPreview.Valid && plan is not null && shown.Message == expectedPreview.Message
+                && shown.Plan == plan && shown.TuAfter == expectedPreview.TuAfter && scene.HoveredTarget?.Id == shot.Target
+                && preview.Contains($"Chance : {plan.Chance} %", StringComparison.Ordinal)
+                && preview.Contains($"Exposition : {plan.ExposedPoints} / 18", StringComparison.Ordinal)
+                && preview.Contains($"Distance : {plan.DistanceCells.ToString("0.0", CultureInfo.GetCultureInfo("fr-FR"))} cases", StringComparison.Ordinal)
+                && preview.Contains($"{plan.ModeTu} (mode) + {plan.RotationTu} (rotation) = {plan.TotalTu} TU", StringComparison.Ordinal)
+                && preview.Contains(plan.RotationEighths == 0 ? "Rotation : aucune" : $"Rotation : {plan.RotationEighths}/8 de tour", StringComparison.Ordinal)
+                && preview.Contains($"TU restantes : {expectedPreview.TuAfter}", StringComparison.Ordinal)
+                && preview.Contains($"Chargeur : {expectedPreview.LoadedRounds} / {expectedPreview.MagazineCapacity}", StringComparison.Ordinal),
+                $"survol de {shot.Target} : aperçu du moteur affiché au panneau, chance {plan?.Chance} %, exposition {plan?.ExposedPoints}/18, distance {plan?.DistanceCells:0.0}, coût {plan?.ModeTu} + {plan?.RotationTu} TU, rotation {plan?.RotationEighths}/8, TU restantes {expectedPreview.TuAfter}");
+            Check(scene.AimDrawn is { Valid: true } aimed && aimed.Shooter == shot.Shooter && aimed.Target == shot.Target
+                && aimed.Text.Contains($"{plan?.Chance} %", StringComparison.Ordinal) && scene.CursorBoxColor == BattleBoard.AimColor,
+                $"survol de {shot.Target} : trait et cartouche de l'aperçu peints sur le plateau, curseur à la teinte du mode tir ({scene.AimDrawn?.Text.Replace('\n', '/')})");
+            Check(scene.Interface.CombatPanel.GetGlobalRect() is { } full && full.End.Y <= scene.GetViewportRect().Size.Y - BattleInterface.BottomReserve + 1f
+                && full.End.X <= scene.GetViewportRect().Size.X && full.Position.Y >= scene.Interface.TurnPanel.GetGlobalRect().End.Y,
+                "panneau de combat avec l'aperçu : entre l'indicateur de tour et la bande de commandes, dans la fenêtre (il défile au-delà)");
+
+            // Un tir refusé par le moteur : même cible, mode choisi, mais le tireur refuse un chargeur plein ? Non : c'est le tir qui
+            // part. L'ordre est celui du clic, comparé au moteur sur l'état d'avant.
+            BattleState beforeShot = scene.State;
+            ShotResult expectedShot = BattleRules.OrderShot(beforeShot, shot.Shooter, shot.Target, shot.Mode);
+            int journalBefore = scene.Journal.Count;
+            int logBefore = scene.CombatLog.Count;
+            Click(root, hover);
+            await settle("combat-tir");
+            KnownUnit? shooterAfter = scene.View.Units.FirstOrDefault(unit => unit.Id == shot.Shooter);
+            KnownUnit? shooterExpected = expectedShot.View.Units.FirstOrDefault(unit => unit.Id == shot.Shooter);
+            Check(expectedShot.Accepted && scene.LastShot is not null && scene.LastShot.Message == expectedShot.Message && scene.LastResult == expectedShot.Message
+                && scene.LastShot.Roll == expectedShot.Roll && scene.LastShot.Damage == expectedShot.Damage && scene.LastShot.TargetKilled == expectedShot.TargetKilled
+                && shooterAfter is not null && shooterExpected is not null && shooterAfter.Resources == shooterExpected.Resources
+                && shooterAfter.Combat!.LoadedRounds == combat.LoadedRounds - 1 && shooterAfter.Combat == shooterExpected.Combat
+                && shooterAfter.Orientation == expectedShot.Preview.Plan!.FinalOrientation,
+                $"clic sur {shot.Target} en mode tir : tir accepté, message, tirage ({expectedShot.Roll}), dégâts ({expectedShot.Damage}), TU ({shooterAfter?.Resources?.Tu}) et chargeur ({shooterAfter?.Combat?.LoadedRounds}) égaux à ceux du moteur ; {expectedShot.Message}");
+            Check(scene.Journal.Skip(journalBefore).SequenceEqual([string.Join(" ", expectedShot.Lines)]) && scene.CombatLog.Skip(logBefore).SequenceEqual(expectedShot.Lines)
+                && scene.EventsText.Contains(expectedShot.Lines[0], StringComparison.Ordinal)
+                && expectedShot.Lines.All(line => scene.CombatPanelText.Contains(line, StringComparison.Ordinal)),
+                $"tir : lignes du moteur au journal, au journal des tirs du panneau et au bandeau d'événements ({expectedShot.Lines.Count} lignes)");
+            ShotKind kind = !expectedShot.Hit ? ShotKind.Miss : expectedShot.TargetKilled ? ShotKind.Kill : ShotKind.Hit;
+            Check(scene.ShotsDrawn.Any(drawn => drawn.Shooter == shot.Shooter && drawn.Target == shot.Target && drawn.Kind == kind),
+                $"tir : trait du tireur à la cible et marque « {kind} » peints sur le plateau ({scene.ShotsDrawn.Count} tir restitué)");
+            KnownUnit? targetAfter = scene.View.Units.FirstOrDefault(unit => unit.Id == shot.Target);
+            if (expectedShot.TargetKilled)
+            {
+                Check(targetAfter is { Condition: UnitCondition.Dead } && scene.DrawnFigureOf(shot.Target) is { Style: FigureStyle.Dead },
+                    $"tir mortel : {shot.Target} est un corps dans la vue du Joueur et peint comme tel ({targetAfter?.Condition})");
+            }
+            else
+            {
+                Check(targetAfter is { Condition: UnitCondition.ConsciousFit or UnitCondition.ConsciousUnfit },
+                    $"tir non mortel : {shot.Target} reste conscient dans la vue du Joueur ({targetAfter?.Condition})");
+            }
+
+            CheckNoLeak(scene, data, check, "après le tir");
+
+            // Rechargement (L) : le moteur décide, sur l'état d'avant ; puis un second ordre, accepté ou refusé comme lui.
+            if (scene.State.Status == BattleStatus.AwaitingPlayer && scene.Selected == shot.Shooter)
+            {
+                for (int attempt = 1; attempt <= 2; attempt++)
+                {
+                    BattleState beforeReload = scene.State;
+                    ReloadResult expectedReload = BattleRules.OrderReload(beforeReload, shot.Shooter);
+                    int reloadJournal = scene.Journal.Count;
+                    PressKey(root, Key.L, Key.L);
+                    await settle($"combat-recharge-{attempt}");
+                    KnownUnit? afterReload = scene.View.Units.FirstOrDefault(unit => unit.Id == shot.Shooter);
+                    KnownUnit? engineAfter = expectedReload.State.ViewOf(Side.Player).Units.FirstOrDefault(unit => unit.Id == shot.Shooter);
+                    Check(scene.LastReload is not null && scene.LastReload.Message == expectedReload.Message && scene.LastResult == expectedReload.Message
+                        && scene.LastReload.Accepted == expectedReload.Accepted && afterReload is not null && engineAfter is not null
+                        && afterReload.Combat == engineAfter.Combat && afterReload.Resources == engineAfter.Resources
+                        && (expectedReload.Accepted
+                            ? scene.Journal.Skip(reloadJournal).SequenceEqual([expectedReload.Message]) && scene.CombatLog[^1] == expectedReload.Message
+                            : ReferenceEquals(scene.State, beforeReload) && scene.Journal.Count == reloadJournal)
+                        && scene.Firing,
+                        $"touche L ({attempt}) : {expectedReload.Message} ; chargeur {afterReload?.Combat?.LoadedRounds}, TU {afterReload?.Resources?.Tu} comme le moteur ; refus sans changement d'état, mode tir conservé");
+                }
+            }
+
+            // Fin de phase (T) : tirs de la phase Hostile rendus par le moteur, au journal après l'entrée dans cette phase.
+            BattleState beforeEnd = scene.State;
+            BattleProgress expectedEnd = BattleRules.EndPlayerPhase(beforeEnd);
+            PressKey(root, Key.T, Key.T);
+            await settle("combat-fin-de-phase");
+            string[] shotMessages = [.. expectedEnd.Shots.Select(report => report.Message)];
+            int hostileBegin = scene.Journal.ToList().FindIndex(line => line == "Tour 1 — phase Hostile : début.");
+            int firstShot = shotMessages.Length == 0 ? -1 : scene.Journal.ToList().FindIndex(line => line == shotMessages[0]);
+            Check(expectedEnd.Accepted && scene.State.Turn == expectedEnd.State.Turn && scene.State.Status == expectedEnd.State.Status
+                && scene.LastHostileShots.SequenceEqual(expectedEnd.Shots) && !scene.Firing
+                && shotMessages.All(message => scene.Journal.Contains(message) && scene.CombatLog.Contains(message))
+                && (shotMessages.Length == 0 || (hostileBegin >= 0 && firstShot > hostileBegin))
+                && scene.LastResult.StartsWith(expectedEnd.Message, StringComparison.Ordinal),
+                $"touche T : phase Hostile rendue par le moteur, {shotMessages.Length} tir(s) hostile(s) au journal après « phase Hostile : début. » ({string.Join(" | ", shotMessages)}) ; {expectedEnd.Message}");
+            Check(shotMessages.Length == 0 || (scene.EventsText.Contains("Phase Hostile :", StringComparison.Ordinal)
+                    && scene.ShotsDrawn.All(drawn => expectedEnd.Shots.Any(report => report.Shooter == drawn.Shooter && report.Target == drawn.Target))),
+                "touche T : bandeau d'événements des tirs hostiles, marques du plateau seulement pour des tirs rendus par le moteur");
+            KnownUnit[] shotRevealed = [.. scene.View.Units.Where(unit => unit.Bases.Contains(KnowledgeBasis.Shot))];
+            Check(BattleBoard.BasisLabel(KnowledgeBasis.Shot) == "tir"
+                && shotRevealed.All(unit => unit.Side == Side.Hostile && scene.CombatPanelText.Contains($"{unit.Id} (", StringComparison.Ordinal)
+                    && scene.View.Units.First(known => known.Id == unit.Id).Combat is null),
+                $"source de connaissance « tir » : libellé « tir », {shotRevealed.Length} tireur(s) Hostile(s) révélé(s) par un tir, sans donnée de combat adverse ({string.Join(", ", shotRevealed.Select(unit => unit.Id))})");
+            CheckNoLeak(scene, data, check, "après la phase Hostile");
+        }
+
+        // Aperçu valide d'un soldat conscient sur un ennemi connu et conscient, dans l'ordre de la vue ; visé d'abord.
+        static (UnitId, UnitId, FireMode)? FindShot(BattleScene current)
+        {
+            foreach (KnownUnit soldier in current.View.Units.Where(unit => unit.Side == Side.Player && unit.Combat is not null && unit.Condition == UnitCondition.ConsciousFit))
+            {
+                foreach (KnownUnit enemy in current.View.Units.Where(unit => unit.Side == Side.Hostile && unit.Condition is not (UnitCondition.Dead or UnitCondition.Unconscious)))
+                {
+                    foreach (FireMode mode in new[] { FireMode.Aimed, FireMode.Snap })
+                    {
+                        if (BattleRules.PreviewShot(current.State, soldier.Id, enemy.Id, mode).Valid)
+                        {
+                            return (soldier.Id, enemy.Id, mode);
+                        }
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        // Recherche par la marche : chaque soldat apte avance, par un clic, vers la case atteignable la plus proche d'un Hostile
+        // des données ; fin de phase entre deux tours. S'arrête dès qu'un tir valide existe.
+        async Task<(UnitId Shooter, UnitId Target, FireMode Mode)?> ExploreAsync()
+        {
+            GridPosition[] hostiles = [.. data.Units.Where(unit => unit.Side == Side.Hostile).Select(unit => unit.Position)];
+            for (int round = 0; round < 5; round++)
+            {
+                foreach (UnitId id in scene.View.Units.Where(unit => unit.Side == Side.Player && unit.Condition == UnitCondition.ConsciousFit).Select(unit => unit.Id).ToList())
+                {
+                    if (FindShot(scene) is { } early)
+                    {
+                        return early;
+                    }
+
+                    KnownUnit? soldier = scene.View.Units.FirstOrDefault(unit => unit.Id == id);
+                    if (soldier is null || TryAim(scene, soldier.Position) is not Vector2 from)
+                    {
+                        continue;
+                    }
+
+                    Click(root, from);
+                    await settle($"combat-exploration-selection-{round}");
+                    if (scene.Selected != id || scene.Zone is not { Accepted: true } zone)
+                    {
+                        continue;
+                    }
+
+                    GridPosition[] goals = [.. zone.Cells.OrderBy(cell => hostiles.Min(hostile => (cell.Column - hostile.Column) * (cell.Column - hostile.Column) + (cell.Row - hostile.Row) * (cell.Row - hostile.Row)))];
+                    Vector2? to = goals.Select(goal => TryAim(scene, goal)).FirstOrDefault(point => point is not null);
+                    if (to is Vector2 destination)
+                    {
+                        Click(root, destination);
+                        await settle($"combat-exploration-marche-{round}");
+                        scene.FinishReplay();
+                        await settle($"combat-exploration-fin-{round}");
+                    }
+                }
+
+                if (FindShot(scene) is { } found)
+                {
+                    return found;
+                }
+
+                PressKey(root, Key.T, Key.T);
+                await settle($"combat-exploration-phase-{round}");
+                if (scene.State.Status != BattleStatus.AwaitingPlayer)
+                {
+                    return null;
+                }
+            }
+
+            return FindShot(scene);
+        }
+
+        // Une petite bataille où le premier tir tue : Joueur (P1) contre un Hostile (H1) ; le tirage est choisi parmi quelques
+        // graines, par le moteur lui-même. Victoire : P1 tire sur H1 (1 point de vie). Défaite : P1 (1 point de vie) est tué
+        // par H1 à la fin de la phase du Joueur.
+        async Task EndedAsync(bool victory)
+        {
+            string name = victory ? "victoire" : "défaite";
+            BattleScenario? small = null;
+            ulong chosen = 0;
+            for (ulong seed = 1; seed <= 400 && small is null; seed++)
+            {
+                BattleScenario candidate = SmallBattle(victory, seed);
+                BattleState? created = BattleRules.Create(candidate).State;
+                if (created is null)
+                {
+                    continue;
+                }
+
+                BattleState begun = BattleRules.Begin(created).State;
+                bool decided = victory
+                    ? BattleRules.OrderShot(begun, new UnitId("P1"), new UnitId("H1"), FireMode.Aimed) is { Accepted: true, TargetKilled: true }
+                    : BattleRules.EndPlayerPhase(begun).State.Status == BattleStatus.Ended;
+                if (decided)
+                {
+                    small = candidate;
+                    chosen = seed;
+                }
+            }
+
+            if (small is null)
+            {
+                check(false, $"issue ({name}) : aucune graine de la petite bataille de test ne mène à l'issue en 400 essais");
+                return;
+            }
+
+            Move(root, away);
+            scene.LoadScenario(small, BattleScenarios.Combat, $"Petite bataille de test ({name}, graine {chosen}).");
+            await settle($"combat-{name}-chargement");
+            Check(scene.State.IsCombat && scene.State.Status == BattleStatus.AwaitingPlayer && scene.OutcomeText.Length == 0 && scene.Interface.CombatPanel.Visible,
+                $"issue ({name}) : petite bataille de test chargée, graine {chosen}, aucune issue annoncée");
+            BattleState preEnd = scene.State;
+            UnitId p1 = new("P1");
+            if (victory)
+            {
+                Click(root, Aim(scene, scene.View.Units.First(unit => unit.Id == p1).Position));
+                await settle($"combat-{name}-selection");
+                PressKey(root, Key.V, Key.V);
+                await settle($"combat-{name}-mode");
+                KnownUnit h1 = scene.View.Units.First(unit => unit.Id == new UnitId("H1"));
+                Vector2? onH1 = PointOnVolume(scene, h1, h1.HeightMm, point => scene.TargetAt(point).Unit?.Id == h1.Id && scene.BoardArea.HasPoint(point));
+                ShotResult expected = BattleRules.OrderShot(preEnd, p1, h1.Id, FireMode.Aimed);
+                if (onH1 is Vector2 click)
+                {
+                    Click(root, click);
+                    await settle($"combat-{name}-tir");
+                }
+
+                Check(onH1 is not null && expected.TargetKilled && scene.LastShot?.Message == expected.Message && scene.State.Status == BattleStatus.Ended
+                    && scene.State.Outcome == BattleOutcome.Victory && expected.Lines[^1] == BattleRules.OutcomeMessage(BattleOutcome.Victory)
+                    && scene.Journal[^1] == string.Join(" ", expected.Lines),
+                    $"issue (victoire) : le tir tue H1, la bataille est terminée, l'issue du moteur est au journal ({expected.Lines[^1]})");
+            }
+            else
+            {
+                BattleProgress expected = BattleRules.EndPlayerPhase(preEnd);
+                PressKey(root, Key.T, Key.T);
+                await settle($"combat-{name}-fin-de-phase");
+                Check(expected.Shots.Count >= 1 && expected.Shots.Any(report => report.Killed) && scene.State.Status == BattleStatus.Ended
+                    && scene.State.Outcome == BattleOutcome.Defeat && scene.LastHostileShots.SequenceEqual(expected.Shots)
+                    && expected.Shots.All(report => scene.Journal.Contains(report.Message))
+                    && scene.Journal[^1] == BattleRules.OutcomeMessage(BattleOutcome.Defeat),
+                    $"issue (défaite) : le tir Hostile tue P1, la bataille est terminée, tir et issue du moteur au journal ({string.Join(" | ", expected.Shots.Select(report => report.Message))})");
+            }
+
+            BattleOutcome outcome = victory ? BattleOutcome.Victory : BattleOutcome.Defeat;
+            string title = victory ? "VICTOIRE" : "DÉFAITE";
+            Check(scene.OutcomeText == $"{title}\n{BattleRules.OutcomeMessage(outcome)}" && scene.Interface.OutcomePanel.Visible
+                && scene.Interface.TurnPanel.Visible && scene.TurnText.Contains("Bataille terminée", StringComparison.Ordinal)
+                && scene.HudText.Contains($"Statut : terminée. {BattleRules.OutcomeMessage(outcome)}", StringComparison.Ordinal)
+                && scene.HudText.Contains("Phase : aucune", StringComparison.Ordinal)
+                && scene.CombatPanelText.Contains("Bataille terminée", StringComparison.Ordinal) && !scene.Firing
+                && scene.Interface.FireButton.Disabled,
+                $"issue ({name}) : annonce « {title} » et texte du moteur, indicateur de tour, statut du panneau de débogage, commandes de tir désactivées");
+            Check(scene.DrawnUnits.Any(unit => unit.Condition == UnitCondition.Dead) && scene.State.ViewOf(Side.Player).Units.Any(unit => unit.Condition == UnitCondition.Dead
+                    && scene.DrawnFigureOf(unit.Id) is { Style: FigureStyle.Dead }),
+                $"issue ({name}) : le corps de l'unité tuée est dans la vue du Joueur et peint comme un corps");
+
+            // Toute commande est refusée par le moteur : sélection, fin de phase, rechargement et tir ne changent plus l'état.
+            BattleState ended = scene.State;
+            Click(root, Aim(scene, scene.View.Units.First(unit => unit.Side == Side.Player).Position));
+            await settle($"combat-{name}-refus-selection");
+            Check(ReferenceEquals(scene.State, ended) && scene.Selected is null && scene.LastResult.Contains("la bataille est terminée", StringComparison.Ordinal),
+                $"issue ({name}) : sélection refusée par le moteur ({scene.LastResult})");
+            PressKey(root, Key.T, Key.T);
+            await settle($"combat-{name}-refus-phase");
+            Check(ReferenceEquals(scene.State, ended) && scene.LastResult == BattleRules.RefusalMessage(BattleCommandRefusal.Ended),
+                $"issue ({name}) : fin de phase refusée par le moteur, état inchangé ({scene.LastResult})");
+            BattleCommandRefusal reloadRefusal = BattleRules.OrderReload(ended, p1).Refusal;
+            BattleCommandRefusal shotRefusal = BattleRules.OrderShot(ended, p1, new UnitId("H1"), FireMode.Snap).Refusal;
+            Check(reloadRefusal == BattleCommandRefusal.Ended && shotRefusal == BattleCommandRefusal.Ended,
+                $"issue ({name}) : rechargement et tir refusés par le moteur, refus « Ended » ({BattleRules.RefusalMessage(reloadRefusal)})");
+        }
+    }
+
+    /// <summary>
+    /// Petite bataille de test du contrôle de l'issue (données, au sens d'A-10.4) : une carte de 8 × 5 cases, P1 (Joueur) et H1
+    /// (Hostile) face à face à trois cases d'écart, chacun connaissant l'autre. Victoire : H1 n'a qu'un point de vie ; défaite :
+    /// c'est P1, et H1 a une Dextérité de 6. Graine <paramref name="seed"/> de la bataille.
+    /// </summary>
+    private static BattleScenario SmallBattle(bool victory, ulong seed)
+    {
+        TacticalMap map = new TacticalMapBuilder(8, 5, 1500m).Build();
+        UnitProfile profile = CombatScenario.Infantry;
+        BattleUnitSetup Unit(string id, Side side, int column, Direction face, int dexterity, int hitPoints) =>
+            new(new UnitId(id), side, UnitCondition.ConsciousFit, Posture.Standing, new GridPosition(column, 2), face, profile.ShapeOf(Posture.Standing).Body,
+                new UnitResources(60, 60, 100, 20, 60, 100), profile,
+                new Combatant(dexterity, 3, hitPoints, Weapon.ServiceRifle.MagazineCapacity, [Weapon.ServiceRifle.MagazineCapacity]));
+        return new BattleScenario(
+            map,
+            [
+                Unit("P1", Side.Player, 2, Direction.E, 6, victory ? 30 : 1),
+                Unit("H1", Side.Hostile, 5, Direction.W, victory ? 2 : 6, victory ? 1 : 30),
+            ],
+            new SideRelations("non décidée", "non décidée", "non décidée"),
+            [new DeclaredKnowledge(Side.Player, new UnitId("H1")), new DeclaredKnowledge(Side.Hostile, new UnitId("P1"))],
+            [],
+            MovementRules.Initial,
+            new CombatSettings(CombatTables.Experimental, seed));
+    }
+
+    /// <summary>
+    /// Non-fuite (M6-C16) : aucune unité adverse que le Joueur ne connaît pas n'est nommée dans l'interface, et aucun texte du panneau
+    /// de combat qui nomme un Hostile ne donne de points de vie : le moteur ne donne ni santé ni munitions d'un autre camp.
+    /// </summary>
+    private static void CheckNoLeak(BattleScene scene, BattleScenario data, Action<bool, string> check, string when)
+    {
+        HashSet<UnitId> known = [.. scene.State.ViewOf(Side.Player).Units.Select(unit => unit.Id)];
+        UnitId[] unknown = [.. data.Units.Where(unit => unit.Side != Side.Player && !known.Contains(unit.Id)).Select(unit => unit.Id)];
+        string[] texts = [.. UiTexts(scene)];
+        string[] named = [.. unknown.Where(id => texts.Any(text => Names(text, id.Value))).Select(id => id.Value)];
+        // Seules des lignes qui parlent de soldats du Joueur donnent des points de vie : « PV » en tête d'une ligne d'un soldat ou
+        // du soldat sélectionné, « points de vie » dans un tir dont la cible est un soldat du Joueur.
+        HashSet<string> own = [.. scene.View.Units.Where(unit => unit.Side == Side.Player).Select(unit => unit.Id.Value)];
+        bool OwnTarget(string line) => Regex.Match(line, @"tire sur (\w+)") is { Success: true } match && own.Contains(match.Groups[1].Value);
+        string[] health =
+        [
+            .. scene.CombatPanelText.Split('\n').Where(line =>
+                (line.Contains("PV", StringComparison.Ordinal) && !line.StartsWith("PV ", StringComparison.Ordinal)
+                    && !own.Any(id => Regex.IsMatch(line, $@"^[> ]*{id} : PV ")))
+                || (line.Contains("points de vie", StringComparison.Ordinal) && !OwnTarget(line))),
+        ];
+        check(named.Length == 0 && health.Length == 0 && scene.View.Units.Where(unit => unit.Side != Side.Player).All(unit => unit.Combat is null),
+            $"non-fuite {when} : {unknown.Length} unité(s) adverse(s) inconnue(s) du Joueur, aucune nommée dans l'interface ({string.Join(", ", named)}) ; aucune santé ni donnée de combat d'une unité adverse ({health.Length} ligne(s) en cause{string.Concat(health.Select(line => " : " + line))})");
     }
 
     /// <summary>
