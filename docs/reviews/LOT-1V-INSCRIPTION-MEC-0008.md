@@ -8,6 +8,7 @@
 - **`MEC-0008` — Premier affrontement tactique est inscrite**, `MODIFICATION-VALIDEE`, décision acceptée du 14 décembre 2026, périmètre T1 et T2, un mandat d'implémentation par tranche. Elle consigne CB1 à CB8 avec les amendements CB2 (Dextérité et Perception), CB3 (chance bornée à 0 et 100 %, 18 points d'exposition) et CB6 (révélation du tireur jusqu'à son premier déplacement ou la fin de la prochaine phase du camp visé).
 - **Les huit modifications du §4.9** sont annotées à leur place dans `MEC-0006`, `MEC-0007` et `MEC-0009`, limitées aux scénarios de combat, mécanismes provisoires compris.
 - **À soumettre au propriétaire avant T1** : les tables expérimentales de conversion de la Dextérité et de la Perception (§5) et trois questions fonctionnelles que les décisions ne tranchent pas (§7).
+- **Mise à jour LOT-1V v1.1 (§12)** : le propriétaire a accepté les tables, les profils et les paramètres du fusil comme paramètres expérimentaux de T1, et tranché M8-Q1 à M8-Q3. Plus rien n'est en attente de décision pour `MEC-0008`.
 
 ## 1. Fichiers et commits
 
@@ -67,7 +68,7 @@ Annotations de cohérence, sans changement de règle : en-tête du registre (neu
 
 Chaque annotation dit « dans les seuls scénarios de combat » et la tranche ; les anciens scénarios techniques gardent leurs comportements (M8-I01).
 
-## 5. Paramètres expérimentaux : proposition unique (à valider avant T1)
+## 5. Paramètres expérimentaux : proposition unique (acceptée par le mandat v1.1, §12)
 
 Distinction tenue dans la fiche (section 7) : sont **acceptés** l'échelle de 1 à 6, les bornes de 0 et 100 %, les 18 points d'exposition, l'intensité de 50 à 150 %, ainsi que le tirage de 1 à 100 (CB3) et l'absence de dépense d'énergie (CB4) ; sont **proposés** les points de vie, le fusil, les coûts, les portées et les munitions du §8 du mandat. Le §8 range aussi « Énergie des actions de combat : 0 » parmi les propositions : la fiche l'y garde pour mémoire en notant que CB4 l'impose. Les tables ci-dessous sont nouvelles, **non inscrites au registre**, et soumises au propriétaire.
 
@@ -137,7 +138,7 @@ Constats, sans règle nouvelle ; ils relèvent des mandats (choix techniques, `C
 12. **Œil décalé.** Avec les données actuelles, la rotation de tir ne déplace pas l'œil (décalages nuls debout et à genou, œil couché au centre de la case de référence). Si un profil futur décalait l'œil, l'exposition devrait se calculer après la rotation : à fixer par le mandat de T1.
 13. **Client.** U2 étant fusionnée, T1 peut toucher `BattleBoard` et `BattleScene` sans conflit de séquencement avec la locomotion.
 
-## 7. Ambiguïtés fonctionnelles restantes (fiche, section 10)
+## 7. Ambiguïtés fonctionnelles signalées par la version 1.0 (résolues par le mandat v1.1, §12)
 
 Le mandat demandait d'examiner trois points de CB6.
 - **Renouvellement par un nouveau tir.** Lecture directe : chaque tir accepté crée une révélation, avec ses propres échéances (test R7). Ce n'est pas une ambiguïté.
@@ -173,7 +174,7 @@ Restent trois questions pour le propriétaire :
 - Le texte des amendements CB2, CB3 et CB6 n'est connu que par le mandat ; aucune autre trace dans le dépôt.
 - Kowlting et OXCE n'ont pas été relus (mandat §3) ; leurs apports sont ceux des documents cités.
 
-## 10. Points soumis au propriétaire
+## 10. Points soumis au propriétaire (version 1.0 ; tranchés par le mandat v1.1, §12)
 
 1. Les tables expérimentales du §5.1 (Dextérité, pente selon la Perception) et les profils d'essai, à valider ou corriger avant l'autorisation de T1.
 2. Les questions M8-Q1 à M8-Q3 du §7.
@@ -185,3 +186,16 @@ Agent distinct du rédacteur, en lecture seule sur le dépôt : `docs/reviews/LO
 - **m12** : la forme du seuil décalé par la Perception est remplacée par une pente selon la Perception, à portée efficace fixe (§5.1) ; le choix final reste au propriétaire avec les tables.
 - **m13** : comparaison avec la synthèse et origine du maximum de 99 corrigées ; terme négatif mentionné (§5.1, §5.2).
 - **s1, s2, s5** : ajoutés aux interactions (§6, points 6, 11 et 12). **s6** : sans changement ; M6-C15 et M7-C10 se lisent pour le camp Hostile par l'annotation générale « lues pour leur camp » de la section 6 de la fiche.
+
+## 12. Mandat LOT-1V v1.1 : clôture de `MEC-0008`
+
+**Mandat :** message du propriétaire du 14 décembre 2026 à 14:46:53 UTC (`docs/mandates/BASTION-MANDAT-LOT-1V-v1.1-transcription.md`, SHA-256 `3dbd3967d0b779501bdeb01d52b9d3decf60b8fd4a188c3d9b5e331c0e8727a4`). **Départ vérifié :** branche `claude/lot-1v-inscription-mec-0008` à `54fcb6cab2a2fccd4b50cc947815d2ca73edaf0a`, `origin/main` à `e0660e4ca72caaa4783190958ad89e9c597e57bc`, CI de la PR nº 48 réussie sur ce commit (push et pull_request).
+
+**Inscrit dans `MEC-0008`** (texte non encore publié dans `main`, mis à jour en place, provenance complétée) :
+- **Section 7** : tables de la Dextérité et de la Perception, formules, profils (Joueur 3/3, Hostile 2/3) et paramètres du fusil et de la santé, dont « 2 chargeurs de réserve, pleins au départ », comme paramètres expérimentaux acceptés pour T1, non comme équilibrage ; M8-C01, M8-C02 et M8-C05 y renvoient.
+- **M8-Q1 et M8-Q2** : M8-C09 et la section 4 ont trois événements d'expiration (premier pas physiquement exécuté et accepté, quel que soit le mode ; mort du tireur ; fin de la prochaine phase complète du camp visé) ; ni un ordre refusé ou bloqué, ni une rotation, ni un changement de posture, ni un rechargement ne l'interrompent ; chaque nouveau tir accepté la renouvelle ; tests R2, R3a, R3b et R7 adaptés, R10 ajouté (mort du tireur).
+- **M8-Q3** : nouvelle règle M8-C14 (expiration des connaissances déclarées dans les seuls scénarios de combat), nouvelle ligne de la section 6, annotations de M6-C08 et de la source « déclaration du scénario » de M6-C14, point (3) de l'annotation de M7-C09, renvoi de la ligne « Maintenus » de `MEC-0007`. Les scénarios techniques gardent la règle historique.
+- **Section 10** : questions closes, avec leur décision et leur lieu d'inscription. **Section 11** : critères de T1 complétés (R1 à R10, connaissances déclarées, paramètres).
+- Aucun autre arbitrage du combat n'est modifié.
+
+**Lecture retenue, à confirmer par la relecture.** « Changement effectif d'orientation » (M8-Q3) comprend toute rotation exécutée : volontaire, nécessaire au tir ou préparatoire d'un pas ; c'est la lecture de « effectif » et de « un tir sans rotation effective », marquée « déduit » dans M8-C14. Une déclaration expirée ne renaît pas (« expire »).
