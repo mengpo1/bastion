@@ -406,9 +406,10 @@ public class BattlePhaseTests
 
     /// <summary>
     /// T1K-78, T1K-98, B-6, INV-5 : une bataille suspendue conserve le numéro du cycle achevé (1), n'ouvre aucune phase
-    /// ni récupération du tour 2, n'a ni issue ni reprise (le statut n'a pas d'autre valeur que <c>Created</c>,
-    /// <c>AwaitingPlayer</c> et <c>Suspended</c>) ; toute commande y est refusée, sans événement, en rendant l'état
-    /// d'entrée lui-même, intact.
+    /// ni récupération du tour 2, n'a ni issue ni reprise (hors combat, le statut ne prend pas d'autre valeur que
+    /// <c>Created</c>, <c>AwaitingPlayer</c> et <c>Suspended</c> ; <c>Ended</c>, ajouté par <c>MEC-0008</c> (M8-C13,
+    /// M6-C06 annotée), n'existe que pour l'issue des scénarios de combat) ; toute commande y est refusée, sans
+    /// événement, en rendant l'état d'entrée lui-même, intact.
     /// </summary>
     [Fact]
     public void T1K78_T1K98_SuspendedBattleKeepsTurnOneOpensNothingAndRefusesEveryCommand()
@@ -433,9 +434,11 @@ public class BattlePhaseTests
             Assert.Equal(before, Observe(suspended));
             Assert.Equal((1, BattleStatus.Suspended), (suspended.Turn, suspended.Status));
             Assert.Equal(p1, Balance(suspended, "P1"));
+            Assert.False(suspended.IsCombat);
+            Assert.Null(suspended.Outcome);
         }
 
-        Assert.Equal(["Created", "AwaitingPlayer", "Suspended"], Enum.GetNames<BattleStatus>());
+        Assert.Equal(["Created", "AwaitingPlayer", "Suspended", "Ended"], Enum.GetNames<BattleStatus>());
     }
 
     /// <summary>
