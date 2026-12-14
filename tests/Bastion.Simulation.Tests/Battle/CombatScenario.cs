@@ -19,7 +19,7 @@ namespace Bastion.Simulation.Tests.Battle;
 /// <code>
 ///        0  1  2  3  4  5  6  7  8  9 10 11 12 13 14 15
 ///    0   .  .  .  .  .  .  .  .  .  .  .  .  .  .  . N1     potager (lignes 0-1, colonnes 12-15)
-///    1  P1  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .
+///    1   . P1  .  .  .  .  .  .  .  .  .  .  .  .  .  .
 ///    2   .  .  .  .  .  .  #  #  #  .  .  .  m  m  m  m     m : muret du potager, 1 000 mm
 ///    3   .  .  .  .  .  .  #  #  #  .  .  .  .  .  .  .     # : ferme, blocs pleins de 3 000 mm
 ///    4   .  .  .  .  .  .  #  #  #  .  .  .  .  .  .  .

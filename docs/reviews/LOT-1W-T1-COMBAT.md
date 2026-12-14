@@ -48,7 +48,7 @@ Ferme de la touche 0 ; carte et abri de P4 inchangés. Soldats P1, P2, P3 debout
 ```
        0  1  2  3  4  5  6  7  8  9 10 11 12 13 14 15
    0   .  .  .  .  .  .  .  .  .  .  .  .  .  .  . N1
-   1  P1  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .
+   1   . P1  .  .  .  .  .  .  .  .  .  .  .  .  .  .
    2   .  .  .  .  .  .  #  #  #  .  .  .  m  m  m  m    m = muret 1,0 m (potager)
    3   .  .  .  .  .  .  #  #  #  .  .  .  .  .  .  .
    4   .  .  .  .  .  .  #  #  #  .  .  .  .  .  .  .
@@ -119,19 +119,19 @@ Aucune optimisation anticipée pour T2.
 
 ## Vérifications
 
-Résultats à compléter par le coordinateur sur le contenu publié.
+Contrôles exécutés localement sur le contenu publié (code identique au commit `d161994` ; les commits suivants ne touchent que la documentation, des commentaires et les captures), dans le conteneur de travail.
 
 | Contrôle | Commande | Résultat |
 |---|---|---|
-| Compilation de la solution | `dotnet build Bastion.slnx -c Release` | À COMPLÉTER |
-| Tests .NET | `dotnet test Bastion.slnx -c Release` | À COMPLÉTER |
-| Format | `dotnet format --verify-no-changes` | À COMPLÉTER |
-| Tests du harnais | `bash scripts/harness/test-hooks.sh` | À COMPLÉTER |
-| Traçabilité simulation | `bash scripts/harness/check-simulation-trace.sh origin/main <description>` | À COMPLÉTER |
-| Client : compilation Release et format | `dotnet build` et `dotnet format --verify-no-changes` sur `src/Bastion.Client.Godot` | À COMPLÉTER |
-| Contrôle fumée Godot, headless | Godot headless, scène de contrôle fumée du client | À COMPLÉTER |
-| Contrôle fumée en rendu logiciel (Xvfb) avec captures | Godot sous Xvfb, rendu logiciel | À COMPLÉTER |
-| CI de la PR | exécution « build-test » de la PR | À COMPLÉTER |
+| Compilation de la solution | `dotnet build Bastion.slnx -c Release` | réussie, 0 avertissement, 0 erreur |
+| Tests .NET | `dotnet test Bastion.slnx -c Release --no-build` | 1 213 réussis sur 1 213, code 0 (même résultat en Debug) |
+| Format | `dotnet format --verify-no-changes` | code 0 |
+| Tests du harnais | `bash scripts/harness/test-hooks.sh` | 75 tests, 0 échec, code 0 |
+| Traçabilité simulation | `bash scripts/harness/check-simulation-trace.sh origin/main <description>` | « Déclaration MEC-0008 reconnue (fiche présente, décision « acceptée ») », code 0 |
+| Client : compilation Release et format | `dotnet build src/Bastion.Client.Godot/Bastion.Client.Godot.csproj -c Release` ; `dotnet format src/Bastion.Client.Godot/Bastion.Client.Godot.csproj --verify-no-changes` | 0 avertissement, 0 erreur ; format code 0 |
+| Contrôle fumée Godot, headless | `Godot --headless --path src/Bastion.Client.Godot -- --smoke-test` (Godot 4.7.2 mono, après compilation Debug du client) | « SMOKE : RÉUSSITE », 483 contrôles, 0 échec, code 0, 146 s (partie combat : 3,5 s) |
+| Contrôle fumée en rendu logiciel (Xvfb) avec captures | `xvfb-run … Godot --rendering-driver opengl3 --path src/Bastion.Client.Godot -- --smoke-test --capture=<dossier>` | « SMOKE : RÉUSSITE », code 0 (llvmpipe) |
+| CI de la PR | exécution « build-test » de la PR | donnée dans la PR et le bilan de publication (inconnue à l'écriture de ce rapport) |
 
 ## Limites
 
@@ -169,6 +169,10 @@ Lancement : `Godot --path src/Bastion.Client.Godot`, puis touche A. Seul H3 est 
 
 ## Captures
 
-- À COMPLÉTER
-- À COMPLÉTER
-- À COMPLÉTER
+Rendu logiciel (Xvfb, llvmpipe), 1 280 × 900, prises par le contrôle fumée sur le contenu final, réduites à 256 couleurs : `LOT-1W-T1-COMBAT-CAPTURES/`.
+
+- `1-scenario-combat-touche-a.png` : scénario de combat chargé par la touche A.
+- `2-apercu-tir-vise-p3-h3.png` : mode tir, aperçu du tir visé de P3 sur H3 (58 %, exposition 14/18, 24 TU) dans le panneau et sous la cible.
+- `3-tir-touche-journal.png` : tir accepté, marque « touché », message et journal du moteur.
+- `4-riposte-phase-hostile.png` : après la fin de phase, riposte de H3 (un touché, un manqué), source « tir » de H3.
+- `5-victoire-petite-bataille.png` et `6-defaite-petite-bataille.png` : bandeaux de victoire et de défaite sur les petites batailles du contrôle fumée.
