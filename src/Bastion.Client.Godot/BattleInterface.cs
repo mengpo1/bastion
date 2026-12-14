@@ -782,10 +782,10 @@ internal sealed class BattleInterface
         var panel = new PanelContainer { Name = "Issue", MouseFilter = Control.MouseFilterEnum.Ignore };
         panel.AnchorLeft = 0.5f;
         panel.AnchorRight = 0.5f;
-        panel.OffsetTop = 84f;
+        panel.OffsetTop = 150f;
         panel.OffsetLeft = -230f - (CombatReserve / 2f);
         panel.OffsetRight = 230f - (CombatReserve / 2f);
-        panel.OffsetBottom = 84f;
+        panel.OffsetBottom = 150f;
         panel.GrowVertical = Control.GrowDirection.End;
         var column = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         column.AddThemeConstantOverride("separation", 4);

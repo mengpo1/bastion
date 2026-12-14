@@ -168,7 +168,7 @@ internal static class BattleScenarios
         Walk => "bataille de marche",
         Hidden => "bataille à unités cachées",
         Observation => "observation tactique",
-        Combat => "scénario de combat",
+        Combat => "bataille de combat",
         _ => throw new ArgumentOutOfRangeException(nameof(key), key, "Scénario de bataille inconnu : 0, 5 à 9 ou 10 (touche A) attendu."),
     };
 

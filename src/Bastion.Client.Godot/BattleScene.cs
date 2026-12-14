@@ -816,7 +816,7 @@ public partial class BattleScene : Node2D
             // S ouvre ou ferme le mode tir ; I et V choisissent le tir instantané ou visé ; L recharge. Sans effet hors d'une
             // bataille de combat (A excepté). R reste la réinitialisation du scénario, et non le rechargement.
             case Key.A:
-                Load(BattleScenarios.Combat, $"{Capitalized(BattleScenarios.Title(BattleScenarios.Combat))} chargé (touche A).");
+                Load(BattleScenarios.Combat, $"{Capitalized(BattleScenarios.Title(BattleScenarios.Combat))} chargée (touche A).");
                 return;
             case Key.S:
                 ToggleFire();
@@ -1531,13 +1531,11 @@ public partial class BattleScene : Node2D
             : $"Rotation : {plan.RotationEighths}/8 de tour {(plan.RotationSense == RotationSense.Clockwise ? "à droite" : "à gauche")} vers {plan.FinalOrientation} ({plan.RotationTu} TU)";
         return
         [
-            $"Chance : {plan.Chance} %",
-            $"Exposition : {plan.ExposedPoints} / {ShotPlan.ExposurePointCount}",
+            $"Chance : {plan.Chance} %    Exposition : {plan.ExposedPoints} / {ShotPlan.ExposurePointCount}",
             $"Distance : {plan.DistanceCells.ToString("0.0", French)} cases",
-            $"Coût : {plan.ModeTu} TU (mode) + {plan.RotationTu} TU (rotation) = {plan.TotalTu} TU",
+            $"Coût : {plan.ModeTu} (mode) + {plan.RotationTu} (rotation) = {plan.TotalTu} TU",
             rotation,
-            $"TU restantes : {preview.TuAfter}",
-            $"Chargeur : {preview.LoadedRounds} / {preview.MagazineCapacity}",
+            $"TU restantes : {preview.TuAfter}    Chargeur : {preview.LoadedRounds} / {preview.MagazineCapacity}",
         ];
     }
 
@@ -1601,7 +1599,7 @@ public partial class BattleScene : Node2D
 
         string hint = ended ? "Bataille terminée : le moteur refuse toute commande. R : recommencer le scénario."
             : soldier is null ? "Cliquez un soldat du Joueur pour le sélectionner."
-            : _firing ? "Mode tir actif : clic gauche sur un ennemi connu pour tirer. S, Échap ou clic droit : quitter."
+            : _firing ? "Mode tir : clic gauche sur un ennemi pour tirer ; S, Échap, clic droit : quitter."
             : "S : mode tir — I / V : tir instantané ou visé — L : recharger.";
         _ui.ShowCombat(State.IsCombat, soldier, _fireMode, _firing, canAct, previewTitle, previewText, SquadText(), CombatLogText(), hint);
     }

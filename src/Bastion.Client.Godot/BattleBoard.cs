@@ -396,6 +396,7 @@ internal sealed class BattleBoard
     private void PaintShots(CanvasItem canvas, Font font, BoardFrame frame)
     {
         _shots.Clear();
+        var stacked = new Dictionary<UnitId, int>();
         foreach (ShotMark mark in frame.Shots ?? [])
         {
             if (frame.Units.FirstOrDefault(unit => unit.Id == mark.Shooter) is not { } shooter
@@ -434,8 +435,14 @@ internal sealed class BattleBoard
                 canvas.DrawPolyline([.. star, star[0]], InkColor, 2.5f, antialiased: true);
             }
 
-            DrawOutlinedText(canvas, font, to + new Vector2(0f, -radius - 16f), mark.Text, LabelFontSize + 2,
-                mark.Kind == ShotKind.Miss ? MissColor : HitColor);
+            // Texte du moteur à droite de la marque, sans largeur imposée ; plusieurs tirs sur une même cible s'empilent.
+            int rank = stacked.GetValueOrDefault(mark.Target);
+            stacked[mark.Target] = rank + 1;
+            int size = LabelFontSize + 2;
+            Vector2 textStart = to + new Vector2(radius + 8f, (rank * (size + 6f)) + 5f);
+            Color textColor = mark.Kind == ShotKind.Miss ? MissColor : HitColor;
+            canvas.DrawStringOutline(font, textStart, mark.Text, HorizontalAlignment.Left, -1f, size, 4, InkColor);
+            canvas.DrawString(font, textStart, mark.Text, HorizontalAlignment.Left, -1f, size, textColor);
             _shots.Add((mark.Shooter, mark.Target, mark.Kind, from, to));
         }
     }
@@ -467,10 +474,17 @@ internal sealed class BattleBoard
         float textWidth = aim.Lines.Max(text => font.GetStringSize(text, HorizontalAlignment.Left, -1f, CursorTagFontSize + 1).X);
         var size = new Vector2(textWidth + (2f * Padding), (aim.Lines.Count * LineHeight) + (2f * Padding));
         Vector2 areaEnd = frame.AreaPosition + frame.AreaSize;
-        Vector2 top = Projection.Project(BodyCenterMm(target), TopMm(target)) + new Vector2(0f, -44f);
+
+        // Sous le losange de la case de la cible et sous le cartouche des coordonnées, comme celui de l'aperçu d'une marche ;
+        // au-dessus du losange si la place manque en bas.
+        Vector2[] diamond = CellPolygon(target.Position, 0f);
+        Vector2 bottom = diamond.OrderByDescending(corner => corner.Y).First();
+        float tagHeight = font.GetStringSize(target.Position.ToString(), HorizontalAlignment.Left, -1f, CursorTagFontSize).Y + (2f * Padding);
+        float below = bottom.Y + 6f + tagHeight + 4f;
+        float above = diamond.Min(corner => corner.Y) - size.Y - 6f;
         var anchor = new Vector2(
-            Mathf.Clamp(top.X - (size.X / 2f), frame.AreaPosition.X, Mathf.Max(frame.AreaPosition.X, areaEnd.X - size.X)),
-            Mathf.Clamp(top.Y - size.Y, frame.AreaPosition.Y, Mathf.Max(frame.AreaPosition.Y, areaEnd.Y - size.Y)));
+            Mathf.Clamp(bottom.X - (size.X / 2f), frame.AreaPosition.X, Mathf.Max(frame.AreaPosition.X, areaEnd.X - size.X)),
+            Mathf.Clamp(below + size.Y <= areaEnd.Y ? below : above, frame.AreaPosition.Y, Mathf.Max(frame.AreaPosition.Y, areaEnd.Y - size.Y)));
         canvas.DrawRect(new Rect2(anchor, size), new Color(0f, 0f, 0f, 0.88f));
         canvas.DrawRect(new Rect2(anchor, size), color, filled: false, width: 1.5f);
         for (int index = 0; index < aim.Lines.Count; index++)
