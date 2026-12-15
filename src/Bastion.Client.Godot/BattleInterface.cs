@@ -10,7 +10,9 @@ namespace Bastion.Client;
 /// <paramref name="ChangePosture"/> demande une posture pour l'unité sélectionnée, <paramref name="Pivot"/> la fait
 /// pivoter d'un huitième de tour (vrai : à droite, sens horaire), <paramref name="ConsultSide"/> choisit la vue montrée
 /// dans le panneau de débogage. Depuis le LOT-1T v1.1 (§5), <paramref name="ToggleOrient"/> ouvre ou ferme le mode
-/// « orienter vers une case » de l'unité sélectionnée.
+/// « orienter vers une case » de l'unité sélectionnée. Depuis le LOT-1W (<c>MEC-0008</c>), <paramref name="ToggleFire"/> ouvre ou
+/// ferme le mode tir, <paramref name="SelectFireMode"/> choisit le tir instantané ou visé, <paramref name="Reload"/> demande le
+/// rechargement du soldat sélectionné.
 /// </summary>
 internal sealed record BattleCommands(
     Action EndTurn,
@@ -25,7 +27,29 @@ internal sealed record BattleCommands(
     Action<Posture> ChangePosture,
     Action<bool> Pivot,
     Action ToggleOrient,
-    Action<Side> ConsultSide);
+    Action<Side> ConsultSide,
+    Action ToggleFire,
+    Action<FireMode> SelectFireMode,
+    Action Reload);
+
+/// <summary>
+/// Ce que le panneau de combat montre du soldat sélectionné (LOT-1W), lu dans la vue du Joueur (<see cref="KnownUnit.Combat"/>
+/// et le profil de son arme) : points de vie, caractéristiques, arme, chargeur engagé et réserve, coûts de mode. Données, pas
+/// règles : le moteur décide de chaque tir et de son coût réel.
+/// </summary>
+internal sealed record CombatSoldierView(
+    UnitId Unit,
+    int HitPoints,
+    int MaxHitPoints,
+    int Dexterity,
+    int Perception,
+    string Weapon,
+    int Loaded,
+    int Capacity,
+    IReadOnlyList<int> Spare,
+    int SnapTu,
+    int AimedTu,
+    int ReloadTu);
 
 /// <summary>
 /// Actions offertes à l'unité sélectionnée (lot 1T, MEC-0007), lues dans sa fiche de la vue du Joueur : posture et
@@ -80,6 +104,14 @@ internal sealed class BattleInterface
     private const float DebugButtonHeight = 36f;
     private const float DebugPanelWidth = 470f;
     private const float GaugeHeight = 14f;
+
+    /// <summary>Largeur du panneau de combat (LOT-1W), sur le bord droit, sous l'indicateur de tour.</summary>
+    internal const float CombatPanelWidth = 340f;
+
+    /// <summary>Place que le panneau de combat prend à droite du plateau, écarts compris : le plateau cadré ne passe pas dessous.</summary>
+    internal const float CombatReserve = CombatPanelWidth + Margin + 8f;
+
+    private const float CombatPanelTop = 12f + DebugButtonHeight + 8f;
 
     /// <summary>
     /// Hauteur de la bande de commandes (LOT-1T v1.1, §6), entre la zone du plateau et le bandeau d'unité : celle de la
@@ -194,6 +226,12 @@ internal sealed class BattleInterface
         Turn.VerticalAlignment = VerticalAlignment.Center;
         TurnPanel.AddChild(Turn);
         Root.AddChild(TurnPanel);
+
+        // Panneau de combat (LOT-1W) et annonce de l'issue : masqués hors d'une bataille de combat.
+        CombatPanel = BuildCombatPanel(commands);
+        Root.AddChild(CombatPanel);
+        OutcomePanel = BuildOutcomePanel();
+        Root.AddChild(OutcomePanel);
 
         // Bandeau d'événements (lot 1S ; LOT-1T v1.1, §6) : dans la bande de commandes, hors de la zone du plateau, à droite
         // de la place de la rangée d'actions et à gauche du bouton du journal. Replié, il ne dépasse pas la bande : titre,
@@ -435,6 +473,335 @@ internal sealed class BattleInterface
         OrientButton.SetPressedNoSignal(active);
         OrientButton.QueueRedraw();
         EventHeadline.AddThemeColorOverride("font_color", active ? BattleBoard.OrientColor : BattleBoard.HoverColor);
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // Combat (MEC-0008, LOT-1W)
+    // ------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Panneau de combat (LOT-1W), sur le bord droit sous l'indicateur de tour, seulement dans une bataille de combat : le
+    /// soldat sélectionné (points de vie, Dextérité, Perception, arme, chargeur engagé et réserve), les commandes de tir
+    /// (mode tir, tir instantané ou visé, rechargement), l'aperçu du tir sur l'ennemi survolé ou le motif de refus du moteur,
+    /// l'escouade et le journal des tirs. Il défile si la fenêtre est trop basse. Il retient les clics, comme le bandeau.
+    /// </summary>
+    internal PanelContainer CombatPanel { get; }
+
+    /// <summary>Annonce de l'issue d'une bataille de combat, au haut du plateau : victoire ou défaite, texte du moteur.</summary>
+    internal PanelContainer OutcomePanel { get; }
+
+    internal Label OutcomeTitle { get; private set; } = null!;
+
+    internal Label OutcomeMessage { get; private set; } = null!;
+
+    internal Label CombatTitle { get; private set; } = null!;
+
+    internal Label CombatHint { get; private set; } = null!;
+
+    internal Label CombatStats { get; private set; } = null!;
+
+    internal ProgressBar HitPointsGauge { get; private set; } = null!;
+
+    internal Label HitPointsText { get; private set; } = null!;
+
+    internal ProgressBar MagazineGauge { get; private set; } = null!;
+
+    internal Label MagazineText { get; private set; } = null!;
+
+    internal Label ReserveText { get; private set; } = null!;
+
+    /// <summary>Bouton bascule du mode tir : enfoncé tant que le mode est actif ; sa commande est celle de la touche S.</summary>
+    internal Button FireButton { get; private set; } = null!;
+
+    internal Button SnapButton { get; private set; } = null!;
+
+    internal Button AimedButton { get; private set; } = null!;
+
+    internal Button ReloadButton { get; private set; } = null!;
+
+    internal Label PreviewTitle { get; private set; } = null!;
+
+    internal Label PreviewBody { get; private set; } = null!;
+
+    internal Label SquadText { get; private set; } = null!;
+
+    internal Label CombatLog { get; private set; } = null!;
+
+    private ScrollContainer _combatScroll = null!;
+    private VBoxContainer _combatBody = null!;
+    private Control _soldierBlock = null!;
+
+    /// <summary>Vrai quand le panneau de combat montre le soldat sélectionné et ses commandes de tir.</summary>
+    internal bool SoldierShown => _soldierBlock.Visible;
+
+    /// <summary>
+    /// Texte du panneau de combat tel qu'il est montré, lignes jointes : titre, soldat, aperçu, escouade et journal ; vide s'il est masqué.
+    /// </summary>
+    internal string CombatPanelText => CombatPanel.Visible
+        ? string.Join("\n", new[]
+            {
+                CombatTitle.Text, CombatHint.Visible ? CombatHint.Text : string.Empty,
+                _soldierBlock.Visible ? $"{CombatStats.Text}\nPV {HitPointsText.Text}\nChargeur {MagazineText.Text}\n{ReserveText.Text}" : string.Empty,
+                PreviewTitle.Visible ? $"{PreviewTitle.Text}\n{PreviewBody.Text}" : string.Empty,
+                SquadText.Text, CombatLog.Text,
+            }.Where(line => line.Length > 0))
+        : string.Empty;
+
+    /// <summary>Vrai quand l'interface montre le mode tir actif (bouton enfoncé).</summary>
+    internal bool FireShown { get; private set; }
+
+    /// <summary>
+    /// Montre le panneau de combat : masqué hors d'une bataille de combat (<c>null</c>) ; sinon, le titre, l'escouade et le
+    /// journal, et, avec un soldat sélectionné (<paramref name="soldier"/>), ses données et ses commandes. Le mode de tir
+    /// choisi et le mode tir actif y sont allumés sans émettre de commande ; <paramref name="preview"/> est le texte de
+    /// l'aperçu du tir sur l'ennemi survolé (titre et lignes), ou vide.
+    /// </summary>
+    internal void ShowCombat(bool inCombat, CombatSoldierView? soldier, FireMode mode, bool firing, bool canAct,
+        string previewTitle, string previewText, string squad, string log, string hint)
+    {
+        CombatPanel.Visible = inCombat;
+        if (!inCombat)
+        {
+            return;
+        }
+
+        CombatTitle.Text = soldier is null ? "Combat" : $"Combat — {soldier.Unit}";
+        CombatHint.Text = hint;
+        CombatHint.Visible = hint.Length > 0;
+        _soldierBlock.Visible = soldier is not null;
+        if (soldier is not null)
+        {
+            CombatStats.Text = $"Dextérité {soldier.Dexterity}   Perception {soldier.Perception}\nArme : {soldier.Weapon}";
+            HitPointsGauge.MaxValue = Math.Max(1, soldier.MaxHitPoints);
+            HitPointsGauge.Value = soldier.HitPoints;
+            HitPointsText.Text = $"{soldier.HitPoints} / {soldier.MaxHitPoints}";
+            MagazineGauge.MaxValue = Math.Max(1, soldier.Capacity);
+            MagazineGauge.Value = soldier.Loaded;
+            MagazineText.Text = $"{soldier.Loaded} / {soldier.Capacity}";
+            ReserveText.Text = soldier.Spare.Count == 0
+                ? "Réserve : aucun chargeur"
+                : $"Réserve : {soldier.Spare.Count} chargeur{(soldier.Spare.Count > 1 ? "s" : string.Empty)} ({string.Join(", ", soldier.Spare)} cartouches)";
+            SnapButton.Text = $"Instantané (I)\n{soldier.SnapTu} TU";
+            AimedButton.Text = $"Visé (V)\n{soldier.AimedTu} TU";
+            ReloadButton.Text = $"Recharger (L)\n{soldier.ReloadTu} TU";
+        }
+
+        foreach (Button button in new[] { FireButton, SnapButton, AimedButton, ReloadButton })
+        {
+            button.Disabled = !canAct;
+        }
+
+        FireShown = firing;
+        FireButton.SetPressedNoSignal(firing);
+        FireButton.QueueRedraw();
+        SnapButton.SetPressedNoSignal(mode == FireMode.Snap);
+        AimedButton.SetPressedNoSignal(mode == FireMode.Aimed);
+        PreviewTitle.Visible = previewText.Length > 0;
+        PreviewBody.Visible = previewText.Length > 0;
+        PreviewTitle.Text = previewTitle;
+        PreviewBody.Text = previewText;
+        SquadText.Text = squad;
+        CombatLog.Text = log;
+        UpdateCombatLayout();
+    }
+
+    /// <summary>
+    /// Annonce de l'issue : masquée sans issue (<c>null</c>) ; sinon le titre « VICTOIRE » ou « DÉFAITE » et le texte du moteur
+    /// (<see cref="BattleRules.OutcomeMessage"/>).
+    /// </summary>
+    internal void ShowOutcome(string? title, string message, bool victory)
+    {
+        OutcomePanel.Visible = title is not null;
+        if (title is null)
+        {
+            return;
+        }
+
+        OutcomeTitle.Text = title;
+        OutcomeMessage.Text = message;
+        Color tint = victory ? new Color(0.45f, 0.85f, 0.50f) : BattleBoard.HostileColor;
+        OutcomeTitle.AddThemeColorOverride("font_color", tint);
+        OutcomePanel.AddThemeStyleboxOverride("panel", Box(MessageColor, border: tint, borderWidth: 2, contentX: 18f, contentY: 10f));
+    }
+
+    /// <summary>
+    /// Hauteur du panneau de combat selon son contenu mis en page (appelée à chaque image) : sa hauteur naturelle, sans
+    /// dépasser la place entre l'indicateur de tour et la bande de commandes ; au-delà, il défile.
+    /// </summary>
+    internal void UpdateCombatLayout()
+    {
+        if (!CombatPanel.Visible)
+        {
+            return;
+        }
+
+        float frame = CombatPanel.GetThemeStylebox("panel").GetMinimumSize().Y;
+        float natural = frame + _combatBody.GetCombinedMinimumSize().Y;
+        float available = Mathf.Max(120f, Root.Size.Y - CombatPanelTop - BottomReserve - 4f);
+        float bottom = CombatPanelTop + Mathf.Min(natural, available);
+        if (!Mathf.IsEqualApprox(CombatPanel.OffsetBottom, bottom))
+        {
+            CombatPanel.OffsetBottom = bottom;
+        }
+    }
+
+    private PanelContainer BuildCombatPanel(BattleCommands commands)
+    {
+        var panel = new PanelContainer { Name = "PanneauCombat", MouseFilter = Control.MouseFilterEnum.Stop };
+        panel.AddThemeStyleboxOverride("panel", Box(MessageColor, border: ButtonColor, borderWidth: 1, contentX: 10f, contentY: 8f));
+        panel.AnchorLeft = 1f;
+        panel.AnchorRight = 1f;
+        panel.OffsetLeft = -Margin - CombatPanelWidth;
+        panel.OffsetRight = -Margin;
+        panel.OffsetTop = CombatPanelTop;
+        panel.OffsetBottom = CombatPanelTop + 200f;
+        panel.MouseEntered += commands.PointerLeftBoard;
+        panel.Visible = false;
+
+        _combatScroll = new ScrollContainer
+        {
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            FocusMode = Control.FocusModeEnum.None,
+            MouseFilter = Control.MouseFilterEnum.Pass,
+        };
+        panel.AddChild(_combatScroll);
+        _combatBody = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, MouseFilter = Control.MouseFilterEnum.Ignore };
+        _combatBody.AddThemeConstantOverride("separation", 5);
+        _combatScroll.AddChild(_combatBody);
+
+        CombatTitle = TextLabel(FontSize + 1);
+        CombatTitle.AddThemeColorOverride("font_color", BattleBoard.AimColor);
+        _combatBody.AddChild(CombatTitle);
+        CombatHint = TextLabel(SmallFontSize - 1, autowrap: true);
+        CombatHint.AddThemeColorOverride("font_color", new Color(0.80f, 0.84f, 0.88f));
+        _combatBody.AddChild(CombatHint);
+
+        // Bloc du soldat sélectionné : caractéristiques, points de vie, chargeur, réserve, puis les commandes de tir.
+        var soldier = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        soldier.AddThemeConstantOverride("separation", 4);
+        CombatStats = TextLabel(SmallFontSize, autowrap: true);
+        soldier.AddChild(CombatStats);
+        (HBoxContainer hitRow, ProgressBar hitGauge, Label hitText) = CombatRow("PV", new Color(0.86f, 0.30f, 0.30f));
+        HitPointsGauge = hitGauge;
+        HitPointsText = hitText;
+        soldier.AddChild(hitRow);
+        (HBoxContainer magazineRow, ProgressBar magazineGauge, Label magazineText) = CombatRow("Chargeur", new Color(0.92f, 0.82f, 0.40f));
+        MagazineGauge = magazineGauge;
+        MagazineText = magazineText;
+        soldier.AddChild(magazineRow);
+        ReserveText = TextLabel(SmallFontSize - 1, autowrap: true);
+        soldier.AddChild(ReserveText);
+
+        var firing = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        firing.AddThemeConstantOverride("separation", 6);
+        FireButton = CombatButton("BoutonModeTir", "Mode tir (S)\nclic sur un ennemi : tirer",
+            "Mode tir (S) : le clic gauche sur la silhouette d'un ennemi connu ordonne le tir du mode choisi ; S, Échap ou clic droit : quitter", toggle: true);
+        FireButton.Pressed += commands.ToggleFire;
+        ReloadButton = CombatButton("BoutonRecharger", "Recharger (L)", "Recharger : engage le chargeur de réserve le plus rempli (L)", toggle: false);
+        ReloadButton.Pressed += commands.Reload;
+        firing.AddChild(FireButton);
+        firing.AddChild(ReloadButton);
+        soldier.AddChild(firing);
+        var modes = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        modes.AddThemeConstantOverride("separation", 6);
+        var group = new ButtonGroup();
+        SnapButton = CombatButton("BoutonInstantane", "Instantané (I)", "Tir instantané (I) : moins de TU, moins précis", toggle: true);
+        AimedButton = CombatButton("BoutonVise", "Visé (V)", "Tir visé (V) : plus de TU, plus précis", toggle: true);
+        SnapButton.ButtonGroup = group;
+        AimedButton.ButtonGroup = group;
+        SnapButton.Pressed += () => commands.SelectFireMode(FireMode.Snap);
+        AimedButton.Pressed += () => commands.SelectFireMode(FireMode.Aimed);
+        modes.AddChild(SnapButton);
+        modes.AddChild(AimedButton);
+        soldier.AddChild(modes);
+        _soldierBlock = soldier;
+        _combatBody.AddChild(soldier);
+
+        PreviewTitle = TextLabel(SmallFontSize, autowrap: true);
+        PreviewTitle.AddThemeColorOverride("font_color", BattleBoard.AimColor);
+        PreviewBody = TextLabel(SmallFontSize - 1, autowrap: true);
+        _combatBody.AddChild(PreviewTitle);
+        _combatBody.AddChild(PreviewBody);
+
+        _combatBody.AddChild(new HSeparator());
+        SquadText = TextLabel(SmallFontSize - 1, autowrap: true);
+        _combatBody.AddChild(SquadText);
+        _combatBody.AddChild(new HSeparator());
+        CombatLog = TextLabel(SmallFontSize - 1, autowrap: true);
+        _combatBody.AddChild(CombatLog);
+        return panel;
+    }
+
+    /// <summary>Ligne du panneau de combat : nom, jauge et nombres « actuel / maximum ».</summary>
+    private static (HBoxContainer Row, ProgressBar Gauge, Label Value) CombatRow(string name, Color fill)
+    {
+        var row = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        row.AddThemeConstantOverride("separation", 8);
+        Label label = TextLabel(SmallFontSize, text: name);
+        label.CustomMinimumSize = new Vector2(78f, 0f);
+        ProgressBar gauge = Gauge(fill);
+        gauge.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        gauge.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        Label value = TextLabel(SmallFontSize);
+        value.CustomMinimumSize = new Vector2(64f, 0f);
+        value.HorizontalAlignment = HorizontalAlignment.Right;
+        row.AddChild(label);
+        row.AddChild(gauge);
+        row.AddChild(value);
+        return (row, gauge, value);
+    }
+
+    private static Button CombatButton(string name, string text, string tip, bool toggle)
+    {
+        var button = new Button
+        {
+            Name = name,
+            Text = text,
+            TooltipText = tip,
+            ToggleMode = toggle,
+            FocusMode = Control.FocusModeEnum.None,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            CustomMinimumSize = new Vector2(0f, 44f),
+        };
+        button.AddThemeFontSizeOverride("font_size", SmallFontSize - 1);
+        if (toggle)
+        {
+            foreach (string state in new[] { "pressed", "hover_pressed" })
+            {
+                button.AddThemeStyleboxOverride(state, Box(ButtonPressedColor, border: BattleBoard.AimColor, borderWidth: 2));
+            }
+        }
+
+        button.AddThemeStyleboxOverride("disabled", Box(new Color(0.12f, 0.16f, 0.22f)));
+        button.AddThemeColorOverride("font_disabled_color", DimTextColor);
+        return button;
+    }
+
+    private PanelContainer BuildOutcomePanel()
+    {
+        var panel = new PanelContainer { Name = "Issue", MouseFilter = Control.MouseFilterEnum.Ignore };
+        panel.AnchorLeft = 0.5f;
+        panel.AnchorRight = 0.5f;
+        panel.OffsetTop = 150f;
+        panel.OffsetLeft = -230f - (CombatReserve / 2f);
+        panel.OffsetRight = 230f - (CombatReserve / 2f);
+        panel.OffsetBottom = 150f;
+        panel.GrowVertical = Control.GrowDirection.End;
+        var column = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        column.AddThemeConstantOverride("separation", 4);
+        OutcomeTitle = TextLabel(34);
+        OutcomeTitle.HorizontalAlignment = HorizontalAlignment.Center;
+        OutcomeMessage = TextLabel(FontSize, autowrap: true);
+        OutcomeMessage.HorizontalAlignment = HorizontalAlignment.Center;
+        var hint = TextLabel(SmallFontSize - 1, autowrap: true, text: "R : recommencer le scénario — Échap : retour au prototype");
+        hint.HorizontalAlignment = HorizontalAlignment.Center;
+        hint.AddThemeColorOverride("font_color", DimTextColor with { R = 0.80f, G = 0.84f, B = 0.88f });
+        column.AddChild(OutcomeTitle);
+        column.AddChild(OutcomeMessage);
+        column.AddChild(hint);
+        panel.AddChild(column);
+        panel.Visible = false;
+        return panel;
     }
 
     /// <summary>Posture montrée comme courante par la rangée d'actions (bouton allumé), ou <c>null</c> si elle est masquée.</summary>
@@ -743,7 +1110,12 @@ internal sealed class BattleInterface
             "",
             "Commandes du soldat sélectionné (touche 0, unités avec profil) :",
             "D / G / C : se mettre debout / à genou / se coucher",
-            "Z / X : pivoter le soldat d'un huitième de tour à gauche / à droite (Q / E tournent la vue, pas le soldat)");
+            "Z / X : pivoter le soldat d'un huitième de tour à gauche / à droite (Q / E tournent la vue, pas le soldat)",
+            "",
+            "Scénario de combat (touche A ; MEC-0008) :",
+            "S : mode tir (clic gauche sur un ennemi connu : tirer ; S, Échap ou clic droit : quitter)",
+            "I / V : tir instantané / visé",
+            "L : recharger le soldat sélectionné");
         column.AddChild(ViewCommands);
         return panel;
     }

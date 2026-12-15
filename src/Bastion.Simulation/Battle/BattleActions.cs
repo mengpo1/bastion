@@ -188,6 +188,47 @@ internal static class BattleActions
             : BattleCommandRefusal.None;
     }
 
+    /// <summary>
+    /// La rotation de <paramref name="actor"/> vers <paramref name="to"/>, dans le sens <paramref name="sense"/>, est-elle
+    /// libre sur la vue de son camp : carte et unités conscientes que ce camp connaît (M7-C04 lue pour le camp de l'acteur,
+    /// M8-C06) ? Aucune unité cachée à ce camp n'intervient (M6-C16).
+    /// </summary>
+    internal static bool RotationFreeOnView(BattleState state, BattleUnit actor, Direction to, RotationSense sense)
+    {
+        int width = state.Map.CellWidthMm;
+        List<BattleUnit> known = ConsciousOthers(state, actor.Id).Where(other => state.IsKnownTo(actor.Side, other)).ToList();
+        return IsFree(new StepGeometry(state.Map, actor.Body), actor, to, sense, known, width);
+    }
+
+    /// <summary>
+    /// Contrôle réel du volume balayé par la rotation de <paramref name="actor"/> (M7-C04) : la carte est-elle libre, et
+    /// quelles unités conscientes, connues ou non, la rotation chevaucherait-elle ? Sans repli sur l'autre sens.
+    /// </summary>
+    internal static (bool MapFree, List<BattleUnit> Blockers) RotationBlockers(BattleState state, BattleUnit actor, Direction to, RotationSense sense)
+    {
+        int width = state.Map.CellWidthMm;
+        bool mapFree = new StepGeometry(state.Map, actor.Body).RotationIsFree(actor.Position, actor.Orientation, to, sense);
+        List<BattleUnit> blockers = ConsciousOthers(state, actor.Id)
+            .Where(other => UnitFootprints.RotationOverlaps(actor.Position, actor.Orientation, to, sense, actor.Body, width, Shape(other, width)))
+            .ToList();
+        return (mapFree, blockers);
+    }
+
+    /// <summary>
+    /// Rencontres d'une rotation acceptée d'une unité du Joueur (M6-C13 étendue par M7-C04) : unités non-Joueur cachées au
+    /// Joueur, de tout état, touchées pendant la rotation à un instant autre que l'initial ; source transitoire.
+    /// </summary>
+    internal static List<KnownUnit> RotationEncounters(BattleState state, BattleUnit actor, Direction to, RotationSense sense)
+    {
+        int width = state.Map.CellWidthMm;
+        return state.Units
+            .Where(other => other.Side != Side.Player && !state.IsVisibleToPlayer(other))
+            .Where(other => UnitFootprints.RotationMeetsAfterStart(
+                actor.Position, actor.Orientation, to, sense, actor.Body, width, Shape(other, width)))
+            .Select(other => BattleState.Describe(other, null, [KnowledgeBasis.Encounter]))
+            .ToList();
+    }
+
     /// <summary>La rotation est-elle libre de la carte et des occupants donnés (chevauchement des intérieurs) ?</summary>
     private static bool IsFree(
         StepGeometry geometry, BattleUnit actor, Direction to, RotationSense sense, IEnumerable<BattleUnit> occupants, int width) =>
@@ -240,7 +281,11 @@ internal static class BattleActions
         {
             HashSet<UnitId> before = KnownNonPlayer(State);
             var units = new ValueList<BattleUnit>(State.Units.Select(candidate => candidate.Id == Unit ? changed : candidate));
-            BattleState next = State.WithKnowledge(units, State.Obstructions, State.Perception.Update(State.Map, units, Unit));
+
+            // Scénario de combat : la posture ou l'orientation de l'unité change effectivement, ses déclarations expirent
+            // (M8-C14) ; sans effet ailleurs.
+            BattleState next = State.WithKnowledge(units, State.Obstructions, State.Perception.Update(State.Map, units, Unit))
+                .AfterEffectiveChange(Unit);
             HashSet<UnitId> after = KnownNonPlayer(next);
             List<KnownUnit> discovered = next.ViewOf(Side.Player).Units
                 .Where(known => known.Side != Side.Player && !before.Contains(known.Id))

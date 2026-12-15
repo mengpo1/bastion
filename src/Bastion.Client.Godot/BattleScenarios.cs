@@ -18,6 +18,8 @@ namespace Bastion.Client;
 /// relations (« non décidée », comme les touches 5 à 8) ; une seule unité non-Joueur déclarée.</item>
 /// <item>Touche 0 (MEC-0007 ; mandat LOT-1T, §10) : observation tactique, scénario jouable à perception visuelle ;
 /// copie identique des données des tests d'acceptation de la simulation (<c>ObservationScenario</c>).</item>
+/// <item>Touche A (<c>MEC-0008</c> ; mandat LOT-1W, §16 et §17) : scénario de combat de T1, identifiant <see cref="Combat"/>
+/// (<see cref="CombatScenario"/>) ; les chiffres sont tous pris.</item>
 /// </list>
 /// </summary>
 internal static class BattleScenarios
@@ -43,8 +45,18 @@ internal static class BattleScenarios
     /// <summary>Touche de la bataille à unités cachées (tranche I3).</summary>
     internal const int Hidden = 9;
 
-    /// <summary>Touches des scénarios de la scène, dans l'ordre.</summary>
+    /// <summary>
+    /// Identifiant du scénario de combat de T1 (<c>MEC-0008</c>, LOT-1W), chargé par la touche <b>A</b> (« affrontement »),
+    /// et non par un chiffre : les chiffres 0 et 5 à 9 sont pris, 1 à 4 étant ceux du prototype. Absent de
+    /// <see cref="Keys"/>, qui ne liste que les touches de la rangée des chiffres.
+    /// </summary>
+    internal const int Combat = 10;
+
+    /// <summary>Touches des scénarios de la scène chargés par la rangée des chiffres, dans l'ordre.</summary>
     internal static readonly int[] Keys = [Main, PlayerUnitsUnfit, AllUnitsUnfit, Walk, Hidden, Observation];
+
+    /// <summary>Nom de la touche d'un scénario, tel qu'il s'affiche : le chiffre, ou « A » pour le scénario de combat.</summary>
+    internal static string KeyName(int key) => key == Combat ? "A" : key.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>Unité Hostile cachée au Joueur : présente dans les données, absente de la vue du Joueur.</summary>
     internal static readonly UnitId HiddenUnit = new("H2");
@@ -156,7 +168,8 @@ internal static class BattleScenarios
         Walk => "bataille de marche",
         Hidden => "bataille à unités cachées",
         Observation => "observation tactique",
-        _ => throw new ArgumentOutOfRangeException(nameof(key), key, "Scénario de bataille inconnu : 0 ou 5 à 9 attendu."),
+        Combat => "bataille de combat",
+        _ => throw new ArgumentOutOfRangeException(nameof(key), key, "Scénario de bataille inconnu : 0, 5 à 9 ou 10 (touche A) attendu."),
     };
 
     /// <summary>
@@ -167,7 +180,7 @@ internal static class BattleScenarios
     /// </summary>
     internal static string Note(int key) => key == Hidden ? "Scénario technique de validation : perception physique seule, sans vision" : string.Empty;
 
-    /// <summary>Scénario chargé par la touche 0, 5, 6, 7, 8 ou 9.</summary>
+    /// <summary>Scénario chargé par la touche 0, 5, 6, 7, 8, 9 ou A (scénario de combat, identifiant 10).</summary>
     internal static BattleScenario For(int key) => key switch
     {
         Main => Build([]),
@@ -176,24 +189,25 @@ internal static class BattleScenarios
         Walk => BuildWalk(),
         Hidden => BuildHidden(),
         Observation => BuildObservation(),
-        _ => throw new ArgumentOutOfRangeException(nameof(key), key, "Scénario de bataille inconnu : 0 ou 5 à 9 attendu."),
+        Combat => CombatScenario.Build(),
+        _ => throw new ArgumentOutOfRangeException(nameof(key), key, "Scénario de bataille inconnu : 0, 5 à 9 ou 10 (touche A) attendu."),
     };
 
     /// <summary>
     /// Vrai si un ordre de marche de ce scénario est rejoué pas à pas (restitution R2, mandat LOT-1S §6) : la bataille à
-    /// unités cachées et l'observation tactique, où la relecture montre le pas d'une découverte et l'arrêt d'une marche
-    /// interrompue (MEC-0007) ; les touches 5 à 8 gardent la marche instantanée validée de la tranche I2 (mandat LOT-1S,
+    /// unités cachées, l'observation tactique et le scénario de combat (qui reprend ses marches), où la relecture montre le
+    /// pas d'une découverte et l'arrêt d'une marche interrompue (MEC-0007) ; les touches 5 à 8 gardent la marche instantanée validée de la tranche I2 (mandat LOT-1S,
     /// §11 : interactions validées préservées).
     /// </summary>
-    internal static bool Replayed(int key) => key is Hidden or Observation;
+    internal static bool Replayed(int key) => key is Hidden or Observation or Combat;
 
     /// <summary>
     /// Vrai si le plateau dessine chaque obstacle fixe à sa hauteur réelle (MEC-0007) : <c>BlockHeightMm</c> pour une
-    /// case infranchissable, <c>FullHeightMm</c> pour un mur. Seule l'observation tactique, où la hauteur décide de la
-    /// vue, le fait ; les touches 5 à 9, sans perception visuelle, gardent la présentation validée de l'addendum
+    /// case infranchissable, <c>FullHeightMm</c> pour un mur. Seules l'observation tactique et le scénario de combat, où la
+    /// hauteur décide de la vue et de la ligne de tir, le font ; les touches 5 à 9, sans perception visuelle, gardent la présentation validée de l'addendum
     /// correctif nº 2 du lot 1R (obstacles et murs à 0,95 case, HAUTEUR_MUR de Kowlting).
     /// </summary>
-    internal static bool TrueHeights(int key) => key == Observation;
+    internal static bool TrueHeights(int key) => key is Observation or Combat;
 
     /// <summary>
     /// Bataille de marche : carte de 8 × 6 cases de 1 500 mm, cases infranchissables (3,3) et (3,4), mur standard sur
