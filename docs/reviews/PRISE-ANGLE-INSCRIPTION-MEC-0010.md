@@ -60,8 +60,8 @@ La matrice complète est au §4 du plan. En résumé :
 
 | Contrôle | Résultat |
 |---|---|
-| `bash scripts/harness/test-hooks.sh` | voir le bilan de publication |
-| `check-simulation-trace.sh` | voir le bilan de publication |
+| `bash scripts/harness/test-hooks.sh` | 75 tests, 0 échec, code 0 |
+| `bash scripts/harness/check-simulation-trace.sh origin/main` | « Aucun fichier de src/Bastion.Simulation/ modifié : aucune déclaration requise », code 0 |
 | Logique CI de la cellule « Décision du propriétaire », rejouée sur `MEC-0007` à `MEC-0010` | commence par « acceptée », ne contient ni « reportée » ni « refusée » |
 | Texte historique du registre | aucun mot supprimé (`git diff --word-diff`, constat du relecteur) |
 | Périmètre | aucun fichier modifié dans `src/`, `tests/`, le harnais, `CLAUDE.md`, `docs/decisions/` ni `docs/references/` |
