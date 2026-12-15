@@ -1,5 +1,7 @@
 # Étude — Prise d'angle et exposition tactique (version 2, consolidée)
 
+> **Statut (15 décembre 2026) : acceptée par le propriétaire**, version 2, commit `e459263`. Arbitrages PA-1 à PA-19 validés (décision définitive de PA-17 renvoyée au mandat de T4), avec six conditions techniques (`docs/mandates/BASTION-MANDAT-PRISE-ANGLE-VALIDATION-INSCRIPTION-transcription.md`). Les règles qui en résultent sont inscrites dans `MEC-0010` (`docs/gameplay/GAMEPLAY-DECISIONS.md`), qui seule fait foi ; la présente étude reste le document de justification et n'est plus modifiée, hormis ce statut. Les « Reco. » ci-dessous sont l'état de l'étude avant décision.
+
 > **Étude de faisabilité, sans implémentation.** Elle ne modifie ni le moteur, ni le client, ni les tests du dépôt, ni les registres (`docs/gameplay/`, `docs/decisions/`, `docs/references/`), et ne décide rien. Chaque « Reco. » est une recommandation de Claude Code ; la décision appartient au propriétaire. Les valeurs chiffrées sont des données d'essai, sans valeur d'équilibrage. Rien n'est repris d'OXCE (décision D4 de `docs/references/OXCE-BASELINE.md`) ni de Kowlting : leur code a été lu pour en décrire le comportement.
 >
 > **Mandats :**
