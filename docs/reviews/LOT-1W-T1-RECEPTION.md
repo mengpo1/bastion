@@ -132,6 +132,7 @@ Les lettres sont lues par leur libellé (AZERTY compris) ; les chiffres par leur
 - **Partir de R** avant chaque situation et suivre l'ordre indiqué.
 - Seuls les tirs exécutés consomment des tirages (le jet de 1 à 100, puis l'intensité si le tir touche). Les aperçus, marches, postures, rotations et refus n'en consomment pas. Les deux camps puisent dans la même suite : un tir de plus, ou de moins, d'un côté ou de l'autre, décale tous les résultats suivants ; les lignes attendues ne valent alors plus, sans que ce soit une anomalie.
 - Après R, les premiers tirages sont toujours, dans l'ordre : jet 38 (intensité 90 %), jet 1 (intensité 83 %), jet 84, jet 72…
+- **Après chaque marche, attendre la fin de la relecture** (0,25 s par pas ; tant qu'elle dure, le bandeau d'événements commence par « Relecture de l'ordre de P1 : pas k sur N », ou du soldat qui marche) avant toute touche ou tout clic. Pendant la relecture, une touche ou un clic ne fait que la terminer : la commande n'est pas envoyée, sans message. *(Ajouté le 21 décembre 2026 après le retour de réception : en S5, un C pressé pendant la relecture laisse P1 debout en (12,1) ; les Hostiles tirent alors huit fois au tour 1 et les deux tirs de P1 au tour 2 touchent : « touché (tirage 17 pour 30 %), 15 de dégâts », « touché (tirage 21 pour 30 %), 11 de dégâts ». Diagnostic : `LOT-1W-T1-RETOUR-RECEPTION-ETUDES.md`, section 1. Signe le plus sûr de cette variante : l'aperçu du tir de P1 au tour 2 donne « TU restantes 31 » au lieu de 23.)*
 
 ## 3. Protocole de réception
 
@@ -191,11 +192,11 @@ Attendus :
 ### 3.6 S5 — Muret et progression couchée (P1, deux tours)
 
 1. **R**. **P1**, clic sur **(12,1)** : « P1 : Marche interrompue après le pas 7 : ennemi repéré (H1). Pas exécutés : 7 ; coût : 28 TU, 14 d'énergie. Pas 2 : N1 repérée (vue). Pas 7 : H1 repérée (vue). »
-2. Clic sur **(12,1)** de nouveau : « P1 : Destination (12,1) atteinte. Pas exécutés : 4 ; coût : 16 TU, 8 d'énergie. Pas 3 : H1 n'est plus visible. » P1 face à l'est, 16 TU.
-3. **C** : « P1 passe en posture couchée ; coût : 8 TU, 0 d'énergie. » P1 : 8 TU.
+2. Après la fin de la relecture, clic sur **(12,1)** de nouveau : « P1 : Destination (12,1) atteinte. Pas exécutés : 4 ; coût : 16 TU, 8 d'énergie. Pas 3 : H1 n'est plus visible. » P1 face à l'est, 16 TU.
+3. **Après la fin de la relecture**, **C** : « P1 passe en posture couchée ; coût : 8 TU, 0 d'énergie. » P1 : 8 TU. Contrôle : P1 est dessiné couché et le bandeau donne ce message ; sinon, la touche a été absorbée par la relecture.
 4. **T** : « Tour 1 — H3 tire sur P3 : touché, 11 de dégâts ; il lui reste 19 points de vie. » puis « … touché, 10 de dégâts ; il lui reste 9 points de vie. » **Aucun tir sur P1.**
 5. Tour 2. **P1**, clic sur **(14,1)** (reptation) : « P1 : Destination (14,1) atteinte. Pas exécutés : 2 ; coût : 16 TU, 8 d'énergie. » P1 : 44 TU.
-6. **G** : « P1 passe en posture agenouillée ; coût : 4 TU, 0 d'énergie. » P1 : 40 TU.
+6. **Après la fin de la relecture**, **G** : « P1 passe en posture agenouillée ; coût : 4 TU, 0 d'énergie. » P1 : 40 TU.
 7. **F**, puis clic sur **(14,4)** : « P1 tourne vers S, sens horaire ; coût : 2 TU. H1, H2, H4 repérées (vue). N1 n'est plus visible. » P1 : 38 TU. (Avec X deux fois, le même résultat arrive en deux messages de 1 TU.)
 8. **S**, survol de H1 : « … distance 4,0 cases, exposition 9/18, chance 30 % … » ; 38 % avec V.
 9. **I**, deux clics sur H1 : « manqué (tirage 84 pour 30 %) », « manqué (tirage 72 pour 30 %) ». P1 : 8 TU, chargeur 8.
