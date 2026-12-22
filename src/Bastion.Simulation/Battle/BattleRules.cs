@@ -59,6 +59,7 @@ public static class BattleRules
         {
             BattleStatus.Created => BattleCommandRefusal.NotStarted,
             BattleStatus.Suspended => BattleCommandRefusal.Suspended,
+            BattleStatus.Ended => BattleCommandRefusal.Ended,
             _ => state.ViewOf(Side.Player).Units.FirstOrDefault(known => known.Id == unit) switch
             {
                 null => BattleCommandRefusal.UnknownUnit,
@@ -269,6 +270,64 @@ public static class BattleRules
             : [cell, new GridPosition(cell.Column + (sign * columns), cell.Row + (sign * rows))];
     }
 
+    /// <summary>
+    /// Aperçu d'un tir de l'unité du Joueur <paramref name="shooter"/> sur <paramref name="target"/> dans le mode
+    /// <paramref name="mode"/> (<c>MEC-0008</c>, M8-C03 à M8-C06 ; mandat LOT-1W, §9), sans rien modifier ni tirer : la même
+    /// planification que <see cref="OrderShot"/>, sur la seule connaissance du Joueur. Refus de commande, dans cet ordre :
+    /// ceux de <see cref="CheckSelection"/>, <see cref="BattleCommandRefusal.NoCombat"/> hors scénario de combat,
+    /// <see cref="BattleCommandRefusal.NotCombatant"/> pour une unité sans arme. Refus du tir (<see cref="ShotRefusal"/>),
+    /// dans cet ordre : cible inconnue ou inexistante (même réponse), non ennemie, non consciente ; hors de portée ;
+    /// exposition nulle ; chargeur vide ; TU insuffisantes, rotation nécessaire comprise ; rotation impossible sur la vue du
+    /// Joueur. Une rotation bloquée par une unité qu'il ne connaît pas n'est découverte qu'à l'exécution.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Mode hors de l'énumération.</exception>
+    public static ShotPreview PreviewShot(BattleState state, UnitId shooter, UnitId target, FireMode mode)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return CombatCommands.Preview(state, shooter, target, mode);
+    }
+
+    /// <summary>
+    /// Ordre de tir d'une unité du Joueur (<c>MEC-0008</c>, M8-C03 à M8-C09) : les refus de <see cref="PreviewShot"/>, dans
+    /// le même ordre, puis, si une rotation est nécessaire, le contrôle réel de son volume balayé (refus sans coût, avec
+    /// révélation par obstruction des unités cachées en cause, sans tir). Accepté : rotation, débit des TU, cartouche
+    /// consommée, tirage du touché puis de l'intensité, dégâts, mort et chute éventuelles, révélation du tireur au camp
+    /// visé, issue de la bataille. La chance appliquée est celle de l'aperçu.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Mode hors de l'énumération.</exception>
+    public static ShotResult OrderShot(BattleState state, UnitId shooter, UnitId target, FireMode mode)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return CombatCommands.Shoot(state, shooter, target, mode);
+    }
+
+    /// <summary>
+    /// Rechargement d'une unité du Joueur (<c>MEC-0008</c>, M8-C02) : refus de commande de <see cref="PreviewShot"/> ; refus
+    /// sans coût, dans cet ordre : chargeur engagé plein, réserve vide, TU insuffisantes. Accepté : le chargeur le plus plein
+    /// de la réserve est engagé, le chargeur retiré y retourne s'il n'est pas vide, les TU de l'arme sont débitées.
+    /// </summary>
+    public static ReloadResult OrderReload(BattleState state, UnitId unit)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return CombatCommands.Reload(state, unit);
+    }
+
+    /// <summary>Annonce de l'issue d'une bataille de combat, en français (M8-C13).</summary>
+    public static string OutcomeMessage(BattleOutcome outcome) => outcome switch
+    {
+        BattleOutcome.Victory => "Victoire : aucun Hostile n'est plus en état de combattre.",
+        BattleOutcome.Defeat => "Défaite : aucun soldat n'est plus en état de combattre.",
+        _ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome, "Issue inconnue."),
+    };
+
+    /// <summary>Libellé d'un mode de tir, en français.</summary>
+    public static string Label(FireMode mode) => mode switch
+    {
+        FireMode.Snap => "tir instantané",
+        FireMode.Aimed => "tir visé",
+        _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "Mode de tir inconnu."),
+    };
+
     /// <summary>Message d'une commande refusée, en français.</summary>
     public static string RefusalMessage(BattleCommandRefusal refusal) => refusal switch
     {
@@ -327,6 +386,9 @@ public static class BattleRules
         BattleCommandRefusal.DestinationOutsideZone => "destination hors de la zone atteignable",
         BattleCommandRefusal.NoMovementRules => "marche indisponible, le scénario ne fournit aucun barème de marche",
         BattleCommandRefusal.NoProfile => "action indisponible, le scénario ne fournit aucun profil pour cette unité",
+        BattleCommandRefusal.Ended => "la bataille est terminée",
+        BattleCommandRefusal.NoCombat => "combat indisponible, ce scénario n'est pas un scénario de combat",
+        BattleCommandRefusal.NotCombatant => "unité sans arme de dotation",
         BattleCommandRefusal.None => "aucun refus",
         _ => throw new ArgumentOutOfRangeException(nameof(refusal), refusal, "Refus inconnu."),
     };

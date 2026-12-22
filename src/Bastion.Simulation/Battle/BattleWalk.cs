@@ -169,7 +169,8 @@ internal static class BattleWalk
                 next = current.WithKnowledge(
                     units,
                     current.Obstructions.Where(obstruction => obstruction.Revealer != unit),
-                    current.Perception.Update(current.Map, units, unit));
+                    current.Perception.Update(current.Map, units, unit))
+                    .AfterEffectiveChange(unit, stepped: true);
             }
             else
             {
