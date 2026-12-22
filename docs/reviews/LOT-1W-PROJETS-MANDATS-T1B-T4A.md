@@ -100,7 +100,7 @@ Traçabilité : « Traçabilité simulation : MEC-0008 — … ».
   - Tir instantané ordinaire dans le flux commun de tirages ; issue vérifiée après chaque mort.
   - Interruption de la marche après un pas suivi d'au moins une riposte.
   - Révélation du réacteur jusqu'à la fin de la phase en cours (M8-C21).
-  - Réserve stricte de 15 TU du contrôleur Hostile (M8-C22, LF-2-A) ; seule exception, le rechargement d'un chargeur vide, permis même si les TU passent ainsi sous 15, s'il dispose des 12 TU du rechargement, sans TU supplémentaire (LF-3-A) ; après ce rechargement, sous 15 TU, aucune autre action qui dépense des TU. Un Hostile qui entrerait dans sa phase avec moins de 15 TU n'a pas de conduite fixée ; le cas ne se présente pas dans le scénario de combat.
+  - Réserve stricte de 15 TU du contrôleur Hostile (M8-C22, LF-2-A) ; seule exception, le rechargement d'un chargeur vide, permis même si les TU passent ainsi sous 15, s'il dispose des 12 TU du rechargement, sans TU supplémentaire (LF-3-A) ; après ce rechargement, sous 15 TU, aucune autre action qui dépense des TU dans la phase. Un Hostile qui entre dans sa phase avec moins de 15 TU n'a pas de conduite fixée : le cas ne se présente pas en jeu dans le scénario de combat, mais des tests peuvent le construire.
   - Les résultats de commande s'enrichissent de la liste des ripostes et d'une cause d'interruption (étude, §4.5).
 - **Client.**
   - Restitution de chaque riposte : journal « Riposte : … », effet de tir, arrêt de la relecture au pas concerné.
@@ -118,7 +118,7 @@ Traçabilité : « Traçabilité simulation : MEC-0008 — … ».
 - Toute exception à la réserve autre que le rechargement d'un chargeur vide (LF-3-A).
 
 **Points que le mandat doit fixer** (sous les règles inscrites) :
-- **Réserve des Hostiles** (M8-C22) : choix entre tir visé et tir instantané sous la contrainte stricte de 15 TU (LF-2-A) ; place du rechargement d'un chargeur vide dans la conduite (LF-3-A). Toute autre exception doit être définie explicitement et validée par le propriétaire avant implémentation (IC-07-A). Les effets de la réserve sur le volume de feu des Hostiles sont des questions d'équilibrage à observer aux essais de T4a.
+- **Réserve des Hostiles** (M8-C22) : choix entre tir visé et tir instantané sous la contrainte stricte de 15 TU (LF-2-A) ; place du rechargement d'un chargeur vide dans la conduite (LF-3-A) ; conduite d'un Hostile qui entre dans sa phase avec moins de 15 TU, à soumettre au propriétaire (dispense de la réserve, ou aucune action qui dépense des TU) ; à défaut de décision, tests limités à ce que les deux lectures partagent (aucun tir sous 15 TU, aucun rechargement sous 12 TU). Toute autre exception doit être définie explicitement et validée par le propriétaire avant implémentation (IC-07-A). Les effets de la réserve sur le volume de feu des Hostiles sont des questions d'équilibrage à observer aux essais de T4a.
 - **Chance des ripostes du Joueur** : l'afficher dans le journal ou non. Le Joueur connaît ses unités, aucune fuite n'est en cause ; c'est un choix de présentation (P5).
 - **Ordre de restitution** quand plusieurs ripostes suivent un même déclencheur.
 
