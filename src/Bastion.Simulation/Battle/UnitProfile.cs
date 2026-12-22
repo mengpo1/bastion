@@ -84,6 +84,10 @@ public sealed record PostureCosts(
 /// une unité couchée de ce profil garde le refus « posture non debout » (<see cref="BattleCommandRefusal.NotStanding"/>,
 /// B-8), sans coût ni révélation.
 /// </param>
+/// <param name="Combat">
+/// Données de combat du type (<c>MEC-0008</c>, M8-C01, M8-C02) : points de vie maximaux et arme de dotation. Facultatives :
+/// seules les unités d'un scénario de combat en ont besoin.
+/// </param>
 public sealed record UnitProfile(
     string TypeName,
     PostureShape Standing,
@@ -94,7 +98,8 @@ public sealed record UnitProfile(
     int RotationTuPerEighth,
     PostureCosts PostureCosts,
     MovementRules? KneelingWalk = null,
-    CrawlRules? ProneCrawl = null)
+    CrawlRules? ProneCrawl = null,
+    CombatProfile? Combat = null)
 {
     /// <summary>Volume et yeux du type dans la posture donnée.</summary>
     /// <exception cref="ArgumentOutOfRangeException">Posture hors de l'énumération.</exception>

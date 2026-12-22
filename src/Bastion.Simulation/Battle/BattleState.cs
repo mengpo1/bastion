@@ -20,6 +20,12 @@ public enum BattleStatus
     /// <see cref="BattleRules.SuspendedMessage"/>, quel que soit le motif interne (1Q-A10.3).
     /// </summary>
     Suspended,
+
+    /// <summary>
+    /// Bataille de combat terminée par son issue (<c>MEC-0008</c>, M8-C13 : <see cref="BattleState.Outcome"/>) : aucune
+    /// commande n'est plus acceptée. N'existe que dans un scénario de combat.
+    /// </summary>
+    Ended,
 }
 
 /// <summary>
@@ -51,10 +57,12 @@ internal sealed record BattleUnit(
     Direction Orientation,
     UnitBody Body,
     UnitResources Resources,
-    UnitProfile? Profile = null)
+    UnitProfile? Profile = null,
+    Combatant? Combat = null)
 {
     internal static BattleUnit From(BattleUnitSetup setup) =>
-        new(setup.Id, setup.Side, setup.Condition, setup.Posture, setup.Position, setup.Orientation, setup.Body, setup.Resources, setup.Profile);
+        new(setup.Id, setup.Side, setup.Condition, setup.Posture, setup.Position, setup.Orientation, setup.Body, setup.Resources, setup.Profile,
+            setup.Combat?.Normalized());
 }
 
 /// <summary>
@@ -81,8 +89,9 @@ public sealed class BattleState
         int turn,
         Side activeSide,
         BattleStatus status,
-        SuspensionReason? suspension)
-        : this(map, relations, units, declarations, movementRules, turn, activeSide, status, suspension, [], Perception.Compute(map, units))
+        SuspensionReason? suspension,
+        CombatState? combat = null)
+        : this(map, relations, units, declarations, movementRules, turn, activeSide, status, suspension, [], Perception.Compute(map, units), combat)
     {
     }
 
@@ -102,9 +111,11 @@ public sealed class BattleState
         BattleStatus status,
         SuspensionReason? suspension,
         IEnumerable<Obstruction> obstructions,
-        Perception perception)
+        Perception perception,
+        CombatState? combat = null)
     {
         Map = map;
+        Combat = combat;
         MovementRules = movementRules;
         Relations = relations;
         Units = units;
@@ -136,6 +147,18 @@ public sealed class BattleState
 
     /// <summary>Motif interne de la suspension, ou <c>null</c> ; aucun membre public ne l'expose (1Q-A10.3).</summary>
     internal SuspensionReason? Suspension { get; }
+
+    /// <summary>
+    /// Vrai pour une bataille de combat (<c>MEC-0008</c>), créée d'un scénario qui porte des réglages de combat
+    /// (<see cref="BattleScenario.Combat"/>) ; les autres batailles conservent leurs comportements (M8-I01).
+    /// </summary>
+    public bool IsCombat => Combat is not null;
+
+    /// <summary>Issue d'une bataille de combat terminée (M8-C13), ou <c>null</c>.</summary>
+    public BattleOutcome? Outcome => Combat?.Outcome;
+
+    /// <summary>État propre au combat (tirages, révélations des tireurs, issue), ou <c>null</c> hors scénario de combat.</summary>
+    internal CombatState? Combat { get; }
 
     /// <summary>Carte, entièrement connue de tous les camps (B-7).</summary>
     public TacticalMap Map { get; }
@@ -193,7 +216,7 @@ public sealed class BattleState
         {
             if (unit.Side == observer)
             {
-                known.Add(Describe(unit, unit.Resources, [KnowledgeBasis.Own], unit.Profile));
+                known.Add(Describe(unit, unit.Resources, [KnowledgeBasis.Own], unit.Profile, unit.Combat));
                 continue;
             }
 
@@ -213,7 +236,8 @@ public sealed class BattleState
         || _declarations.Contains((observer, unit.Id))
         || _obstructed.Contains((observer, unit.Id))
         || Perception.Touches(observer, unit.Id)
-        || Perception.Sees(observer, unit.Id);
+        || Perception.Sees(observer, unit.Id)
+        || (Combat?.IsRevealed(observer, unit.Id) ?? false);
 
     /// <summary>L'unité est-elle connue du Joueur : unité du Joueur, ou unité connue par une source active ?</summary>
     internal bool IsVisibleToPlayer(BattleUnit unit) => IsKnownTo(Side.Player, unit);
@@ -224,17 +248,53 @@ public sealed class BattleState
     /// transitions de phase, qui ne changent que les ressources : l'état physique des unités doit rester celui de cet état.
     /// </summary>
     internal BattleState With(IReadOnlyList<BattleUnit> units, int turn, Side activeSide, BattleStatus status, SuspensionReason? suspension) =>
-        new(Map, Relations, units, Declarations, MovementRules, turn, activeSide, status, suspension, Obstructions, Perception);
+        new(Map, Relations, units, Declarations, MovementRules, turn, activeSide, status, suspension, Obstructions, Perception, Combat);
 
     /// <summary>
     /// Copie de l'état après un événement physique (pas, rotation, posture, refusé ou accepté) : nouvelles unités, nouvelles
     /// obstructions et perception correspondante.
     /// </summary>
     internal BattleState WithKnowledge(IReadOnlyList<BattleUnit> units, IEnumerable<Obstruction> obstructions, Perception perception) =>
-        new(Map, Relations, units, Declarations, MovementRules, Turn, ActiveSide, Status, Suspension, obstructions, perception);
+        new(Map, Relations, units, Declarations, MovementRules, Turn, ActiveSide, Status, Suspension, obstructions, perception, Combat);
+
+    /// <summary>Copie de l'état avec un nouvel état de combat ; le reste est conservé. Réservée aux batailles de combat.</summary>
+    internal BattleState WithCombat(CombatState combat) =>
+        new(Map, Relations, Units, Declarations, MovementRules, Turn, ActiveSide, Status, Suspension, Obstructions, Perception, combat);
+
+    /// <summary>
+    /// Bataille de combat terminée par son issue (M8-C13) : statut <see cref="BattleStatus.Ended"/>, issue enregistrée ;
+    /// le reste est conservé.
+    /// </summary>
+    internal BattleState Ended(BattleOutcome outcome) =>
+        new(Map, Relations, Units, Declarations, MovementRules, Turn, ActiveSide, BattleStatus.Ended, Suspension, Obstructions, Perception,
+            Combat! with { Outcome = outcome });
+
+    /// <summary>
+    /// Expirations liées à un changement effectif de l'unité <paramref name="unit"/> dans une bataille de combat ; sans effet
+    /// hors combat (M8-I01). Toute connaissance déclarée de cette unité, quel que soit le camp qui la détient, expire
+    /// (M8-C14 : pas exécuté et accepté, rotation exécutée, changement de posture exécuté, mort) ; une déclaration expirée ne
+    /// renaît pas. Si <paramref name="stepped"/> (pas exécuté et accepté) ou <paramref name="died"/>, ses révélations de
+    /// tireur cessent aussi (M8-C09, événements 1 et 2). Aucune autre source n'est touchée.
+    /// </summary>
+    internal BattleState AfterEffectiveChange(UnitId unit, bool stepped = false, bool died = false)
+    {
+        if (Combat is not CombatState combat)
+        {
+            return this;
+        }
+
+        IReadOnlyList<DeclaredKnowledge> declarations = Declarations.Any(declaration => declaration.Unit == unit)
+            ? new ValueList<DeclaredKnowledge>(Declarations.Where(declaration => declaration.Unit != unit))
+            : Declarations;
+        CombatState next = stepped || died ? combat.EndRevealsOf(unit) : combat;
+        return ReferenceEquals(declarations, Declarations) && ReferenceEquals(next, combat)
+            ? this
+            : new(Map, Relations, Units, declarations, MovementRules, Turn, ActiveSide, Status, Suspension, Obstructions, Perception, next);
+    }
 
     /// <summary>Instantané d'une unité telle qu'un camp la connaît, avec les sources données et, pour son camp, son profil.</summary>
-    internal static KnownUnit Describe(BattleUnit unit, UnitResources? resources, IEnumerable<KnowledgeBasis> bases, UnitProfile? profile = null) =>
+    internal static KnownUnit Describe(
+        BattleUnit unit, UnitResources? resources, IEnumerable<KnowledgeBasis> bases, UnitProfile? profile = null, Combatant? combat = null) =>
         new(
             unit.Id,
             unit.Side,
@@ -248,7 +308,8 @@ public sealed class BattleState
             resources,
             new ValueList<KnowledgeBasis>(bases),
             profile,
-            unit.Body.ForwardOffsetMm);
+            unit.Body.ForwardOffsetMm,
+            combat);
 
     /// <summary>Sources actives de la connaissance d'une unité d'un autre camp, dans l'ordre de <see cref="KnowledgeBasis"/>.</summary>
     private List<KnowledgeBasis> BasesOf(Side observer, BattleUnit unit)
@@ -272,6 +333,11 @@ public sealed class BattleState
         if (Perception.Sees(observer, unit.Id))
         {
             bases.Add(KnowledgeBasis.Sight);
+        }
+
+        if (Combat?.IsRevealed(observer, unit.Id) ?? false)
+        {
+            bases.Add(KnowledgeBasis.Shot);
         }
 
         return bases;

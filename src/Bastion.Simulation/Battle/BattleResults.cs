@@ -66,6 +66,18 @@ public enum BattleSetupErrorCode
 
     /// <summary>Le volume de l'unité n'est pas celui que son profil donne pour sa posture (MEC-0007).</summary>
     BodyInconsistentWithProfile,
+
+    /// <summary>
+    /// Données de combat invalides (<c>MEC-0008</c>) : réglages du scénario (tables), arme ou points de vie du profil,
+    /// caractéristiques, santé ou munitions de l'unité ; ou données de combat hors d'un scénario de combat.
+    /// </summary>
+    InvalidCombatData,
+
+    /// <summary>Scénario de combat : unité consciente du Joueur ou Hostile sans données de combat complètes.</summary>
+    MissingCombatData,
+
+    /// <summary>Scénario de combat sans combattant apte dans le camp Joueur ou dans le camp Hostile (mandat LOT-1W, §15).</summary>
+    NoFitCombatant,
 }
 
 /// <summary>Erreur de création : code, message en français et identifiants des unités en cause, dans l'ordre canonique.</summary>
@@ -124,6 +136,15 @@ public enum BattleCommandRefusal
     /// dépend que du scénario.
     /// </summary>
     NoProfile,
+
+    /// <summary>Bataille de combat terminée (M8-C13) : plus aucune commande n'est acceptée.</summary>
+    Ended,
+
+    /// <summary>Commande de combat (tir, rechargement) dans une bataille qui n'est pas un scénario de combat.</summary>
+    NoCombat,
+
+    /// <summary>Unité sans données de combat (caractéristiques ou arme de dotation) : elle ne peut ni tirer ni recharger.</summary>
+    NotCombatant,
 }
 
 /// <summary>
@@ -428,12 +449,19 @@ public sealed record PhaseEvent(
 /// </summary>
 public sealed class BattleProgress
 {
-    internal BattleProgress(BattleState state, IReadOnlyList<PhaseEvent> events, BattleCommandRefusal refusal)
+    internal BattleProgress(BattleState state, IReadOnlyList<PhaseEvent> events, BattleCommandRefusal refusal, IReadOnlyList<ShotReport> shots)
     {
         State = state;
         Events = events;
         Refusal = refusal;
+        Shots = new ValueList<ShotReport>(shots);
     }
+
+    /// <summary>
+    /// Tirs des phases automatiques d'une bataille de combat (contrôleur Hostile, M8-C10), dans leur ordre, tels que le
+    /// Joueur les connaît : chaque tireur lui est révélé par son tir (M8-C09). Vide hors combat.
+    /// </summary>
+    public IReadOnlyList<ShotReport> Shots { get; }
 
     public BattleState State { get; }
 
@@ -450,6 +478,7 @@ public sealed class BattleProgress
     /// <summary>Compte rendu de la commande, en français.</summary>
     public string Message => !Accepted ? BattleRules.RefusalMessage(Refusal)
         : State.Status == BattleStatus.Suspended ? BattleRules.SuspendedMessage
+        : State.Status == BattleStatus.Ended ? BattleRules.OutcomeMessage(State.Outcome!.Value)
         : $"Tour {State.Turn} — phase {BattleRules.Label(State.ActiveSide)} : en attente des ordres.";
 
     /// <summary>
