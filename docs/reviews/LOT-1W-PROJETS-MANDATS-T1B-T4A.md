@@ -1,6 +1,6 @@
 # Projets de mandats des tranches T1b et T4a, et notes pour les lots suivants
 
-**Nature :** document de travail **non normatif**, préparé avec l'inscription des décisions du 21 décembre 2026 (`MEC-0008`, sections 13 à 17), arbitrages complémentaires IC-01 à IC-11 compris. Il n'autorise rien : chaque tranche exige un mandat d'implémentation distinct du propriétaire, rédigé par l'orchestrateur. Les règles font foi dans `docs/gameplay/GAMEPLAY-DECISIONS.md` ; en cas d'écart, le registre prévaut. Les noms de lots, de branches, la configuration des agents et le calendrier relèvent des mandats.
+**Nature :** document de travail **non normatif**, préparé avec l'inscription des décisions des 21 et 22 décembre 2026 (`MEC-0008`, sections 13 à 17), arbitrages complémentaires IC-01 à IC-11 et de clôture LF-1 à LF-4 compris. Il n'autorise rien : chaque tranche exige un mandat d'implémentation distinct du propriétaire, rédigé par l'orchestrateur. Les règles font foi dans `docs/gameplay/GAMEPLAY-DECISIONS.md` ; en cas d'écart, le registre prévaut. Les noms de lots, de branches, la configuration des agents et le calendrier relèvent des mandats.
 
 **Sources :**
 - registre, `MEC-0008` sections 13 à 17 ;
@@ -55,7 +55,8 @@ Traçabilité : « Traçabilité simulation : MEC-0008 — … ».
     - touche de commande valide exécutée une seule fois après la relecture ;
     - clic sur le plateau non exécuté et signalé dans le bandeau (message proposé : « Relecture terminée : clic non exécuté ») ;
     - répétition automatique ignorée ;
-    - inchangés : Alt (modificateur du ciblage), molette, gestes, survol, et clic sur un bouton de l'interface, qui termine la relecture sans autre effet ; étendre à ce clic le signalement du plateau serait à proposer pour validation.
+    - clic sur un bouton de l'interface non exécuté, avec indication explicite de la commande non exécutée, nommée dans le bandeau (LF-4-B ; message proposé : « Relecture terminée : « Fin de phase » non exécutée ») ;
+    - inchangés : Alt (modificateur du ciblage), molette, gestes, survol, et clic ailleurs dans l'interface, hors du plateau et de tout bouton, qui termine la relecture sans autre effet.
 - **Non-régression de la relecture** (IC-04-B), dans les scénarios 0 à 9 et les scénarios techniques :
   - résultats de simulation inchangés ;
   - relecture sans entrée inchangée (durée, pas affichés, état final) ;
@@ -71,7 +72,7 @@ Traçabilité : « Traçabilité simulation : MEC-0008 — … ».
 - Tout changement des scénarios qui ne sont pas de combat, hors M8-C23 dans le client.
 - Toute valeur autre que celles des sections 7 et 15 (IC-09-A).
 
-**Points techniques laissés au mandat.** Représentation du profil ; nom et forme de la source « mémoire » dans le contrat de la vue ; ordre d'expiration à la clôture de phase, avec la révélation de M8-C09 ; liste exacte des touches concernées par M8-C23 ; forme du dessin mémorisé.
+**Points techniques laissés au mandat.** Représentation du profil ; nom et forme de la source « mémoire » dans le contrat de la vue ; ordre d'expiration à la clôture de phase, avec la révélation de M8-C09 ; liste exacte des touches concernées par M8-C23 ; libellé de la commande nommée pour chaque bouton (LF-4-B) et cas d'un bouton désactivé ou d'un clic droit ou du milieu sur un bouton ; forme du dessin mémorisé.
 
 **Critères d'acceptation.** Ceux de la section 17 de `MEC-0008` (T1b) :
 - tests jumeaux de non-fuite et d'absence de suivi omniscient ;
@@ -99,7 +100,7 @@ Traçabilité : « Traçabilité simulation : MEC-0008 — … ».
   - Tir instantané ordinaire dans le flux commun de tirages ; issue vérifiée après chaque mort.
   - Interruption de la marche après un pas suivi d'au moins une riposte.
   - Révélation du réacteur jusqu'à la fin de la phase en cours (M8-C21).
-  - Réserve du contrôleur Hostile (M8-C22), sans exception volontaire (IC-07-A).
+  - Réserve stricte de 15 TU du contrôleur Hostile (M8-C22, LF-2-A) ; seule exception, le rechargement d'un chargeur vide, permis même sous la réserve s'il dispose des 12 TU du rechargement, sans TU supplémentaire (LF-3-A) ; ensuite, sous 15 TU, plus aucune action dans la phase.
   - Les résultats de commande s'enrichissent de la liste des ripostes et d'une cause d'interruption (étude, §4.5).
 - **Client.**
   - Restitution de chaque riposte : journal « Riposte : … », effet de tir, arrêt de la relecture au pas concerné.
@@ -114,10 +115,10 @@ Traçabilité : « Traçabilité simulation : MEC-0008 — … ».
 - Plusieurs ripostes par réacteur et par déclencheur ; corps à corps ; seuil autre que 0 %.
 - Rotation ou changement de posture du réacteur.
 - Déclencheurs du penché (P-2) ; T2.
-- Toute exception volontaire à la réserve non validée.
+- Toute exception à la réserve autre que le rechargement d'un chargeur vide (LF-3-A).
 
 **Points que le mandat doit fixer** (sous les règles inscrites) :
-- **Réserve des Hostiles** (M8-C22) : choix entre tir visé et tir instantané sous la contrainte. Une dérogation (par exemple, recharger un chargeur vide en entamant la réserve) doit être définie explicitement et validée par le propriétaire avant implémentation (IC-07-A).
+- **Réserve des Hostiles** (M8-C22) : choix entre tir visé et tir instantané sous la contrainte stricte de 15 TU (LF-2-A) ; place du rechargement d'un chargeur vide dans la conduite (LF-3-A). Toute autre exception doit être définie explicitement et validée par le propriétaire avant implémentation (IC-07-A). Les effets de la réserve sur le volume de feu des Hostiles sont des questions d'équilibrage à observer aux essais de T4a.
 - **Chance des ripostes du Joueur** : l'afficher dans le journal ou non. Le Joueur connaît ses unités, aucune fuite n'est en cause ; c'est un choix de présentation (P5).
 - **Ordre de restitution** quand plusieurs ripostes suivent un même déclencheur.
 
@@ -131,7 +132,7 @@ Traçabilité : « Traçabilité simulation : MEC-0008 — … ».
 
 **Conditions d'arrêt.**
 - Un comportement que les règles ne fixent pas et qui change l'équilibrage (par exemple, une ambiguïté sur la part de TU de l'acteur).
-- Un besoin d'exception à la réserve.
+- Un besoin d'exception à la réserve autre que celle de LF-3-A.
 - Un besoin de modifier une règle de `MEC-0009` ou de `MEC-0010`.
 - Un test existant qui ne peut rester valide qu'en l'affaiblissant.
 
@@ -145,7 +146,7 @@ Le mandat de P-2 reprend celui que prévoit `MEC-0010` et y ajoute les déclench
 - **Un contrôle par événement :**
   - un pas ou un changement de posture qui redresse implicitement : un seul contrôle, celui du pas ou de la posture ;
   - un tir avec rotation composée : un seul contrôle, après le tir.
-- **Pas de découverte :** une action de penché qui fait découvrir un ennemi déclenche le contrôle, puisque l'exemption ne vaut que pour le pas (déduit de IC-02-A et IC-05-A).
+- **Pas de découverte :** une action de penché qui fait découvrir un ennemi déclenche le contrôle (LF-1-A : « L'exemption du pas de découverte ne s'applique pas au penché. »).
 - **Réacteur penché :** il riposte depuis son œil penché, sans rotation.
 - **Critères :** ceux de P-2 dans `MEC-0010` (critère « Événements » annoté) et dans `MEC-0008`, section 17.
 
