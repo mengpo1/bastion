@@ -53,9 +53,9 @@ Traçabilité : « Traçabilité simulation : MEC-0008 — … ».
   - Dessin distinct d'une unité mémorisée (RA-C3) et source « mémoire » au survol. La forme (contour, transparence) est proposée par le mandat et soumise à la validation manuelle : c'est de la direction artistique.
   - Relecture (M8-C23), dans tous les scénarios :
     - touche de commande valide exécutée une seule fois après la relecture ;
-    - clic sur le plateau non exécuté et signalé dans le bandeau (bandeau : lecture inscrite ; message proposé : « Relecture terminée : clic non exécuté ») ;
+    - clic sur le plateau non exécuté et signalé dans le bandeau (bandeau : déduit ; message proposé : « Relecture terminée : clic non exécuté ») ;
     - répétition automatique ignorée ;
-    - clic sur un bouton de l'interface non exécuté, avec indication explicite de la commande non exécutée, nommée dans le bandeau (LF-4-B ; bandeau : lecture inscrite ; message proposé : « Relecture terminée : « Fin de phase » non exécutée ») ;
+    - clic sur un bouton de l'interface non exécuté, avec indication explicite de la commande non exécutée, nommée dans le bandeau (LF-4-B ; bandeau : déduit ; message proposé : « Relecture terminée : « Fin de phase » non exécutée ») ;
     - inchangés : Alt (modificateur du ciblage), molette, gestes, survol, et clic ailleurs dans l'interface, hors du plateau et de tout bouton, qui termine la relecture sans autre effet.
 - **Non-régression de la relecture** (IC-04-B), dans les scénarios 0 à 9 et les scénarios techniques :
   - résultats de simulation inchangés ;
@@ -100,7 +100,7 @@ Traçabilité : « Traçabilité simulation : MEC-0008 — … ».
   - Tir instantané ordinaire dans le flux commun de tirages ; issue vérifiée après chaque mort.
   - Interruption de la marche après un pas suivi d'au moins une riposte.
   - Révélation du réacteur jusqu'à la fin de la phase en cours (M8-C21).
-  - Réserve stricte de 15 TU du contrôleur Hostile (M8-C22, LF-2-A) ; seule exception, le rechargement d'un chargeur vide, permis même sous la réserve s'il dispose des 12 TU du rechargement, sans TU supplémentaire (LF-3-A) ; sous 15 TU, aucune action qui dépense des TU, sauf ce rechargement.
+  - Réserve stricte de 15 TU du contrôleur Hostile (M8-C22, LF-2-A) ; seule exception, le rechargement d'un chargeur vide, permis même si les TU passent ainsi sous 15, s'il dispose des 12 TU du rechargement, sans TU supplémentaire (LF-3-A) ; après ce rechargement, sous 15 TU, aucune autre action qui dépense des TU. Un Hostile qui entrerait dans sa phase avec moins de 15 TU n'a pas de conduite fixée ; le cas ne se présente pas dans le scénario de combat.
   - Les résultats de commande s'enrichissent de la liste des ripostes et d'une cause d'interruption (étude, §4.5).
 - **Client.**
   - Restitution de chaque riposte : journal « Riposte : … », effet de tir, arrêt de la relecture au pas concerné.
@@ -147,7 +147,7 @@ Le mandat de P-2 reprend celui que prévoit `MEC-0010` et y ajoute les déclench
   - un pas ou un changement de posture qui redresse implicitement : un seul contrôle, celui du pas ou de la posture ;
   - un tir avec rotation composée : un seul contrôle, après le tir.
 - **Pas de découverte :** une action de penché qui fait découvrir un ennemi déclenche le contrôle (LF-1-A : « L'exemption du pas de découverte ne s'applique pas au penché. »).
-- **Point à fixer par le mandat :** un pas qui redresse implicitement une unité penchée et lui fait découvrir un ennemi. Selon « un contrôle par événement », c'est un pas, donc exempté au pas de découverte ; on peut aussi y voir un redressement, que LF-1-A n'exempte pas. Le registre ne tranche pas ce cas.
+- **Point à fixer par le mandat :** un pas qui redresse implicitement une unité penchée et lui fait découvrir un ennemi. Le registre l'exempte par déduction (« un contrôle par événement » : c'est un pas de découverte) ; on peut aussi y voir un redressement, que LF-1-A n'exempte pas. Lecture à confirmer par le mandat.
 - **Réacteur penché :** il riposte depuis son œil penché, sans rotation.
 - **Critères :** ceux de P-2 dans `MEC-0010` (critère « Événements » annoté) et dans `MEC-0008`, section 17.
 

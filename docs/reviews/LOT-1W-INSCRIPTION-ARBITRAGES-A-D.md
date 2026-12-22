@@ -112,8 +112,8 @@ Le même message renvoie les questions d'équilibrage non bloquantes aux essais 
 **Texte final** (LF-2-A, LF-3-A), en substance :
 - **Réserve stricte** : le contrôleur Hostile garde 15 TU, coût d'un tir instantané du fusil (section 7), et ne commence aucune action dont le coût laisserait l'Hostile avec moins de 15 TU. La riposte elle-même dépense cette réserve.
 - **Seule exception autorisée** : un Hostile dont le chargeur engagé est vide peut le recharger même si ses TU passent sous 15. Il doit disposer des 12 TU du rechargement, sans aucune TU supplémentaire. Le rechargement d'un chargeur entamé reste soumis à la réserve.
-- **Sous 15 TU** (application littérale de LF-2-A et LF-3-A, déduit) : un Hostile qui a moins de 15 TU, qu'il soit passé sous ce seuil par ce rechargement ou qu'il soit entré ainsi dans sa phase, ne commence aucune action qui dépense des TU, sauf, le cas échéant, le rechargement d'un chargeur vide. Une autre conduite serait une exception soumise à IC-07-A.
-- **Entrée en phase sous 15 TU** : ce cas ne se présente pas avec les ressources du scénario de combat de T1 (récupération à l'entrée de phase égale au plafond de 60 TU, M6-C03 ; vérifié dans `src/Bastion.Client.Godot/CombatScenario.cs` de la PR nº 49 et dans `PhaseEngine`).
+- **Après ce rechargement** (application de la réserve stricte, déduit) : un Hostile passé sous 15 TU par ce rechargement ne commence ensuite aucune action qui dépense des TU.
+- **Entrée en phase sous 15 TU** : la conduite n'est pas fixée. La lecture de `d0d4d06` et de `9b9a7cd`, tirée de « lorsque possible », dispensait l'Hostile de la réserve ; la réserve stricte de LF-2-A lui interdirait toute action qui dépense des TU. LF-2-A répondait au cas des Hostiles de 15 à 29 TU et ne tranche pas celui-ci : la lecture antérieure n'est donc plus présentée comme acquise. Le cas ne se présente pas avec les ressources du scénario de combat de T1 (récupération à l'entrée de phase égale au plafond de 60 TU, M6-C03 ; vérifié dans `src/Bastion.Client.Godot/CombatScenario.cs` de la PR nº 49 et dans `PhaseEngine`). Le mandat qui le rendrait possible soumettra cette conduite au propriétaire.
 - **Aucune autre exception** sans définition explicite et validation préalable (IC-07-A).
 
 **Effets, avec les paramètres de la section 7** (tir instantané 15 TU, tir visé 24 TU, rechargement 12 TU) :
@@ -168,9 +168,9 @@ Le libellé de la commande nommée, le cas d'un bouton désactivé et celui d'un
 **Points de tension examinés, sans contradiction normative :**
 1. **LF-3-A et IC-07-A** : IC-07-A exige qu'une exception soit définie explicitement et validée ; LF-3-A le fait (« exception explicite à IC-07 »). C'est la seule exception ; les exclusions de la section 16 le disent.
 2. **LF-2-A et RA-B6** : RA-B6 parle des TU « pour un tir instantané », LF-2-A de 15 TU. Les deux valeurs coïncident avec les paramètres de la section 7. Si un lot futur changeait le coût du tir instantané, le lien entre les deux serait une question d'équilibrage de ce lot.
-3. **LF-2-A et « lorsque possible » (IC-07-A)** : un Hostile qui entre dans sa phase avec moins de 15 TU ne peut pas garder la réserve ; l'application littérale de la règle stricte lui interdit alors toute action qui dépense des TU, sauf le rechargement d'un chargeur vide. Ce cas ne se présente pas avec les ressources du scénario de combat (voir ci-dessus).
+3. **LF-2-A et « lorsque possible » (IC-07-A)** : pour un Hostile qui entre dans sa phase avec moins de 15 TU, les deux formules mènent à des conduites différentes (dispense, ou aucune action). Ce n'est pas une contradiction en pratique : le cas ne se présente pas avec les ressources du scénario de combat. La conduite n'est pas fixée ; elle sera soumise par le mandat qui rendrait le cas possible (voir ci-dessus).
 4. **LF-1-A, RA-B7 et IC-05-A** : le complément de RA-B7 (surveillance active) ne concerne que le pas ; LF-1-A n'exempte pas le penché, ce qui ne demande aucune exception.
-5. **LF-1-A et IC-02-A** : la découverte par une action de penché est un contrôle de cette action, pas un second contrôle ; la règle « un contrôle par événement » reste respectée. Un cas reste ouvert pour le mandat de P-2 : un pas qui redresse implicitement une unité penchée et lui fait découvrir un ennemi. Selon la déduction 1, c'est un pas, donc exempté ; on peut aussi y voir un redressement, que LF-1-A n'exempte pas. Le registre ne tranche pas ce cas, qui ne peut se présenter qu'à partir de P-2.
+5. **LF-1-A et IC-02-A** : la découverte par une action de penché est un contrôle de cette action, pas un second contrôle ; la règle « un contrôle par événement » reste respectée. Un cas reste à confirmer par le mandat de P-2 : un pas qui redresse implicitement une unité penchée et lui fait découvrir un ennemi. Le registre l'exempte par déduction (déduction 1 : c'est un pas de découverte) ; on peut aussi y voir un redressement, que LF-1-A n'exempte pas. Ce cas ne peut se présenter qu'à partir de P-2.
 6. **LF-4-B, RA-D2 et IC-04-B** : RA-D2 traite les touches et les clics sur le plateau, LF-4-B les clics sur un bouton ; les deux valent dans toutes les relectures. Les autres entrées gardent le comportement actuel (déduit).
 7. **IC-03-A et P2** : IC-03-A exclut les ripostes automatiques à 0 % ; P2 permet en T1 les tirs à 0 % de l'Hostile pendant sa phase, à réexaminer lors de T2 (IC-10-A). Les objets diffèrent.
 8. **IC-08-A, M8-Q2 et les corps** : la mort observée met fin à la mémoire, comme à la révélation (M8-Q2) ; le corps reste soumis aux règles existantes (1P-Q7).
@@ -256,9 +256,9 @@ La cellule « Décision du propriétaire » de `MEC-0008` ne contient aucun des 
 
 Elles sont marquées « (déduit) » dans le registre. Ce sont des lectures, non des décisions. IC-03 à IC-09, IC-11 et LF-1 à LF-4 ont tranché les autres ; l'ancienne déduction du penché qui fait découvrir un ennemi est désormais LF-1-A.
 1. Un contrôle par événement, appliqué aux cas suivants (IC-02-A) :
-   - le redressement implicite d'un pas ou d'un changement de posture fait partie de cette action ;
+   - le redressement implicite d'un pas ou d'un changement de posture fait partie de cette action ; un pas qui redresse ainsi une unité penchée et lui fait découvrir un ennemi reste donc un pas de découverte, sans riposte (à confirmer par le mandat de P-2) ;
    - la rotation de tir composée fait partie du tir.
-2. Réserve, application littérale de LF-2-A et LF-3-A : un Hostile qui a moins de 15 TU, après le rechargement autorisé ou à l'entrée de sa phase, ne commence aucune action qui dépense des TU, sauf le rechargement d'un chargeur vide (M8-C22). L'entrée en phase sous 15 TU ne se présente pas avec les ressources du scénario de combat.
+2. Réserve : après le rechargement autorisé par LF-3-A, un Hostile passé sous 15 TU ne commence aucune autre action qui dépense des TU (M8-C22). La conduite d'un Hostile qui entre dans sa phase sous 15 TU n'est pas fixée ; ce cas ne se présente pas avec les ressources du scénario de combat.
 3. Relecture : l'indication d'un clic non exécuté, sur le plateau (RA-D2) ou sur un bouton (LF-4-B), s'affiche dans le bandeau (M8-C23).
 4. Mémoire : les Neutres n'en relèvent pas. Une mort non observée ne peut pas se produire dans T1b, T4a et T2 ; une règle future qui la rendrait possible devra fixer la réponse à un tir visant l'unité concernée (M8-C16).
 5. Un réacteur ne pivote pas et ne change pas de posture (M8-C19) ; un réacteur penché tire depuis son œil penché.
@@ -289,6 +289,7 @@ Conformément au message du 22 décembre, elles ne sont pas soumises maintenant 
 ## Points soumis au propriétaire
 
 1. **Ordre de publication** : fusion de la PR nº 49, puis de la PR nº 50, puis push et PR de la présente branche, chacun sur autorisation distincte.
+2. **Non bloquant** : conduite d'un Hostile qui entrerait dans sa phase avec moins de 15 TU (M8-C22). Le cas ne se présente pas dans le scénario de combat ; le mandat qui le rendrait possible le soumettra.
 
 Les déductions ci-dessus restent des lectures, à confirmer par les mandats des lots concernés ; aucune ne demande de décision avant ces mandats.
 
@@ -304,7 +305,8 @@ Les déductions ci-dessus restent des lectures, à confirmer par les mandats des
   - première relecture, avant `d0d4d06` : « conforme avec réserves » ; deux constats majeurs et douze mineurs, tous corrigés ;
   - contre-relecture de l'état de `9b9a7cd` : « non conforme en l'état », un constat majeur, cinq mineurs et quatre remarques, tous corrigés (voir ci-dessus) ;
   - contre-vérification ciblée du commit `95ee94a` (LF, corrections précédentes, cohérence, traçabilité) : « conforme avec réserves », aucun constat majeur ; un mineur, « dans le bandeau » attribué à LF-4-B sans marque de déduction ; trois remarques : cas d'un Hostile sous 15 TU et formulation du critère de T4a, « gestes » absents d'un critère de T1b, pas qui redresse implicitement une unité penchée et découvre un ennemi. Tous traités ;
-  - contre-vérification de ces corrections : voir le bilan de fin de lot.
+  - contre-vérification de ces corrections (`fb4f93a`) : « conforme avec réserves », aucun constat majeur ; un mineur : la phrase « application littérale » renversait sans le dire la lecture antérieure pour un Hostile qui entre dans sa phase sous 15 TU ; deux remarques : le cas du pas qui redresse implicitement était dit non tranché alors que le registre l'exempte par déduction, et « lecture inscrite » au lieu de « déduit ». Tous traités : le cas de l'entrée en phase est déclaré non fixé, la déduction du pas est écrite au registre, le vocabulaire est aligné ;
+  - contre-vérification de cette seconde série de corrections : voir le bilan de fin de lot.
 - **Non exécuté** : compilation, tests, formatage et contrôle fumée, sans objet faute de code modifié ; CI, faute de push.
 
 ## Limites
