@@ -60,6 +60,7 @@ Le prototype s'ouvre sur son scénario 1 ; appuyer sur **5** ouvre la scène de 
 | **5**, **6**, **7** (dans la scène de bataille) | chargent la bataille principale, la variante 6, la variante 7, dans leur état de départ |
 | **8** (dans la scène de bataille, depuis le lot 1R) | charge la bataille de marche (section suivante) |
 | **9** (dans la scène de bataille, depuis le lot 1S) | charge la bataille à unités cachées (section « Bataille à unités cachées ») |
+| **A** (dans la scène de bataille, depuis le LOT-1W) | charge le scénario de combat de T1 (section « Scénario de combat ») ; les chiffres étant tous pris, c'est une lettre, reconnue par son libellé |
 | **clic gauche** sur une unité du Joueur | la sélectionne, si le moteur l'accepte ; sinon, le refus du moteur s'affiche et la sélection ne change pas |
 | **clic gauche** sur une case verte (depuis le lot 1R) | ordre de marche de l'unité sélectionnée, dans la bataille de marche (section suivante) |
 | **clic droit** (depuis le lot 1R) | désélectionne ; ne défait jamais un déplacement |
@@ -623,6 +624,49 @@ Le survol d'une case de la zone atteignable de l'unité sélectionnée affiche l
 **Reculer.** La case située sous les jambes de l'unité sélectionnée est une destination de reptation comme une autre, mais, en mode normal, la silhouette du couché la couvre : le pointeur sur elle vise l'unité (règle M2, inchangée : le clic sélectionne). Pour la viser, passer en **mode terrain** (bouton « Terrain », ou **Alt** / **Option** tenue) : le pointeur désigne alors la case du sol, l'aperçu du recul s'affiche (volume final décalé d'une case vers l'arrière, face conservée) et le clic exécute l'ordre.
 
 **Contrôle fumée.** Les contrôles de la touche 0 qui attendaient le refus « posture non debout » d'un couché dont le profil porte désormais le barème (P1 couché, aperçu ; point en travers de P3 couché, huit orientations) sont adaptés, même intention (aucun redressement automatique, la posture reste « couchée ») ; les refus des profils sans barème (touches 5 à 9) sont inchangés. Un contrôle de la reptation ajoute, pour P3 couchée : zone et panneau en mode « reptation », aperçu en avant (cartouche, trait, flèche, volume final : centre, orientation, sommets, cases, tête) égal à `PreviewWalk`, ordre exécuté concordant (coût, position, orientation, posture, volume réel = volume prévu), mode normal inchangé sur la case des jambes (sélection), puis recul par cette case avec Alt tenue et avec le bouton « Terrain » (aperçu, clic, exécution). Limite : mesuré en headless, aucun rendu observé à l'écran ; la lisibilité du volume prévu (teinte, épaisseur de la face, cercle de la tête) est à juger à l'écran.
+
+## Scénario de combat (MEC-0008, touche A — LOT-1W)
+
+La **touche A** (« affrontement »), dans la scène de bataille, charge le scénario de combat de T1 : la ferme de la touche 0, quatre soldats du Joueur et des Hostiles postés, un moteur de combat (`MEC-0008`) qui décide de tout. Depuis le prototype, appuyer sur **5** ouvre la scène de bataille, puis sur **A**. Les chiffres 0 à 9 étant tous pris, la touche est une lettre ; elle n'entre en conflit avec aucun raccourci existant (R, T, Q, E, D, G, C, Z, X, F, Home, F11, pavé numérique, flèches, Échap, chiffres, Alt). Avec Ctrl ou Cmd, elle ne fait rien, comme D, G, C, Z, X et F. Les données du scénario sont dans `CombatScenario.cs` (copie de la donnée des tests) ; le client n'en tire aucune règle. Aucun autre scénario n'est modifié : hors d'une bataille de combat, les touches de combat sont sans effet, et le panneau de combat n'existe pas.
+
+### Commandes de combat
+
+| Commande | Effet |
+|---|---|
+| **A** | charge le scénario de combat |
+| clic gauche sur un soldat | le sélectionne (comme avant) ; le panneau de combat montre ses données |
+| **S**, ou bouton **Mode tir** | ouvre ou ferme le mode tir du soldat sélectionné |
+| **I** / **V**, ou boutons **Instantané** / **Visé** | choisit le tir instantané / visé (et ouvre le mode tir s'il ne l'est pas) |
+| clic gauche sur un ennemi connu, **en mode tir** | ordonne le tir du mode choisi : `BattleRules.OrderShot` ; le mode reste actif, pour tirer de nouveau |
+| survol d'un ennemi connu, en mode tir | aperçu du tir : `BattleRules.PreviewShot` |
+| **L**, ou bouton **Recharger** | rechargement du soldat sélectionné : `BattleRules.OrderReload` |
+| **S**, **Échap**, clic droit | quittent le mode tir (la sélection est gardée) ; Échap hors du mode tir revient au prototype |
+| **T**, **R**, **Q** / **E**, zoom, déplacement de la vue, **D G C Z X F**, marche | inchangés ; la marche, les postures, les pivots et la fin de phase ferment le mode tir |
+
+**R** reste la réinitialisation du scénario (commande de débogage), et non le rechargement : celui-ci est sur **L**.
+
+### Disposition
+
+Sur le bord droit de la fenêtre, sous l'indicateur de tour, un **panneau de combat** (il défile si la fenêtre est basse) ; le plateau cadré se place à sa gauche, sans passer dessous. Il contient, de haut en bas :
+- le soldat sélectionné : points de vie (jauge et « actuels / maximum »), Dextérité, Perception, arme (`Weapon.Name`), chargeur engagé (jauge et « cartouches / capacité »), chargeurs de réserve et leurs remplissages ;
+- les boutons **Mode tir (S)**, **Recharger (L)** (coût en TU), **Instantané (I)** et **Visé (V)** (coûts en TU) ;
+- en mode tir, l'**aperçu** du tir sur l'ennemi survolé, tel que le moteur le rend : chance, exposition « n / 18 », distance, coût (mode + rotation), rotation éventuelle (huitièmes de tour, sens, orientation finale), TU restantes, état du chargeur ; si le moteur refuse le tir, son motif (`ShotPreview.Message`) ; sur le plateau, un trait pointillé du tireur à la cible et un cartouche (chance, exposition, coût) sous la cible, orange si le tir serait exécuté, gris sinon ;
+- l'**escouade** (points de vie, TU, chargeur de chacun, états) et les **ennemis connus** avec la source de leur connaissance (« vue », « déclarée », « tir »…) ;
+- le **journal des tirs, dégâts et morts** (les lignes du moteur : `ShotResult.Lines` pour les tirs du Joueur, `ShotReport.Message` pour ceux de la phase Hostile).
+
+Le message en haut à gauche, le bandeau d'événements (détail du dernier tir, TU et chargeur restants) et le journal du Joueur reçoivent les mêmes lignes. **Phase Hostile :** les tirs rendus par le moteur (`BattleProgress.Shots`) sont inscrits au journal juste après « phase Hostile : début. ». **Bataille terminée** (`BattleStatus.Ended`) : une annonce « VICTOIRE » ou « DÉFAITE » avec le texte de `BattleRules.OutcomeMessage`, l'indicateur de tour, le panneau de débogage et le panneau de combat la disent ; le moteur refuse toute commande (`BattleCommandRefusal.Ended`), et le client affiche ses refus.
+
+### Ciblage et effets visuels
+
+- **En mode tir**, la silhouette d'un ennemi connu et conscient est **prioritaire** au survol et au clic (M8-C03), devant toute autre silhouette ; la zone atteignable n'est pas dessinée, car un clic n'est pas un ordre de marche. Un clic sur un soldat du Joueur le sélectionne (le mode reste actif) ; sur le sol, il ne fait rien et rappelle la consigne ; sur une autre unité (Neutre, corps), il envoie l'ordre, que le moteur refuse avec son motif.
+- **Hors du mode tir**, le ciblage est celui de M2 et du mode Terrain, inchangé : un clic sur un ennemi est un refus de sélection du moteur.
+- Les effets sont **provisoires, sobres, sans asset** et disparaissent à la commande suivante : un trait du tireur à la cible (jaune pour le Joueur, cramoisi pour un Hostile) ; sur la cible, une étoile rouge-orangé pour un coup au but, un anneau gris barré pour un tir manqué, avec le texte du moteur (« touché : 11 », « manqué », « touché : 10 — mort ») ; un mort est le corps couché que la vue du Joueur dessine déjà. La restitution suit l'état et la vue rendus par le moteur ; un tireur ou une cible hors de la vue du Joueur n'est pas dessiné. Le client ne calcule ni chance, ni tirage, ni dégâts, ni mort, ni issue, et n'affiche jamais de donnée de combat d'une unité adverse (le moteur n'en donne pas) ni d'unité qu'il ne connaît pas.
+- La source de connaissance `KnowledgeBasis.Shot` s'affiche « tir » (étiquette de survol, liste des ennemis connus).
+- La présentation artistique reste à valider par le propriétaire ; aucune refonte graphique n'est faite.
+
+### Contrôle fumée du combat
+
+Une dernière partie du contrôle fumée (`CombatAsync`), après toutes les autres, inchangées et dans le même ordre, ne dépend pas des placements précis du scénario : elle cherche dans la vue du Joueur un tireur, une cible et un mode dont l'aperçu du moteur est valide (au besoin après quelques marches vers les Hostiles des données) et ne vérifie que des propriétés générales, chaque attendu venant du moteur appelé sur l'état d'avant l'ordre. Elle contrôle : S, I, V et L sans effet hors combat ; la touche A (tour 1, journal, panneau, plateau hors du panneau) ; la sélection et les données du soldat ; le clic hors mode tir (refus de sélection) ; le mode tir, les modes I et V ; la priorité des silhouettes ennemies ; l'aperçu (panneau et plateau) égal à celui du moteur ; le tir par un clic (message, tirage, dégâts, TU, chargeur, journal, journal des tirs, bandeau, marque, corps) ; le rechargement accepté puis refusé ; la fin de phase (tirs Hostiles du moteur au journal après l'entrée dans la phase Hostile) ; la source « tir » ; la non-fuite (aucune unité inconnue nommée, aucune santé adverse) ; puis, sur deux petites batailles de test choisies pour que le premier tir tue, la victoire et la défaite (annonce, corps, refus du moteur pour la sélection, la fin de phase, le tir et le rechargement) ; enfin Échap vers le prototype. Avec `--capture=<dossier>`, ses images sont nommées `bataille-NN-combat-<étape>.png`.
 
 ## Prérequis
 

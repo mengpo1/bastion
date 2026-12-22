@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using Bastion.Simulation.Battle;
 using Bastion.Simulation.Movement;
@@ -72,6 +73,19 @@ namespace Bastion.Client;
 /// Échap, le clic droit (qui garde la sélection), F ou le bouton l'annulent sans rien envoyer ; toute autre commande
 /// (posture, pivot, fin de phase) ou tout changement de sélection (chargement, R) le ferment aussi.
 /// </para>
+/// <para>
+/// Combat (<c>MEC-0008</c>, mandat LOT-1W, §16 ; touche A) : dans une bataille de combat (<see cref="BattleState.IsCombat"/>), un
+/// panneau montre le soldat sélectionné (points de vie, Dextérité, Perception, arme, chargeur, réserve), les commandes de tir
+/// (S : mode tir ; I, V : tir instantané, visé ; L : recharger) et l'aperçu du tir sur l'ennemi survolé, rendu par
+/// <see cref="BattleRules.PreviewShot"/>. En mode tir (<see cref="Firing"/>), la silhouette d'un ennemi connu est prioritaire
+/// au survol et au clic (M8-C03) et un clic gauche sur elle envoie <see cref="BattleRules.OrderShot"/> ; hors du mode tir, le
+/// ciblage (M2, Terrain) est inchangé. Le client ne calcule aucun résultat : aperçu, tirage, dégâts, morts, révélations,
+/// issue et phase Hostile (<see cref="BattleProgress.Shots"/>) viennent du moteur ; la scène les écrit au journal, au bandeau
+/// d'événements et au panneau, et le plateau les restitue par un trait du tireur à la cible, une marque touché ou manqué et
+/// le corps couché que la vue dessine déjà (effets provisoires, ils disparaissent à la commande suivante). Une bataille
+/// terminée (<see cref="BattleStatus.Ended"/>) affiche son issue (<see cref="BattleRules.OutcomeMessage"/>) ; le moteur
+/// refuse alors toute commande.
+/// </para>
 /// </remarks>
 public partial class BattleScene : Node2D
 {
@@ -138,8 +152,17 @@ public partial class BattleScene : Node2D
     private bool _altHeld;
     private readonly List<UnitId> _spotted = [];
     private Side _consultedSide = Side.Player;
+    private bool _firing;
+    private FireMode _fireMode = FireMode.Snap;
+    private readonly List<string> _combatLog = [];
+    private List<ShotMark> _shotMarks = [];
+    private (BattleState State, UnitId Shooter, UnitId Target, FireMode Mode, ShotPreview Preview)? _shotPreviewCache;
+    private static readonly CultureInfo French = CultureInfo.GetCultureInfo("fr-FR");
 
-    /// <summary>Touche du scénario chargé : 0, 5, 6, 7, 8 ou 9.</summary>
+    /// <summary>Nombre de lignes du journal des tirs montrées par le panneau de combat.</summary>
+    private const int CombatLogLines = 8;
+
+    /// <summary>Touche du scénario chargé : 0, 5, 6, 7, 8 ou 9, ou 10 pour le scénario de combat (touche A).</summary>
     internal int Scenario { get; private set; }
 
     /// <summary>État de bataille courant, tel que le moteur l'a rendu.</summary>
@@ -263,7 +286,7 @@ public partial class BattleScene : Node2D
     {
         get
         {
-            if (_replay is not null || Orienting || Selected is not UnitId walker || Hovered is not GridPosition cell
+            if (_replay is not null || Orienting || _firing || Selected is not UnitId walker || Hovered is not GridPosition cell
                 || Zone is not { Accepted: true } zone || !ReferenceEquals(_zoneState, State) || zone.Unit != walker || !zone.Contains(cell))
             {
                 return null;
@@ -361,13 +384,17 @@ public partial class BattleScene : Node2D
     /// <summary>
     /// Zone utile du plateau : la fenêtre, moins le haut des messages, le bandeau et, au-dessus de lui, la bande de
     /// commandes (rangée d'actions et bandeau d'événements, LOT-1T v1.1, §6) : le plateau cadré n'y passe jamais dessous.
+    /// Dans une bataille de combat, la place du panneau de combat (<see cref="BattleInterface.CombatReserve"/>) en est aussi retirée à droite.
     /// </summary>
     internal Rect2 BoardArea
     {
         get
         {
             Vector2 size = GetViewportRect().Size;
-            return new Rect2(AreaSideMargin, AreaTop, size.X - (2f * AreaSideMargin), size.Y - AreaTop - BattleInterface.BottomReserve);
+
+            // Bataille de combat : le panneau de combat prend le bord droit, le plateau cadré ne passe pas dessous.
+            float combat = State is { IsCombat: true } ? BattleInterface.CombatReserve : 0f;
+            return new Rect2(AreaSideMargin, AreaTop, size.X - (2f * AreaSideMargin) - combat, size.Y - AreaTop - BattleInterface.BottomReserve);
         }
     }
 
@@ -464,7 +491,10 @@ public partial class BattleScene : Node2D
             ChangePosture: ChangePosture,
             Pivot: Pivot,
             ToggleOrient: ToggleOrient,
-            ConsultSide: ConsultSide));
+            ConsultSide: ConsultSide,
+            ToggleFire: ToggleFire,
+            SelectFireMode: SelectFireMode,
+            Reload: Reload));
         GetViewport().SizeChanged += OnViewportResized;
         Load(BattleScenarios.Main, "Bataille principale chargée (touche 5).");
     }
@@ -482,6 +512,7 @@ public partial class BattleScene : Node2D
     public override void _Process(double delta)
     {
         _ui.UpdateEventLayout();
+        _ui.UpdateCombatLayout();
         if (_replay is null || !ReplayClockRunning)
         {
             return;
@@ -569,7 +600,11 @@ public partial class BattleScene : Node2D
                 break;
             // Clic droit : désélectionne ; en mode « orienter vers une case », annule seulement le mode, sélection gardée.
             case InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true }:
-                if (Orienting)
+                if (_firing)
+                {
+                    CancelFire("clic droit");
+                }
+                else if (Orienting)
                 {
                     CancelOrient("clic droit");
                 }
@@ -639,15 +674,15 @@ public partial class BattleScene : Node2D
     /// silhouette contient le point ; sinon la case du sol sous le point ; <c>null</c> hors de la carte. Mode terrain :
     /// toujours la case du sol sous le point, <c>null</c> hors de la carte.
     /// </summary>
-    internal GridPosition? PickAt(Vector2 screen, TargetingMode? mode = null) => _board.PickAt(DisplayedUnits, View.Map, screen, mode ?? Targeting);
+    internal GridPosition? PickAt(Vector2 screen, TargetingMode? mode = null) => _board.PickAt(DisplayedUnits, View.Map, screen, mode ?? Targeting, _firing);
 
     /// <summary>Unité dont la silhouette retient le point dans <see cref="PickAt"/>, ou <c>null</c> quand le point vise le sol.</summary>
     internal KnownUnit? PickedUnitAt(Vector2 screen, TargetingMode? mode = null) =>
-        _board.TargetAt(DisplayedUnits, View.Map, screen, mode ?? Targeting).Unit;
+        _board.TargetAt(DisplayedUnits, View.Map, screen, mode ?? Targeting, _firing).Unit;
 
     /// <summary>Case de <see cref="PickAt"/> et unité qui la retient (<c>null</c> pour le sol), en une seule évaluation (contrôle fumée).</summary>
     internal (GridPosition? Cell, KnownUnit? Unit) TargetAt(Vector2 screen, TargetingMode? mode = null) =>
-        _board.TargetAt(DisplayedUnits, View.Map, screen, mode ?? Targeting);
+        _board.TargetAt(DisplayedUnits, View.Map, screen, mode ?? Targeting, _firing);
 
     /// <summary>Centre du losange au sol d'une case, à l'écran, dans la vue courante.</summary>
     internal Vector2 ScreenPointOf(GridPosition cell) => _board.ScreenPointOf(cell);
@@ -684,8 +719,8 @@ public partial class BattleScene : Node2D
         return _replay is { } replay
             ? new BoardFrame(View, replay.Units, null, replay.Trace, Selected, Hovered, DebugVisible, area.Position, area.Size, replay.Portions, note,
                 targeting, targetingNote, trueHeights, replay.Spotted)
-            : new BoardFrame(View, View.Units, orient is null ? Zone : null, Trace, Selected, Hovered, DebugVisible, area.Position, area.Size, [], note,
-                targeting, targetingNote, trueHeights, _spotted, orient, orient is null ? Preview : null);
+            : new BoardFrame(View, View.Units, orient is null && !_firing ? Zone : null, Trace, Selected, Hovered, DebugVisible, area.Position, area.Size, [], note,
+                targeting, targetingNote, trueHeights, _spotted, orient, orient is null ? Preview : null, _firing, AimMarkNow(), _shotMarks);
     }
 
     /// <summary>Note l'état d'Alt ; si le mode de ciblage effectif en change, la case survolée est relue aussitôt.</summary>
@@ -734,7 +769,10 @@ public partial class BattleScene : Node2D
 
         switch (key.Keycode)
         {
-            // Échap : annule d'abord le mode « orienter vers une case » s'il est actif ; sinon, retour au prototype.
+            // Échap : annule d'abord le mode tir, puis le mode « orienter vers une case », s'ils sont actifs ; sinon, retour au prototype.
+            case Key.Escape when _firing:
+                CancelFire("Échap");
+                return;
             case Key.Escape when Orienting:
                 CancelOrient("Échap");
                 return;
@@ -771,7 +809,26 @@ public partial class BattleScene : Node2D
             // Z et X (pivoter à gauche, à droite) ; depuis le LOT-1T v1.1 (§5), F (« faire face » : orienter vers une
             // case). Q et E restent la rotation de la vue. Avec Ctrl ou Cmd (raccourcis habituels comme Ctrl+Z, Ctrl+C ou
             // Ctrl+F), elles ne font rien : une action payante ne part pas par réflexe.
-            case Key.D or Key.G or Key.C or Key.Z or Key.X or Key.F when key.CtrlPressed || key.MetaPressed:
+            case Key.D or Key.G or Key.C or Key.Z or Key.X or Key.F or Key.A or Key.S or Key.I or Key.V or Key.L when key.CtrlPressed || key.MetaPressed:
+                return;
+
+            // Combat (LOT-1W), reconnu par le libellé de la touche : A charge le scénario de combat (les chiffres sont pris) ;
+            // S ouvre ou ferme le mode tir ; I et V choisissent le tir instantané ou visé ; L recharge. Sans effet hors d'une
+            // bataille de combat (A excepté). R reste la réinitialisation du scénario, et non le rechargement.
+            case Key.A:
+                Load(BattleScenarios.Combat, $"{Capitalized(BattleScenarios.Title(BattleScenarios.Combat))} chargée (touche A).");
+                return;
+            case Key.S:
+                ToggleFire();
+                return;
+            case Key.I:
+                SelectFireMode(FireMode.Snap);
+                return;
+            case Key.V:
+                SelectFireMode(FireMode.Aimed);
+                return;
+            case Key.L:
+                Reload();
                 return;
             case Key.F:
                 ToggleOrient();
@@ -795,7 +852,7 @@ public partial class BattleScene : Node2D
 
         if (ScenarioKey(key) is int scenario)
         {
-            Load(scenario, $"{Capitalized(BattleScenarios.Title(scenario))} chargée (touche {scenario}).");
+            Load(scenario, $"{Capitalized(BattleScenarios.Title(scenario))} chargée (touche {BattleScenarios.KeyName(scenario)}).");
         }
     }
 
@@ -901,9 +958,16 @@ public partial class BattleScene : Node2D
     }
 
     /// <summary>Crée le scénario par le moteur, puis ouvre sa première phase ; la sélection et le journal repartent de zéro.</summary>
-    private void Load(int scenario, string message)
+    private void Load(int scenario, string message) => LoadScenario(BattleScenarios.For(scenario), scenario, message);
+
+    /// <summary>
+    /// Charge les données <paramref name="data"/> sous la clé de scénario <paramref name="scenario"/> (titre, mention, hauteurs,
+    /// relecture de cette clé) : celles de <see cref="BattleScenarios.For"/> pour une touche, ou, pour le contrôle fumée, de
+    /// petites données de test qui permettent d'atteindre l'issue d'une bataille de combat. Le reste est celui d'un chargement.
+    /// </summary>
+    internal void LoadScenario(BattleScenario data, int scenario, string message)
     {
-        BattleCreation creation = BattleRules.Create(BattleScenarios.For(scenario));
+        BattleCreation creation = BattleRules.Create(data);
         if (creation.State is null)
         {
             throw new InvalidOperationException(
@@ -921,6 +985,14 @@ public partial class BattleScene : Node2D
         State = begun.State;
         Selected = null;
         Orienting = false;
+        _firing = false;
+        _fireMode = FireMode.Snap;
+        _combatLog.Clear();
+        _shotMarks = [];
+        _shotPreviewCache = null;
+        LastShot = null;
+        LastReload = null;
+        LastHostileShots = [];
         LastWalk = null;
         LastAction = null;
         _consultedSide = Side.Player;
@@ -967,17 +1039,36 @@ public partial class BattleScene : Node2D
         }
 
         Orienting = false;
+        _firing = false;
         ClearEvents();
         BattleProgress progress = BattleRules.EndPlayerPhase(State);
         State = progress.State;
         Trace = [];
         AppendVisibleEvents(progress);
         LastResult = progress.Message;
-        if (Selected is UnitId selected && !BattleRules.CheckSelection(State, selected).Accepted)
+        LastHostileShots = progress.Shots;
+        if (progress.Shots.Count > 0)
         {
-            Selected = null;
+            // Phase Hostile d'une bataille de combat : les tirs que le moteur a rendus, avec leurs effets sur le plateau.
+            string plural = progress.Shots.Count > 1 ? "s" : string.Empty;
+            LastResult = $"{progress.Message} Phase Hostile : {progress.Shots.Count} tir{plural} sur vos soldats.";
+            _eventHeadline = $"Phase Hostile : {progress.Shots.Count} tir{plural} sur vos soldats.";
+            _eventDetails = string.Join("\n", progress.Shots.Select(shot => shot.Message));
+            _shotMarks = progress.Shots.Select(shot => new ShotMark(shot.Shooter, shot.Target,
+                !shot.Hit ? ShotKind.Miss : shot.Killed ? ShotKind.Kill : ShotKind.Hit, ShotText(shot.Hit, shot.Damage, shot.Killed), false)).ToList();
+            _combatLog.AddRange(progress.Shots.Select(shot => shot.Message));
         }
 
+        if (progress.State.Status == BattleStatus.Ended && progress.Accepted)
+        {
+            _combatLog.Add(BattleRules.OutcomeMessage(progress.State.Outcome!.Value));
+            if (_eventHeadline.Length == 0)
+            {
+                _eventHeadline = progress.Message;
+            }
+        }
+
+        DropRefusedSelection();
         Refresh();
     }
 
@@ -1003,6 +1094,13 @@ public partial class BattleScene : Node2D
         if (Orienting && Selected is UnitId turner)
         {
             Act(BattleRules.RotateToward(State, turner, cell));
+            return;
+        }
+
+        // Mode tir (LOT-1W) : le clic ne marche ni ne sélectionne un terrain ; il vise un ennemi connu, ou change de soldat.
+        if (_firing && Selected is UnitId shooter)
+        {
+            ClickInFireMode(shooter, cell);
             return;
         }
 
@@ -1140,6 +1238,406 @@ public partial class BattleScene : Node2D
     }
 
     // ------------------------------------------------------------------------------------------------
+    // Combat (MEC-0008, LOT-1W)
+    // ------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Vrai tant que le mode tir est actif : la silhouette d'un ennemi connu est prioritaire au survol et au clic (M8-C03), le
+    /// clic gauche sur elle ordonne le tir du mode choisi (<see cref="FireModeChosen"/>), et la zone atteignable n'est pas
+    /// dessinée (un clic n'est pas un ordre de marche). Le mode reste actif après un tir, pour tirer de nouveau ; S, Échap, le
+    /// clic droit ou le bouton le quittent, et la fin de phase, le chargement, une action de posture ou de pivot le ferment.
+    /// </summary>
+    internal bool Firing => _firing;
+
+    /// <summary>Mode du tir ordonné par le mode tir : instantané par défaut, ou visé.</summary>
+    internal FireMode FireModeChosen => _fireMode;
+
+    /// <summary>Dernier ordre de tir soumis au moteur depuis le chargement du scénario, ou <c>null</c>.</summary>
+    internal ShotResult? LastShot { get; private set; }
+
+    /// <summary>Dernier ordre de rechargement soumis au moteur depuis le chargement du scénario, ou <c>null</c>.</summary>
+    internal ReloadResult? LastReload { get; private set; }
+
+    /// <summary>Tirs de la dernière phase Hostile rendus par le moteur, tels que le Joueur les connaît ; vide sans phase Hostile.</summary>
+    internal IReadOnlyList<ShotReport> LastHostileShots { get; private set; } = [];
+
+    /// <summary>Journal des tirs, dégâts et morts du panneau de combat, depuis le chargement : les lignes du moteur, dans l'ordre.</summary>
+    internal IReadOnlyList<string> CombatLog => _combatLog;
+
+    /// <summary>Texte du panneau de combat tel qu'il est montré ; vide hors d'une bataille de combat.</summary>
+    internal string CombatPanelText => _ui.CombatPanelText;
+
+    /// <summary>Annonce de l'issue montrée au plateau (titre puis texte du moteur), ou chaîne vide sans issue.</summary>
+    internal string OutcomeText => _ui.OutcomePanel.Visible ? $"{_ui.OutcomeTitle.Text}\n{_ui.OutcomeMessage.Text}" : string.Empty;
+
+    /// <summary>Tirs restitués au dernier dessin : tireur, cible, issue, extrémités du trait à l'écran.</summary>
+    internal IReadOnlyList<(UnitId Shooter, UnitId Target, ShotKind Kind, Vector2 From, Vector2 To)> ShotsDrawn => _board?.LastShots ?? [];
+
+    /// <summary>Aperçu du tir peint au dernier dessin (tireur, cible, exécutable, texte), ou <c>null</c>.</summary>
+    internal (UnitId Shooter, UnitId Target, bool Valid, string Text)? AimDrawn => _board?.LastAim;
+
+    /// <summary>
+    /// Cible du tir à la case donnée, parmi les unités dessinées qui ne sont pas du Joueur : un ennemi ni mort ni inconscient
+    /// d'abord, sinon toute autre unité connue (le moteur refuse alors le tir, motif à l'appui) ; <c>null</c> sans unité.
+    /// </summary>
+    private KnownUnit? TargetAtCell(GridPosition cell)
+    {
+        List<KnownUnit> here = DisplayedUnits.Where(unit => unit.Position == cell && unit.Side != Side.Player).ToList();
+        return here.FirstOrDefault(unit => unit.Side == Side.Hostile && unit.Condition is not (UnitCondition.Dead or UnitCondition.Unconscious))
+            ?? here.FirstOrDefault();
+    }
+
+    /// <summary>Unité visée par le survol en mode tir, ou <c>null</c>.</summary>
+    internal KnownUnit? HoveredTarget => _firing && Hovered is GridPosition cell ? TargetAtCell(cell) : null;
+
+    /// <summary>
+    /// Aperçu du tir de l'unité sélectionnée sur l'ennemi survolé, rendu par <see cref="BattleRules.PreviewShot"/> dans le mode de
+    /// tir choisi, ou <c>null</c> hors du mode tir ou sans cible survolée. Mis en cache par (état, tireur, cible, mode) : le
+    /// moteur n'est interrogé qu'à un changement de l'un des quatre ; la lecture ne modifie rien.
+    /// </summary>
+    internal ShotPreview? ShotPreviewNow
+    {
+        get
+        {
+            if (!_firing || Selected is not UnitId shooter || HoveredTarget is not { } target)
+            {
+                return null;
+            }
+
+            if (_shotPreviewCache is { } cached && ReferenceEquals(cached.State, State) && cached.Shooter == shooter && cached.Target == target.Id
+                && cached.Mode == _fireMode)
+            {
+                return cached.Preview;
+            }
+
+            ShotPreview preview = BattleRules.PreviewShot(State, shooter, target.Id, _fireMode);
+            _shotPreviewCache = (State, shooter, target.Id, _fireMode, preview);
+            return preview;
+        }
+    }
+
+    /// <summary>Soldat à qui s'adresse une commande de combat, ou <c>null</c> ; sans sélection, un message l'explique.</summary>
+    private UnitId? CombatUnit()
+    {
+        if (_replay is not null)
+        {
+            FinishReplay();
+            return null;
+        }
+
+        if (Selected is UnitId selected)
+        {
+            return selected;
+        }
+
+        Trace = [];
+        ClearEvents();
+        LastResult = "Aucune unité sélectionnée : sélectionnez un soldat du Joueur avant de tirer ou de recharger.";
+        Refresh();
+        return null;
+    }
+
+    /// <summary>
+    /// Touche S ou bouton « Mode tir » : ouvre le mode tir du soldat sélectionné, ou le ferme. Sans effet hors d'une bataille de
+    /// combat. Rien n'est envoyé au moteur ici ; l'ordre part au clic sur un ennemi (<see cref="ClickInFireMode"/>).
+    /// </summary>
+    private void ToggleFire()
+    {
+        if (!State.IsCombat)
+        {
+            return;
+        }
+
+        if (_firing)
+        {
+            CancelFire(null);
+            return;
+        }
+
+        if (CombatUnit() is UnitId unit)
+        {
+            Orienting = false;
+            _firing = true;
+            LastResult = $"Mode tir de {unit} : {BattleRules.Label(_fireMode)}. Clic gauche sur un ennemi connu pour tirer ; S, Échap ou clic droit pour quitter.";
+            Refresh();
+        }
+    }
+
+    /// <summary>Quitte le mode tir sans rien envoyer au moteur : la sélection est gardée, un message le dit.</summary>
+    private void CancelFire(string? cause)
+    {
+        _firing = false;
+        LastResult = $"Mode tir quitté{(cause is null ? string.Empty : $" ({cause})")}.";
+        Refresh();
+    }
+
+    /// <summary>
+    /// Choix du tir instantané ou visé (touches I et V, boutons du panneau) : le mode est retenu, et le mode tir s'ouvre pour le
+    /// soldat sélectionné s'il ne l'est pas. Sans effet hors d'une bataille de combat.
+    /// </summary>
+    private void SelectFireMode(FireMode mode)
+    {
+        if (!State.IsCombat)
+        {
+            return;
+        }
+
+        _fireMode = mode;
+        if (_firing)
+        {
+            LastResult = $"Tir : {BattleRules.Label(mode)}.";
+            Refresh();
+        }
+        else
+        {
+            ToggleFire();
+        }
+    }
+
+    /// <summary>
+    /// Clic gauche en mode tir : une unité qui n'est pas du Joueur (un ennemi connu en priorité) reçoit l'ordre de tir du
+    /// soldat sélectionné ; un soldat du Joueur est sélectionné (le mode reste actif) ; toute autre case ne fait rien d'autre
+    /// qu'un rappel de la consigne.
+    /// </summary>
+    private void ClickInFireMode(UnitId shooter, GridPosition cell)
+    {
+        KnownUnit? target = TargetAtCell(cell);
+        if (target is { Side: Side.Hostile } && target.Condition is not (UnitCondition.Dead or UnitCondition.Unconscious))
+        {
+            Shoot(shooter, target.Id);
+            return;
+        }
+
+        List<KnownUnit> own = View.Units.Where(unit => unit.Position == cell && unit.Side == Side.Player).ToList();
+        if (own.Count > 0)
+        {
+            SelectAmong(own);
+            return;
+        }
+
+        if (target is not null)
+        {
+            Shoot(shooter, target.Id);
+            return;
+        }
+
+        LastResult = "Mode tir : cliquez la silhouette d'un ennemi connu (S, Échap ou clic droit pour quitter le mode).";
+        Refresh();
+    }
+
+    /// <summary>
+    /// Ordre de tir soumis au moteur. Tout vient du résultat : message et lignes (tirage, dégâts, mort, repérages, issue) pour
+    /// le message, le bandeau d'événements et le journal ; état rendu ; marque du tir sur le plateau. Un tir refusé ne change
+    /// que le message (et la connaissance, pour une rotation bloquée par une unité cachée) ; un tir accepté entre au journal
+    /// et au journal des tirs du panneau. Une sélection que le moteur n'accepte plus (bataille terminée) est effacée.
+    /// </summary>
+    private void Shoot(UnitId shooter, UnitId target)
+    {
+        if (_replay is not null)
+        {
+            FinishReplay();
+            return;
+        }
+
+        Orienting = false;
+        Trace = [];
+        ClearEvents();
+        ShotResult result = BattleRules.OrderShot(State, shooter, target, _fireMode);
+        LastShot = result;
+        LastResult = result.Message;
+        if (!ReferenceEquals(result.State, State))
+        {
+            State = result.State;
+        }
+
+        if (result.Accepted || result.RevealedByObstruction.Count > 0)
+        {
+            AddJournal(result.Lines);
+        }
+
+        if (result.Accepted)
+        {
+            _combatLog.AddRange(result.Lines);
+            _shotMarks =
+            [
+                new ShotMark(shooter, target, !result.Hit ? ShotKind.Miss : result.TargetKilled ? ShotKind.Kill : ShotKind.Hit,
+                    ShotText(result.Hit, result.Damage, result.TargetKilled), true),
+            ];
+        }
+
+        _spotted.AddRange(result.Sighted.Select(unit => unit.Id));
+        _eventHeadline = result.Lines[0];
+        _eventDetails = string.Join("\n", [.. result.Lines.Skip(1), .. RemainingCombat(shooter)]);
+        DropRefusedSelection();
+        Refresh();
+    }
+
+    /// <summary>
+    /// Rechargement du soldat sélectionné (touche L, bouton), soumis au moteur ; son message s'affiche, l'état rendu remplace
+    /// l'état courant, un rechargement accepté entre au journal et au journal des tirs. Sans effet hors d'une bataille de combat.
+    /// </summary>
+    private void Reload()
+    {
+        if (!State.IsCombat || CombatUnit() is not UnitId unit)
+        {
+            return;
+        }
+
+        Orienting = false;
+        Trace = [];
+        ClearEvents();
+        ReloadResult result = BattleRules.OrderReload(State, unit);
+        LastReload = result;
+        LastResult = result.Message;
+        if (!ReferenceEquals(result.State, State))
+        {
+            State = result.State;
+        }
+
+        if (result.Accepted)
+        {
+            AddJournal([result.Message]);
+            _combatLog.Add(result.Message);
+        }
+
+        _eventHeadline = result.Message;
+        _eventDetails = string.Join("\n", RemainingCombat(unit));
+        Refresh();
+    }
+
+    /// <summary>Ressources de combat restantes du soldat, lues dans la vue du Joueur : TU et chargeur ; aucune ligne s'il n'y figure pas.</summary>
+    private IEnumerable<string> RemainingCombat(UnitId unit)
+    {
+        KnownUnit? known = State.ViewOf(Side.Player).Units.FirstOrDefault(candidate => candidate.Id == unit);
+        if (known is { Resources: { } tu, Combat: { } combat })
+        {
+            yield return $"Restant à {unit} : {tu.Tu} / {tu.MaxTu} TU, chargeur {combat.LoadedRounds} / {known.Profile?.Combat?.Weapon.MagazineCapacity.ToString(French) ?? "?"}.";
+        }
+    }
+
+    /// <summary>Texte de la marque d'un tir sur la cible : « manqué », « touché : 12 » ou « touché : 12 — mort » ; valeurs du moteur.</summary>
+    private static string ShotText(bool hit, int damage, bool killed) =>
+        !hit ? "manqué" : killed ? $"touché : {damage} — mort" : $"touché : {damage}";
+
+    /// <summary>
+    /// Lignes de l'aperçu d'un tir exécutable, lues dans la planification du moteur : mode, chance, exposition, distance, coût
+    /// (mode et rotation), rotation éventuelle, TU restantes et état du chargeur. Aucune valeur n'est calculée ici.
+    /// </summary>
+    internal static IReadOnlyList<string> PreviewLines(ShotPreview preview)
+    {
+        ShotPlan plan = preview.Plan!;
+        string rotation = plan.RotationEighths == 0
+            ? "Rotation : aucune"
+            : $"Rotation : {plan.RotationEighths}/8 de tour {(plan.RotationSense == RotationSense.Clockwise ? "à droite" : "à gauche")} vers {plan.FinalOrientation} ({plan.RotationTu} TU)";
+        return
+        [
+            $"Chance : {plan.Chance} %    Exposition : {plan.ExposedPoints} / {ShotPlan.ExposurePointCount}",
+            $"Distance : {plan.DistanceCells.ToString("0.0", French)} cases",
+            $"Coût : {plan.ModeTu} (mode) + {plan.RotationTu} (rotation) = {plan.TotalTu} TU",
+            rotation,
+            $"TU restantes : {preview.TuAfter}    Chargeur : {preview.LoadedRounds} / {preview.MagazineCapacity}",
+        ];
+    }
+
+    /// <summary>Marque de l'aperçu du tir pour le plateau : lignes courtes du cartouche de la cible, ou <c>null</c> sans aperçu.</summary>
+    private AimMark? AimMarkNow()
+    {
+        if (ShotPreviewNow is not { } preview)
+        {
+            return null;
+        }
+
+        IReadOnlyList<string> lines = preview.Valid
+            ? [$"{BattleRules.Label(preview.Mode)} : {preview.Plan!.Chance} %", $"Exposition {preview.Plan.ExposedPoints}/{ShotPlan.ExposurePointCount}", $"Coût {preview.Plan.TotalTu} TU"]
+            : ["Tir impossible"];
+        return new AimMark(preview.Shooter, preview.Target, preview.Valid, lines);
+    }
+
+    /// <summary>
+    /// Met à jour le panneau de combat et l'annonce de l'issue : soldat sélectionné (lu dans la vue du Joueur), commandes,
+    /// aperçu du tir sur l'ennemi survolé ou motif de refus du moteur, escouade, ennemis connus et journal des tirs.
+    /// </summary>
+    private void RefreshCombat()
+    {
+        if (State.Status == BattleStatus.Ended && State.Outcome is BattleOutcome outcome)
+        {
+            bool victory = outcome == BattleOutcome.Victory;
+            _ui.ShowOutcome(victory ? "VICTOIRE" : "DÉFAITE", BattleRules.OutcomeMessage(outcome), victory);
+        }
+        else
+        {
+            _ui.ShowOutcome(null, string.Empty, false);
+        }
+
+        KnownUnit? selected = Selected is UnitId id ? DisplayedUnits.FirstOrDefault(unit => unit.Id == id) : null;
+        CombatSoldierView? soldier = selected is { Side: Side.Player, Combat: { } combat, Profile.Combat: { } profile }
+            ? new CombatSoldierView(selected.Id, combat.HitPoints, profile.MaxHitPoints, combat.Dexterity, combat.Perception, profile.Weapon.Name,
+                combat.LoadedRounds, profile.Weapon.MagazineCapacity, combat.SpareMagazines, profile.Weapon.Snap.TuCost, profile.Weapon.Aimed.TuCost,
+                profile.Weapon.ReloadTu)
+            : null;
+        bool ended = State.Status == BattleStatus.Ended;
+        bool canAct = soldier is not null && State.Status == BattleStatus.AwaitingPlayer && _replay is null;
+
+        string previewTitle = string.Empty;
+        string previewText = string.Empty;
+        if (_firing && soldier is not null)
+        {
+            if (ShotPreviewNow is { } preview)
+            {
+                previewTitle = preview.Valid ? $"Tir sur {preview.Target} : possible" : $"Tir sur {preview.Target} : impossible";
+                previewText = preview.Valid ? string.Join("\n", PreviewLines(preview)) : preview.Message;
+            }
+            else
+            {
+                bool anyEnemy = DisplayedUnits.Any(unit => unit.Side == Side.Hostile && unit.Condition is not (UnitCondition.Dead or UnitCondition.Unconscious));
+                previewTitle = $"Mode tir : {BattleRules.Label(_fireMode)}";
+                previewText = anyEnemy
+                    ? "Survolez un ennemi connu : chance, exposition, coût. Clic gauche : tirer."
+                    : "Aucun ennemi connu : trouvez-en un (déplacement, rotation) avant de tirer.";
+            }
+        }
+
+        string hint = ended ? "Bataille terminée : le moteur refuse toute commande. R : recommencer le scénario."
+            : soldier is null ? "Cliquez un soldat du Joueur pour le sélectionner."
+            : _firing ? "Mode tir : clic gauche sur un ennemi pour tirer ; S, Échap, clic droit : quitter."
+            : "S : mode tir — I / V : tir instantané ou visé — L : recharger.";
+        _ui.ShowCombat(State.IsCombat, soldier, _fireMode, _firing, canAct, previewTitle, previewText, SquadText(), CombatLogText(), hint);
+    }
+
+    /// <summary>Escouade du Joueur et ennemis connus, d'après la vue du Joueur : états, points de vie, TU et munitions de chaque soldat.</summary>
+    private string SquadText()
+    {
+        var lines = new List<string> { "Escouade :" };
+        foreach (KnownUnit unit in DisplayedUnits.Where(unit => unit.Side == Side.Player && unit.Combat is not null))
+        {
+            string marker = unit.Id == Selected ? ">" : " ";
+            if (unit.Condition == UnitCondition.Dead)
+            {
+                lines.Add($"{marker} {unit.Id} : mort");
+                continue;
+            }
+
+            Combatant combat = unit.Combat!;
+            string max = unit.Profile?.Combat is { } profile ? $" / {profile.MaxHitPoints}" : string.Empty;
+            string tu = unit.Resources is { } resources ? $"{resources.Tu} TU" : "— TU";
+            string state = unit.Condition == UnitCondition.ConsciousFit ? string.Empty : $" ({BattleRules.Label(unit.Condition)})";
+            lines.Add($"{marker} {unit.Id} : PV {combat.HitPoints}{max}, {tu}, chargeur {combat.LoadedRounds} (+{combat.SpareMagazines.Count}){state}");
+        }
+
+        List<KnownUnit> enemies = DisplayedUnits.Where(unit => unit.Side == Side.Hostile).ToList();
+        lines.Add(enemies.Count == 0
+            ? "Ennemis connus : aucun"
+            : "Ennemis connus : " + string.Join(", ", enemies.Select(unit =>
+                unit.Condition is UnitCondition.Dead or UnitCondition.Unconscious
+                    ? $"{unit.Id} ({BattleRules.Label(unit.Condition)})"
+                    : $"{unit.Id} ({string.Join(", ", unit.Bases.Select(BattleBoard.BasisLabel))})")));
+        return string.Join("\n", lines);
+    }
+
+    private string CombatLogText() =>
+        "Journal des tirs :\n" + (_combatLog.Count == 0 ? "(aucun tir)" : string.Join("\n", _combatLog.TakeLast(CombatLogLines)));
+
+    // ------------------------------------------------------------------------------------------------
     // Actions du soldat sélectionné (MEC-0007, lot 1T)
     // ------------------------------------------------------------------------------------------------
 
@@ -1185,6 +1683,7 @@ public partial class BattleScene : Node2D
         if (ActingUnit() is UnitId)
         {
             Orienting = true;
+            _firing = false;
             _ui.ResetEventView();
             Refresh();
         }
@@ -1239,6 +1738,7 @@ public partial class BattleScene : Node2D
     private void Act(UnitActionResult result)
     {
         Orienting = false;
+        _firing = false;
         Trace = [];
         ClearEvents();
         LastAction = result;
@@ -1316,13 +1816,14 @@ public partial class BattleScene : Node2D
 
     /// <summary>
     /// Efface le bandeau d'événements et les repères « repérée » : chaque commande repart d'un bandeau vide, replié, qui
-    /// montre de nouveau les événements et non le journal (LOT-1T v1.1, §6).
+    /// montre de nouveau les événements et non le journal (LOT-1T v1.1, §6). Les marques de tir du plateau (LOT-1W) disparaissent aussi.
     /// </summary>
     private void ClearEvents()
     {
         _eventHeadline = string.Empty;
         _eventDetails = string.Empty;
         _spotted.Clear();
+        _shotMarks = [];
         _ui.ResetEventView();
     }
 
@@ -1347,6 +1848,7 @@ public partial class BattleScene : Node2D
     private void Deselect()
     {
         Selected = null;
+        _firing = false;
         Trace = [];
         ClearEvents();
         LastResult = "Aucune unité sélectionnée (clic droit).";
@@ -1370,17 +1872,59 @@ public partial class BattleScene : Node2D
         GridPosition? kept = _pointer is Vector2 now && _hoverPointer is Vector2 before && now.DistanceTo(before) <= RetentionStepPixels
             ? Hovered
             : null;
-        GridPosition? hovered = _pointer is Vector2 pointer ? _board.StablePickAt(DisplayedUnits, View.Map, pointer, kept, Targeting) : null;
+        GridPosition? hovered = _pointer is Vector2 pointer ? _board.StablePickAt(DisplayedUnits, View.Map, pointer, kept, Targeting, _firing) : null;
         _hoverPointer = _pointer;
         if (hovered != Hovered)
         {
             Hovered = hovered;
+            if (_firing)
+            {
+                // L'aperçu du tir suit l'ennemi survolé : le panneau de combat est relu.
+                RefreshCombat();
+            }
+
             QueueRedraw();
         }
     }
 
-    private void AppendVisibleEvents(BattleProgress progress) =>
-        progress.EventsVisibleTo(Side.Player).Select(phaseEvent => phaseEvent.Message).ToList().ForEach(message => AddJournal([message]));
+    /// <summary>
+    /// Journal des événements visibles du Joueur, dans l'ordre du moteur ; les tirs de la phase Hostile
+    /// (<see cref="BattleProgress.Shots"/>) s'y inscrivent juste après l'entrée dans cette phase, où ils ont eu lieu, puis,
+    /// si la bataille s'achève, l'annonce de son issue.
+    /// </summary>
+    private void AppendVisibleEvents(BattleProgress progress)
+    {
+        List<PhaseEvent> events = progress.EventsVisibleTo(Side.Player).ToList();
+        int hostile = events.FindIndex(phaseEvent => phaseEvent.Kind == PhaseEventKind.PhaseEntered && phaseEvent.Side == Side.Hostile);
+        for (int index = 0; index < events.Count; index++)
+        {
+            AddJournal([events[index].Message]);
+            if (index == hostile)
+            {
+                progress.Shots.ToList().ForEach(shot => AddJournal([shot.Message]));
+            }
+        }
+
+        if (hostile < 0)
+        {
+            progress.Shots.ToList().ForEach(shot => AddJournal([shot.Message]));
+        }
+
+        if (progress.Accepted && progress.State.Status == BattleStatus.Ended)
+        {
+            AddJournal([BattleRules.OutcomeMessage(progress.State.Outcome!.Value)]);
+        }
+    }
+
+    /// <summary>Une sélection que le moteur n'accepte plus (unité hors de combat, bataille terminée) est effacée.</summary>
+    private void DropRefusedSelection()
+    {
+        if (Selected is UnitId selected && !BattleRules.CheckSelection(State, selected).Accepted)
+        {
+            Selected = null;
+            _firing = false;
+        }
+    }
 
     /// <summary>Ajoute une entrée au journal : ses lignes, dans l'ordre du moteur ; son message est ces lignes jointes par une espace.</summary>
     private void AddJournal(IReadOnlyList<string> lines)
@@ -1399,6 +1943,7 @@ public partial class BattleScene : Node2D
 
         // Le mode « orienter vers une case » n'existe qu'avec une unité sélectionnée, hors relecture.
         Orienting &= Selected is not null && _replay is null;
+        _firing &= Selected is not null && _replay is null && State.IsCombat && State.Status != BattleStatus.Ended;
         if (Selected is not UnitId walker)
         {
             Zone = null;
@@ -1415,10 +1960,12 @@ public partial class BattleScene : Node2D
 
         _ui.Message.Text = ShownResult;
         bool suspended = State.Status == BattleStatus.Suspended;
+        bool ended = State.Status == BattleStatus.Ended;
         _ui.SetTurn(suspended
             ? $"Tour {State.Turn} — {BattleRules.SuspendedMessage}"
+            : ended ? $"Tour {State.Turn} — Bataille terminée : {(State.Outcome == BattleOutcome.Victory ? "victoire" : "défaite")}"
             : State.ActiveSide == Side.Player ? $"Tour {State.Turn} — Phase du Joueur" : $"Tour {State.Turn} — Phase : {BattleRules.Label(State.ActiveSide)}",
-            suspended);
+            suspended || State.Outcome == BattleOutcome.Defeat);
         RefreshBanner();
         if (_replay is { } replay)
         {
@@ -1437,10 +1984,10 @@ public partial class BattleScene : Node2D
 
         var hud = new StringBuilder();
         hud.Append("Bastion — scène de bataille (MEC-0006, tranches I1 à I3 ; MEC-0007)\n");
-        hud.Append($"Scénario : {BattleScenarios.Title(Scenario)} (touche {Scenario})\n");
+        hud.Append($"Scénario : {BattleScenarios.Title(Scenario)} (touche {BattleScenarios.KeyName(Scenario)})\n");
         hud.Append($"Tour : {State.Turn}\n");
-        hud.Append($"Phase : {(State.Status == BattleStatus.Suspended ? "aucune" : BattleRules.Label(State.ActiveSide))}\n");
-        hud.Append($"Statut : {StatusText(State.Status)}\n\n");
+        hud.Append($"Phase : {(State.Status is BattleStatus.Suspended or BattleStatus.Ended ? "aucune" : BattleRules.Label(State.ActiveSide))}\n");
+        hud.Append($"Statut : {StatusText(State)}\n\n");
         if (Selected is UnitId selected && DisplayedUnits.FirstOrDefault(unit => unit.Id == selected) is { Resources: { } resources } unit)
         {
             hud.Append($"Unité sélectionnée : {unit.Id}\n");
@@ -1472,15 +2019,24 @@ public partial class BattleScene : Node2D
         hud.Append("8 : bataille de marche\n");
         hud.Append("9 : bataille à unités cachées\n");
         hud.Append("0 : observation tactique\n");
+        hud.Append("A : scénario de combat (MEC-0008)\n");
         hud.Append("D / G / C : mettre le soldat sélectionné debout, à genou, couché\n");
         hud.Append("Z / X : pivoter le soldat sélectionné à gauche, à droite\n");
         hud.Append("F : orienter le soldat sélectionné vers une case (puis clic gauche ; Échap ou clic droit : annuler)\n");
+        if (State.IsCombat)
+        {
+            hud.Append("S : mode tir (clic gauche sur un ennemi connu : tirer ; S, Échap ou clic droit : quitter)\n");
+            hud.Append("I / V : tir instantané / visé\n");
+            hud.Append("L : recharger le soldat sélectionné\n");
+        }
+
         hud.Append("Échap : retour au prototype");
         _ui.Hud.Text = hud.ToString();
         _ui.ConsultedView.Text = ConsultedText();
 
         _ui.Journal.Text = "Journal du Joueur (événements visibles) :\n" + string.Join("\n", _journalLines.TakeLast(JournalLines).SelectMany(lines => lines));
         _ui.ShowHistory(_journalLines);
+        RefreshCombat();
         UpdateHover();
         QueueRedraw();
     }
@@ -1509,7 +2065,9 @@ public partial class BattleScene : Node2D
             _ui.ShowInvite("Aucune unité sélectionnée", "Clic gauche sur une unité du Joueur (jaune) pour la sélectionner.");
         }
 
-        _ui.ShowActions(ActionsOf(Selected is UnitId chosen ? DisplayedUnits.FirstOrDefault(unit => unit.Id == chosen) : null));
+        _ui.ShowActions(State.Status == BattleStatus.Ended
+            ? null
+            : ActionsOf(Selected is UnitId chosen ? DisplayedUnits.FirstOrDefault(unit => unit.Id == chosen) : null));
         _ui.ShowOrienting(Orienting);
     }
 
@@ -1588,12 +2146,13 @@ public partial class BattleScene : Node2D
         return accepted.Length == 0 ? "aucun" : string.Join(" → ", accepted);
     }
 
-    private static string StatusText(BattleStatus status) => status switch
+    private static string StatusText(BattleState state) => state.Status switch
     {
         BattleStatus.Created => "créée, non commencée",
         BattleStatus.AwaitingPlayer => "en attente des ordres du Joueur",
         BattleStatus.Suspended => BattleRules.SuspendedMessage,
-        _ => status.ToString(),
+        BattleStatus.Ended => state.Outcome is BattleOutcome outcome ? $"terminée. {BattleRules.OutcomeMessage(outcome)}" : "terminée",
+        _ => state.Status.ToString(),
     };
 }
 

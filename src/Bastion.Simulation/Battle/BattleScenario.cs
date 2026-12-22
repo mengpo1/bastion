@@ -17,6 +17,10 @@ public sealed record UnitResources(int MaxTu, int TuRecovery, int MaxEnergy, int
 /// <see cref="UnitBody.ForwardOffsetMm"/> le long de sa face (couché : tête sur la case, corps vers l'arrière) ; les huit
 /// orientations sont admises pour toute posture et tout état (1P-Q3).
 /// </summary>
+/// <param name="Combat">
+/// Caractéristiques, santé et munitions de l'unité (<c>MEC-0008</c>), dans un scénario de combat seulement ; son profil
+/// doit alors porter des données de combat (<see cref="UnitProfile.Combat"/>).
+/// </param>
 /// <param name="Profile">
 /// Profil de son type (MEC-0007) : volumes et yeux par posture, champ de vision, portée, coûts de rotation et de
 /// posture. Facultatif : sans profil, l'unité ne voit rien et ne peut ni changer de posture ni tourner sur place, comme
@@ -32,7 +36,8 @@ public sealed record BattleUnitSetup(
     Direction Orientation,
     UnitBody Body,
     UnitResources Resources,
-    UnitProfile? Profile = null);
+    UnitProfile? Profile = null,
+    Combatant? Combat = null);
 
 /// <summary>
 /// Relations entre les camps (QO-14) : un libellé non vide par paire, conservé sans interprétation ni modification
@@ -64,10 +69,16 @@ public sealed record UnknownFixedTerrain(Side Observer, GridPosition Cell, Direc
 /// Avec ou sans barème, des unités non-Joueur peuvent rester cachées au Joueur (1P-Q6 b, B-7) : la garde d'incrément de
 /// la tranche I2, qui imposait de les déclarer toutes, est supprimée en I3 (LOT-1S, mandat §4).
 /// </param>
+/// <param name="Combat">
+/// Réglages de combat (<c>MEC-0008</c>) : leur présence fait du scénario un scénario de combat, où s'appliquent les règles
+/// de T1 (tir, dégâts et mort, révélation du tireur, expiration des connaissances déclarées, Hostiles postés, issue). Sans
+/// réglages, le scénario conserve les comportements de <c>MEC-0006</c>, <c>MEC-0007</c> et <c>MEC-0009</c>.
+/// </param>
 public sealed record BattleScenario(
     TacticalMap Map,
     IReadOnlyList<BattleUnitSetup> Units,
     SideRelations Relations,
     IReadOnlyList<DeclaredKnowledge> DeclaredKnowledge,
     IReadOnlyList<UnknownFixedTerrain> UnknownFixedTerrain,
-    MovementRules? MovementRules = null);
+    MovementRules? MovementRules = null,
+    CombatSettings? Combat = null);

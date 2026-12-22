@@ -21,6 +21,10 @@ namespace Bastion.Client;
 /// <paramref name="Preview"/> : aperçu de l'ordre de marche vers la case survolée (LOT-1U, tranche U1, M9-C07), tel que
 /// <see cref="BattleRules.PreviewWalk"/> le rend ; <c>null</c> hors de la zone atteignable, pendant une relecture, en mode
 /// « orienter vers une case » et sans unité sélectionnée. Le plateau l'affiche, sans en recalculer aucune valeur.
+/// <paramref name="Shooting"/> : mode tir actif (<c>MEC-0008</c>, LOT-1W) ; la silhouette d'un ennemi connu y est prioritaire
+/// (M8-C03) et le curseur prend la teinte du tir. <paramref name="Aim"/> : aperçu du tir sur l'ennemi survolé, tel que
+/// <see cref="BattleRules.PreviewShot"/> le rend ; <c>null</c> sans mode tir ou sans ennemi survolé. <paramref name="Shots"/> :
+/// tirs restitués de la dernière commande, du Joueur ou de la phase Hostile ; vide par défaut. Rien n'y est calculé.
 /// </summary>
 internal sealed record BoardFrame(
     SideView View,
@@ -39,7 +43,31 @@ internal sealed record BoardFrame(
     bool TrueHeights = false,
     IReadOnlyCollection<UnitId>? Spotted = null,
     OrientMark? Orient = null,
-    WalkPreview? Preview = null);
+    WalkPreview? Preview = null,
+    bool Shooting = false,
+    AimMark? Aim = null,
+    IReadOnlyList<ShotMark>? Shots = null);
+
+/// <summary>Issue d'un tir restitué : manqué, touché, ou touché et mortel.</summary>
+internal enum ShotKind
+{
+    Miss,
+    Hit,
+    Kill,
+}
+
+/// <summary>
+/// Tir restitué sur le plateau (LOT-1W) : trait du tireur à la cible, marque d'issue sur la cible, et son texte, tels que le
+/// moteur les a rendus (<see cref="ShotResult"/>, <see cref="ShotReport"/>). <paramref name="ByPlayer"/> distingue le
+/// tir du Joueur (jaune) d'un tir Hostile (cramoisi). Effet provisoire, sans règle : il disparaît à la commande suivante.
+/// </summary>
+internal sealed record ShotMark(UnitId Shooter, UnitId Target, ShotKind Kind, string Text, bool ByPlayer);
+
+/// <summary>
+/// Aperçu d'un tir pour le dessin (mode tir, LOT-1W) : tireur, cible, tir exécutable ou non, et lignes du cartouche, toutes
+/// lues dans <see cref="ShotPreview"/>.
+/// </summary>
+internal sealed record AimMark(UnitId Shooter, UnitId Target, bool Valid, IReadOnlyList<string> Lines);
 
 /// <summary>
 /// Volume final prévu d'un couché qui rampe, relevé au dessin (U2) : <paramref name="CenterMm"/>, centre du volume ;
@@ -208,6 +236,15 @@ internal sealed class BattleBoard
     /// </summary>
     internal static readonly Color PreviewColor = new(0.82f, 0.90f, 1f);
 
+    /// <summary>Teinte du mode tir (LOT-1W) : curseur, trait et cartouche de l'aperçu d'un tir exécutable.</summary>
+    internal static readonly Color AimColor = new(1f, 0.55f, 0.15f);
+
+    /// <summary>Teinte d'un tir refusé par le moteur (aperçu) et d'un tir manqué.</summary>
+    internal static readonly Color MissColor = new(0.72f, 0.76f, 0.82f);
+
+    /// <summary>Teinte d'un tir au but.</summary>
+    internal static readonly Color HitColor = new(1f, 0.30f, 0.12f);
+
     private static readonly Color PlayerOutline = new(0.22f, 0.19f, 0.05f); // COULEUR_PION_CONTOUR
     private static readonly Color HostileOutline = new(0.30f, 0.04f, 0.14f); // COULEUR_ADVERSAIRE_CONTOUR
     private static readonly Color NeutralOutline = new(0.05f, 0.14f, 0.28f);
@@ -337,6 +374,127 @@ internal sealed class BattleBoard
     /// sa base à sa pointe (vecteur unité), et orientation qu'elle figure ; <c>null</c> sans aperçu.
     /// </summary>
     internal (Direction Facing, Vector2 Arrow)? LastPreviewArrow { get; private set; }
+
+    /// <summary>Point de la silhouette d'une unité où un tir s'ancre : sa poitrine, aux trois quarts de sa hauteur, à l'aplomb du centre de son volume.</summary>
+    private Vector2 ChestOf(KnownUnit unit) => Projection.Project(BodyCenterMm(unit), TopMm(unit) * 0.75f);
+
+    /// <summary>Tirs restitués de la dernière commande (LOT-1W) : relevé du dernier dessin, pour le contrôle fumée.</summary>
+    internal IReadOnlyList<(UnitId Shooter, UnitId Target, ShotKind Kind, Vector2 From, Vector2 To)> LastShots => _shots;
+
+    private readonly List<(UnitId Shooter, UnitId Target, ShotKind Kind, Vector2 From, Vector2 To)> _shots = [];
+
+    /// <summary>Aperçu du tir peint au dernier dessin (tireur, cible, tir exécutable, lignes), ou <c>null</c> : relevé pour le contrôle fumée.</summary>
+    internal (UnitId Shooter, UnitId Target, bool Valid, string Text)? LastAim { get; private set; }
+
+    /// <summary>
+    /// Tirs de la dernière commande, restitués de façon provisoire et sobre : un trait du tireur à la cible, jaune pour le
+    /// Joueur et cramoisi pour un Hostile, cerné d'encre ; sur la cible, une étoile rouge-orangé pour un coup au but, un
+    /// anneau gris barré pour un tir manqué ; au-dessus, le texte du moteur (« touché, 12 »). Un tir mortel ajoute « mort » ;
+    /// le corps couché est celui que la vue du Joueur dessine déjà. Un tireur ou une cible qui n'est pas dans la vue du Joueur
+    /// n'est pas dessiné : aucune position n'est devinée. Aucune règle ni aucun résultat n'est calculé ici.
+    /// </summary>
+    private void PaintShots(CanvasItem canvas, Font font, BoardFrame frame)
+    {
+        _shots.Clear();
+        var stacked = new Dictionary<UnitId, int>();
+        foreach (ShotMark mark in frame.Shots ?? [])
+        {
+            if (frame.Units.FirstOrDefault(unit => unit.Id == mark.Shooter) is not { } shooter
+                || frame.Units.FirstOrDefault(unit => unit.Id == mark.Target) is not { } target)
+            {
+                continue;
+            }
+
+            Vector2 from = ChestOf(shooter);
+            Vector2 to = ChestOf(target);
+            float width = Mathf.Max(3f, Projection.CellPixels * 0.04f);
+            Color line = mark.ByPlayer ? PlayerColor : HostileColor;
+            canvas.DrawLine(from, to, InkColor, width + 4f, antialiased: true);
+            canvas.DrawLine(from, to, line, width, antialiased: true);
+            canvas.DrawCircle(from, width * 1.6f, InkColor);
+            canvas.DrawCircle(from, width * 1.1f, line);
+            float radius = Mathf.Max(11f, Projection.CellPixels * 0.18f);
+            if (mark.Kind == ShotKind.Miss)
+            {
+                canvas.DrawArc(to, radius, 0f, Mathf.Tau, 24, InkColor, 6f, antialiased: true);
+                canvas.DrawArc(to, radius, 0f, Mathf.Tau, 24, MissColor, 3f, antialiased: true);
+                foreach (float sign in new[] { -1f, 1f })
+                {
+                    Vector2 a = to + (new Vector2(-1f, -sign) * radius * 0.6f);
+                    Vector2 b = to + (new Vector2(1f, sign) * radius * 0.6f);
+                    canvas.DrawLine(a, b, InkColor, 6f, antialiased: true);
+                    canvas.DrawLine(a, b, MissColor, 3f, antialiased: true);
+                }
+            }
+            else
+            {
+                Vector2[] star = Enumerable.Range(0, 16)
+                    .Select(index => to + (Vector2.FromAngle((index * Mathf.Tau / 16f) - (Mathf.Pi / 2f)) * (index % 2 == 0 ? radius * 1.25f : radius * 0.55f)))
+                    .ToArray();
+                canvas.DrawColoredPolygon(star, HitColor);
+                canvas.DrawPolyline([.. star, star[0]], InkColor, 2.5f, antialiased: true);
+            }
+
+            // Texte du moteur à droite de la marque, sans largeur imposée ; plusieurs tirs sur une même cible s'empilent.
+            int rank = stacked.GetValueOrDefault(mark.Target);
+            stacked[mark.Target] = rank + 1;
+            int size = LabelFontSize + 2;
+            Vector2 textStart = to + new Vector2(radius + 8f, (rank * (size + 6f)) + 5f);
+            Color textColor = mark.Kind == ShotKind.Miss ? MissColor : HitColor;
+            canvas.DrawStringOutline(font, textStart, mark.Text, HorizontalAlignment.Left, -1f, size, 4, InkColor);
+            canvas.DrawString(font, textStart, mark.Text, HorizontalAlignment.Left, -1f, size, textColor);
+            _shots.Add((mark.Shooter, mark.Target, mark.Kind, from, to));
+        }
+    }
+
+    /// <summary>
+    /// Aperçu du tir sur l'ennemi survolé, en mode tir (LOT-1W) : trait pointillé du tireur à la cible, orange si le moteur
+    /// exécuterait le tir, gris sinon, et cartouche de la cible (chance, exposition, coût, ou refus), toutes valeurs lues dans
+    /// <see cref="AimMark"/>, donc dans <see cref="ShotPreview"/>.
+    /// </summary>
+    private void PaintAim(CanvasItem canvas, Font font, BoardFrame frame)
+    {
+        LastAim = null;
+        if (frame.Aim is not { } aim
+            || frame.Units.FirstOrDefault(unit => unit.Id == aim.Shooter) is not { } shooter
+            || frame.Units.FirstOrDefault(unit => unit.Id == aim.Target) is not { } target)
+        {
+            return;
+        }
+
+        Color color = aim.Valid ? AimColor : MissColor;
+        Vector2 from = ChestOf(shooter);
+        Vector2 to = ChestOf(target);
+        float width = Mathf.Max(2.5f, Projection.CellPixels * 0.03f);
+        canvas.DrawDashedLine(from, to, InkColor, width + 3f, width * 3f);
+        canvas.DrawDashedLine(from, to, color, width, width * 3f);
+
+        const float Padding = 5f;
+        const float LineHeight = 20f;
+        float textWidth = aim.Lines.Max(text => font.GetStringSize(text, HorizontalAlignment.Left, -1f, CursorTagFontSize + 1).X);
+        var size = new Vector2(textWidth + (2f * Padding), (aim.Lines.Count * LineHeight) + (2f * Padding));
+        Vector2 areaEnd = frame.AreaPosition + frame.AreaSize;
+
+        // Sous le losange de la case de la cible et sous le cartouche des coordonnées, comme celui de l'aperçu d'une marche ;
+        // au-dessus du losange si la place manque en bas.
+        Vector2[] diamond = CellPolygon(target.Position, 0f);
+        Vector2 bottom = diamond.OrderByDescending(corner => corner.Y).First();
+        float tagHeight = font.GetStringSize(target.Position.ToString(), HorizontalAlignment.Left, -1f, CursorTagFontSize).Y + (2f * Padding);
+        float below = bottom.Y + 6f + tagHeight + 4f;
+        float above = diamond.Min(corner => corner.Y) - size.Y - 6f;
+        var anchor = new Vector2(
+            Mathf.Clamp(bottom.X - (size.X / 2f), frame.AreaPosition.X, Mathf.Max(frame.AreaPosition.X, areaEnd.X - size.X)),
+            Mathf.Clamp(below + size.Y <= areaEnd.Y ? below : above, frame.AreaPosition.Y, Mathf.Max(frame.AreaPosition.Y, areaEnd.Y - size.Y)));
+        canvas.DrawRect(new Rect2(anchor, size), new Color(0f, 0f, 0f, 0.88f));
+        canvas.DrawRect(new Rect2(anchor, size), color, filled: false, width: 1.5f);
+        for (int index = 0; index < aim.Lines.Count; index++)
+        {
+            canvas.DrawString(font, anchor + new Vector2(Padding, Padding + font.GetAscent(CursorTagFontSize + 1) + (index * LineHeight)), aim.Lines[index],
+                HorizontalAlignment.Left, -1f, CursorTagFontSize + 1, index == 0 ? color : TextColor);
+        }
+
+        LastAim = (aim.Shooter, aim.Target, aim.Valid, string.Join("\n", aim.Lines));
+    }
 
     /// <summary>
     /// Volume final prévu d'un couché qui rampe (U2), tel que le dernier <see cref="Draw"/> l'a peint : centre du volume
@@ -517,15 +675,16 @@ internal sealed class BattleBoard
     /// couvrent entièrement se vise en tournant la vue, ou en mode terrain. En mode terrain (<paramref name="mode"/>),
     /// aucune silhouette ne compte : c'est toujours la case du sol sous le point, ou <c>null</c> hors de la carte.
     /// </summary>
-    internal GridPosition? PickAt(IReadOnlyList<KnownUnit> units, TacticalMap map, Vector2 screen, TargetingMode mode) =>
-        TargetAt(units, map, screen, mode).Cell;
+    internal GridPosition? PickAt(IReadOnlyList<KnownUnit> units, TacticalMap map, Vector2 screen, TargetingMode mode, bool shooting = false) =>
+        TargetAt(units, map, screen, mode, shooting).Cell;
 
     /// <summary>
     /// Cible de <see cref="PickAt"/> et unité dont la silhouette la retient : <c>null</c> quand c'est le sol (ou hors de
     /// la carte), donc toujours en mode terrain.
     /// </summary>
-    internal (GridPosition? Cell, KnownUnit? Unit) TargetAt(IReadOnlyList<KnownUnit> units, TacticalMap map, Vector2 screen, TargetingMode mode) =>
-        TargetAmong(Silhouettes(units, mode), map, screen);
+    internal (GridPosition? Cell, KnownUnit? Unit) TargetAt(
+        IReadOnlyList<KnownUnit> units, TacticalMap map, Vector2 screen, TargetingMode mode, bool shooting = false) =>
+        TargetAmong(Silhouettes(units, mode, shooting), map, screen);
 
     /// <summary>
     /// Case survolée et visée par le clic, avec une tolérance de <see cref="RetentionPixels"/> pixels au-dessus du sol nu
@@ -541,9 +700,10 @@ internal sealed class BattleBoard
     /// joue aucun rôle. En mode terrain (<paramref name="mode"/>), aucune silhouette ne compte, ni au point ni autour : la
     /// case est celle du sol, et la tolérance s'applique partout, comme au-dessus du sol nu.
     /// </summary>
-    internal GridPosition? StablePickAt(IReadOnlyList<KnownUnit> units, TacticalMap map, Vector2 screen, GridPosition? kept, TargetingMode mode)
+    internal GridPosition? StablePickAt(
+        IReadOnlyList<KnownUnit> units, TacticalMap map, Vector2 screen, GridPosition? kept, TargetingMode mode, bool shooting = false)
     {
-        List<(KnownUnit Unit, Vector2[] Hull, (int, float, int, int) Key)> silhouettes = Silhouettes(units, mode);
+        List<(KnownUnit Unit, Vector2[] Hull, (int, float, int, int) Key)> silhouettes = Silhouettes(units, mode, shooting);
         (GridPosition? strict, KnownUnit? strictUnit) = TargetAmong(silhouettes, map, screen);
         if (kept is not GridPosition keep || strict == keep || strictUnit is not null)
         {
@@ -567,10 +727,12 @@ internal sealed class BattleBoard
     /// Silhouettes pointables : en mode normal, celle de chaque unité dessinée, avec sa clé de priorité (priorité M2,
     /// profondeur, rang, ordre de la vue) ; en mode terrain, aucune, sans même lire les unités.
     /// </summary>
-    private List<(KnownUnit Unit, Vector2[] Hull, (int, float, int, int) Key)> Silhouettes(IReadOnlyList<KnownUnit> units, TargetingMode mode) =>
+    private List<(KnownUnit Unit, Vector2[] Hull, (int, float, int, int) Key)> Silhouettes(
+        IReadOnlyList<KnownUnit> units, TargetingMode mode, bool shooting = false) =>
         mode == TargetingMode.Terrain
             ? []
-            : units.Select((unit, index) => (unit, Silhouette(unit), (ClickPriority(unit), Projection.Depth(BodyCenterMm(unit)), (int)UnitRank(unit), index)))
+            : units.Select((unit, index) => (unit, Silhouette(unit),
+                (ClickPriority(unit, shooting), Projection.Depth(BodyCenterMm(unit)), (int)UnitRank(unit), index)))
                 .ToList();
 
     private (GridPosition? Cell, KnownUnit? Unit) TargetAmong(List<(KnownUnit Unit, Vector2[] Hull, (int, float, int, int) Key)> silhouettes,
@@ -890,6 +1052,8 @@ internal sealed class BattleBoard
         LastOrientPreview = frame.Orient is { } orient ? PaintOrientArrow(canvas, frame, orient) : null;
         LastCursorText = frame.Hovered is GridPosition tagged ? DrawCursorTag(canvas, font, frame, tagged) : string.Empty;
         PaintPreview(canvas, font, frame);
+        PaintShots(canvas, font, frame);
+        PaintAim(canvas, font, frame);
         LastDetail = frame.Hovered is GridPosition detailed ? DrawDetail(canvas, font, frame, detailed) : string.Empty;
 
         // 5. Rose des vents, dans le coin bas gauche du plateau ; mention du scénario, discrète, en haut à droite ; dessous,
@@ -933,7 +1097,7 @@ internal sealed class BattleBoard
     /// Teinte du curseur de la case ciblée : celle du mode « orienter vers une case » quand il est actif, sinon la teinte
     /// du curseur.
     /// </summary>
-    private static Color CursorColor(BoardFrame frame) => frame.Orient is null ? HoverColor : OrientColor;
+    private static Color CursorColor(BoardFrame frame) => frame.Orient is not null ? OrientColor : frame.Shooting ? AimColor : HoverColor;
 
     /// <summary>
     /// Flèche de l'orientation visée en mode « orienter vers une case » (LOT-1T v1.1, §5) : tracée au sol, du centre de la
@@ -1176,9 +1340,13 @@ internal sealed class BattleBoard
     /// Priorité d'une silhouette au clic et au survol (décision M2, option B, règle à trois niveaux) : 2 pour un soldat du
     /// Joueur ni mort ni inconscient, comme avant la décision M2, qui l'emporte sur toute autre unité, même dessinée devant
     /// lui ; 1 pour toute autre unité peinte, quels que soient son camp, son état et sa posture, corps compris, qui
-    /// l'emporte sur le terrain situé derrière elle. Le sol, sans silhouette, vient en dernier.
+    /// l'emporte sur le terrain situé derrière elle. Le sol, sans silhouette, vient en dernier. En mode tir
+    /// (<paramref name="shooting"/>, <c>MEC-0008</c> M8-C03, LOT-1W), la silhouette d'un ennemi connu (Hostile, ni mort ni
+    /// inconscient) est prioritaire (3) : elle l'emporte sur toute autre, même dessinée devant elle. Hors du mode tir, la règle
+    /// à trois niveaux est inchangée.
     /// </summary>
-    private static int ClickPriority(KnownUnit unit) => unit.Side == Side.Player && !IsBody(unit) ? 2 : 1;
+    private static int ClickPriority(KnownUnit unit, bool shooting = false) =>
+        shooting && unit.Side == Side.Hostile && !IsBody(unit) ? 3 : unit.Side == Side.Player && !IsBody(unit) ? 2 : 1;
 
     /// <summary>
     /// Centre du volume d'une unité au sol (ancrage du couché, décision du propriétaire du 12 décembre 2026), tel que le
@@ -1635,7 +1803,7 @@ internal sealed class BattleBoard
 
     /// <summary>
     /// Source de la connaissance d'une unité d'un autre camp, telle que la vue du Joueur la donne (M6-C14, M7-C09) :
-    /// « Source : déclarée », « blocage », « contact », « vue », ou plusieurs, dans l'ordre de la vue ; « rencontre »
+    /// « Source : déclarée », « blocage », « contact », « vue », « tir » (révélation par un tir, LOT-1W), ou plusieurs, dans l'ordre de la vue ; « rencontre »
     /// pendant le pas rejoué où l'unité est rencontrée. Chaîne vide pour une unité du Joueur.
     /// </summary>
     internal static string SourceText(KnownUnit unit) =>
@@ -1648,6 +1816,7 @@ internal sealed class BattleBoard
         KnowledgeBasis.Contact => "contact",
         KnowledgeBasis.Encounter => "rencontre",
         KnowledgeBasis.Sight => "vue",
+        KnowledgeBasis.Shot => "tir",
         _ => "propre",
     };
 
