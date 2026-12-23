@@ -159,13 +159,15 @@ public class CombatHostileAcceptanceTests
 
     /// <summary>
     /// Rechargement (M8-C10) : (a) chargeur vidé en cours d'activation : tir (24), rechargement (12), puis plus aucun tir, qui
-    /// entamerait la réserve de 15 TU (M8-C22) ; vide au départ : rechargement (12), puis tir (24) ; (b) vide
+    /// entamerait la réserve de 15 TU (M8-C22) ; avec 75 TU, tir, rechargement, tir ; vide au départ : rechargement (12), puis tir
+    /// (24) ; (b) vide
     /// sans réserve : aucune action ; (c) sans cible, chargeur partiel et réserve plus pleine : rechargement en fin
     /// d'activation ; (d) après un tir, 27 TU restantes : rechargement en fin d'activation, réserve gardée ; (e) réserve moins pleine :
     /// aucun rechargement. Sans ennemi connu (c, e), H1 tourne le dos à P1 et ne le connaît pas.
     /// </summary>
     [Theory]
     [InlineData("a", 1, new[] { 10 }, 60, true, 1, 10, new int[0], 24)]
+    [InlineData("a, 75 TU", 1, new[] { 10 }, 75, true, 2, 9, new int[0], 15)]
     [InlineData("a, vide au départ", 0, new[] { 10 }, 60, true, 1, 9, new int[0], 24)]
     [InlineData("b", 0, new int[0], 60, true, 0, 0, new int[0], 60)]
     [InlineData("c", 5, new[] { 10 }, 60, false, 0, 10, new[] { 5 }, 48)]
@@ -178,7 +180,9 @@ public class CombatHostileAcceptanceTests
         BattleState state = Scripted(Start(Scenario(Open(14, 5),
             [
                 Fighter("P1", Side.Player, 1, 2, Direction.E, tu: 0),
-                Fighter("H1", Side.Hostile, 9, 2, knowsPlayer ? Direction.W : Direction.E, loaded: loaded, spares: spares, tu: tu),
+                Fighter("H1", Side.Hostile, 9, 2, knowsPlayer ? Direction.W : Direction.E, loaded: loaded, spares: spares)
+                    with
+                { Resources = new UnitResources(Math.Max(60, tu), 0, 100, 0, tu, 100) },
             ],
             knowsPlayer ? [Declare(Side.Hostile, "P1")] : [])), 100, 100);
         Assert.Equal(knowsPlayer, Bases(state, Side.Hostile, "P1") is not null);

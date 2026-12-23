@@ -57,8 +57,9 @@ public class CombatScenarioTests(ITestOutputHelper output)
         public bool IsKnownToPlayer(string id) => State.ViewOf(Side.Player).Units.Any(unit => unit.Id == Id(id));
 
         /// <summary>
-        /// Marche vers la case, en reprenant l'ordre après chaque interruption (nouvel ennemi repéré, ou riposte, M8-C21) ; les
-        /// ripostes éventuelles sont manquées. Rend le nombre de ripostes essuyées.
+        /// Marche vers la case, en reprenant l'ordre après chaque interruption (nouvel ennemi repéré, ou riposte, M8-C20) ; les
+        /// ripostes éventuelles sont manquées, et le flux de tirages d'avant l'ordre est rétabli. Rend le nombre de ripostes
+        /// essuyées.
         /// </summary>
         public int Walk(string id, int column, int row)
         {
@@ -81,7 +82,10 @@ public class CombatScenarioTests(ITestOutputHelper output)
             return ripostes;
         }
 
-        /// <summary>Changement de posture ; les ripostes éventuelles (M8-C18) sont manquées, sauf tirages donnés.</summary>
+        /// <summary>
+        /// Changement de posture ; les ripostes éventuelles (M8-C18) sont manquées, sauf tirages donnés, et le flux de tirages
+        /// d'avant l'ordre est rétabli.
+        /// </summary>
         public UnitActionResult Posture(string id, Posture posture, params int[] draws)
         {
             RandomStream before = State.Combat!.Random;

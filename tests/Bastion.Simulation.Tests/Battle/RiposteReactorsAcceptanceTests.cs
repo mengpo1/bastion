@@ -64,6 +64,28 @@ public class RiposteReactorsAcceptanceTests
     }
 
     /// <summary>
+    /// Condition 1 seule en cause : H2, tourné vers P1 et avec tous ses TU, est à 15 cases, au-delà de sa vue (12 cases) mais
+    /// à portée ; P1 est connu de son camp par la vue de H1, sans TU. Le tir instantané de H2 est planifiable, sans rotation
+    /// et à chance non nulle ; il ne voit pas P1 lui-même : aucune riposte. Jumeau : H2 à vue longue riposte.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Condition1_APlannableShotIsNotEnough_WithoutTheReactorsOwnSight(bool farSighted)
+    {
+        BattleState state = AllMiss(Field(
+            P1(),
+            H1(tu: 0),
+            Fighter("H2", Side.Hostile, 17, 5, Direction.W, profile: farSighted ? FarSighted : null)));
+        Assert.Equal("Sight", Bases(state, Side.Hostile, "P1"));
+        ShotPlanning.Outcome plan = ShotPlanning.Plan(state, state.Units.Single(unit => unit.Id == Id("H2")), Id("P1"), FireMode.Snap);
+        Assert.Equal(ShotRefusal.None, plan.Refusal);
+        Assert.Equal(0, plan.Plan!.RotationEighths);
+        Assert.True(plan.Plan.Chance > 0);
+        Assert.Equal(farSighted ? "R:H2>P1" : string.Empty, Text(Reload(state).Ripostes.Shots));
+    }
+
+    /// <summary>
     /// Condition 1, contact : deux volumes de 1 500 mm de côté, dans deux cases voisines, se touchent. H1, dos tourné, connaît
     /// P1 par ce seul contact et ne riposte pas.
     /// </summary>

@@ -62,6 +62,21 @@ public class RiposteHostilePhaseAcceptanceTests
     }
 
     /// <summary>
+    /// Le rechargement de fin d'activation d'un chargeur entamé (H1, dos tourné, 27 TU, réserve de 15 gardée) déclenche lui
+    /// aussi la riposte de P1. Jumeau : à 26 TU, H1 ne recharge pas et P1 ne riposte pas.
+    /// </summary>
+    [Theory]
+    [InlineData(27, "R:P1>H1", 15, 10)]
+    [InlineData(26, "", 26, 5)]
+    public void Soldiers_AnswerAHostileReload_AtTheEndOfItsActivation(int tu, string expected, int tuAfter, int rounds)
+    {
+        BattleProgress progress = End(Field(P1(), H1(Direction.E, tu: tu, loaded: 5)));
+        Assert.Equal(expected, Text(progress.Shots));
+        KnownUnit h1 = Own(progress.State, "H1");
+        Assert.Equal((tuAfter, rounds), (h1.Resources!.Tu, h1.Combat!.LoadedRounds));
+    }
+
+    /// <summary>
     /// Un Hostile tué par une riposte cesse d'agir : H1 avait encore les TU d'un tir ; H2 joue ensuite son activation.
     /// </summary>
     [Fact]
