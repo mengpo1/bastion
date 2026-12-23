@@ -8,7 +8,24 @@ T1b et son correctif R1 sont dans `main` par la PR nº 53. La réception manuell
 
 ## Réception manuelle
 
-Déclaration du propriétaire du 23 décembre 2026 (20:46:49 UTC), sur le commit `c736e0f` : « 12/12 conformes, aucune observation. » Elle n'est pas reproduite de façon indépendante. Le détail des douze points n'est pas joint au message ; la grille du guide `LOT-1W-T1B-RECEPTION.md` regroupe les situations en sept lignes.
+Déclaration du propriétaire du 23 décembre 2026 (20:46:49 UTC), sur le commit `c736e0f` : « 12/12 conformes, aucune observation. » Elle n'est pas reproduite de façon indépendante. Grille de réception du commit `c736e0f`, transmise par le propriétaire le même jour (21:10:38 UTC) : « tous conformes, aucune observation ».
+
+| Réf. | Résultat | Observation |
+|---|---|---|
+| N1 | conforme | aucune |
+| N2a | conforme | aucune |
+| N2b | conforme | aucune |
+| N3 | conforme | aucune |
+| N4a | conforme | aucune |
+| N4b | conforme | aucune |
+| N4c | conforme | aucune |
+| N5 | conforme | aucune |
+| MEM | conforme | aucune |
+| VIS | conforme | aucune |
+| BAN | conforme | aucune |
+| NR | conforme | aucune |
+
+Les références sont celles du propriétaire ; leurs intitulés n'ont pas été fournis. Le guide `LOT-1W-T1B-RECEPTION.md` décrit les situations N1 à N5, sans les subdivisions a, b et c.
 
 Le guide soumettait trois points à ce jugement : le contour en tirets lilas, la lisibilité du message « perdu de vue — mémorisé » et le rappel « Clic ou Échap… » masqué quand le pas porte un événement. Aucun n'a fait l'objet d'une observation : la présentation reste telle quelle (déduit).
 
@@ -43,4 +60,4 @@ Les points 1 et 2 soumis au propriétaire dans `LOT-1W-T1B-EXECUTION.md` sont ai
 
 ## Suite
 
-La fusion de la présente PR demande une autorisation distincte. T4a et les lots suivants restent suspendus.
+La fusion de la présente PR est autorisée par le propriétaire (message de 21:10:38 UTC), après contrôle du SHA et CI verte. T4a et les lots suivants restent suspendus.
