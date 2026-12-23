@@ -128,12 +128,14 @@ internal static class CombatKit
 }
 
 /// <summary>
-/// Oracle indépendant de la chance de toucher (M8-C05) : la valeur exacte
-/// v = (B + M − p · max(0, √n − E)) · k / 18, avec la pente p = h / 2 en points par case, est comparée à des seuils
-/// rationnels sans jamais extraire de racine : √n ≤ q ⇔ q ≥ 0 et n ≤ q². L'arrondi au plus proche, moitié vers le haut,
-/// est l'entier r tel que r − 1/2 ≤ v &lt; r + 1/2, trouvé par dichotomie ; puis bornage entre 0 et 100. Arithmétique en
-/// <see cref="BigInteger"/>, sans virgule flottante. Méthode différente de celle du moteur (encadrement par racine entière
-/// d'une forme linéaire).
+/// Oracle indépendant de la chance de toucher (M8-C05, M8-C15) : la valeur exacte
+/// v = min(B + M + f(√n) − p · max(0, √n − E), 100) · k / 18, avec la pente p = h / 2 en points par case et f le profil de
+/// distance du mode, est comparée à des seuils rationnels sans jamais extraire de racine : la précision brute s'écrit
+/// a + b√n sur chaque segment du profil, et le signe de a + b√n se lit sur ceux de a et de b, puis sur a² et b²n. Avec
+/// k &gt; 0, v ≥ c équivaut à « précision brute ≥ 18c / k et 100 ≥ 18c / k » : la borne à 100 précède l'exposition, sans
+/// arrondi. L'arrondi au plus proche, moitié vers le haut, est l'entier r tel que r − 1/2 ≤ v &lt; r + 1/2, trouvé par
+/// dichotomie ; puis bornage entre 0 et 100. Arithmétique en <see cref="BigInteger"/>, sans virgule flottante. Méthode
+/// différente de celle du moteur (encadrement par racine entière d'une forme linéaire).
 /// </summary>
 internal static class ChanceOracle
 {
@@ -153,35 +155,86 @@ internal static class ChanceOracle
         public int CompareTo(Fraction other) => ((Num * other.Den) - (other.Num * Den)).Sign;
     }
 
-    /// <summary>Valeur avant arrondi strictement inférieure à r − 1/2 ? Sinon v ≥ r − 1/2.</summary>
-    private static bool AtLeast(Fraction precisionTimesK, Fraction slopeTimesK, int effective, long n, Fraction threshold)
+    /// <summary>Profils du fusil de dotation, recopiés de la section 15 de <c>MEC-0008</c>, et non lus dans le moteur.</summary>
+    private static readonly (int Distance, int Modifier)[] SnapProfile = [(3, 15), (6, 0)];
+
+    private static readonly (int Distance, int Modifier)[] AimedProfile = [(3, 25), (6, 0)];
+
+    /// <summary>a + b√n ≥ 0 ?</summary>
+    private static bool IsNonNegative(Fraction a, Fraction b, long n)
     {
-        // v = P − S · max(0, √n − E) avec P = (B + M) k / 18 et S = (h / 2) k / 18.
-        if (n <= (long)effective * effective || slopeTimesK.Num.IsZero)
+        int signA = a.Num.Sign;
+        int signB = n == 0 ? 0 : b.Num.Sign;
+        if (signA >= 0 && signB >= 0)
         {
-            return precisionTimesK.CompareTo(threshold) >= 0;
+            return true;
         }
 
-        // v ≥ c ⇔ S √n ≤ P + S E − c ⇔ √n ≤ q, q = (P + S E − c) / S, S > 0.
-        Fraction q = (precisionTimesK + (slopeTimesK * Fraction.Of(effective, 1)) - threshold) / slopeTimesK;
-        if (q.Num.Sign < 0)
+        if (signA <= 0 && signB <= 0)
         {
             return false;
         }
 
-        return (new BigInteger(n) * q.Den * q.Den).CompareTo(q.Num * q.Num) <= 0;
+        // Signes contraires : le terme positif l'emporte si son carré est au moins égal à celui de l'autre.
+        int squares = (a * a).CompareTo(b * b * Fraction.Of(n, 1));
+        return signA > 0 ? squares >= 0 : squares <= 0;
+    }
+
+    /// <summary>
+    /// Modificateur de profil f(√n) sous la forme (constante, coefficient de √n) : modificateur du premier point en deçà de
+    /// lui, interpolation linéaire entre deux points, zéro au-delà du dernier et pour un profil vide.
+    /// </summary>
+    private static (Fraction Constant, Fraction Root) ProfileAt((int Distance, int Modifier)[] profile, long n)
+    {
+        Fraction zero = Fraction.Of(0, 1);
+        if (profile.Length == 0 || n > (long)profile[^1].Distance * profile[^1].Distance)
+        {
+            return (zero, zero);
+        }
+
+        if (n <= (long)profile[0].Distance * profile[0].Distance)
+        {
+            return (Fraction.Of(profile[0].Modifier, 1), zero);
+        }
+
+        int upper = Array.FindIndex(profile, point => n <= (long)point.Distance * point.Distance);
+        (int fromDistance, int fromModifier) = profile[upper - 1];
+        (int toDistance, int toModifier) = profile[upper];
+        Fraction slope = Fraction.Of(toModifier - fromModifier, toDistance - fromDistance);
+        return (Fraction.Of(fromModifier, 1) - (slope * Fraction.Of(fromDistance, 1)), slope);
     }
 
     /// <summary>
     /// Chance attendue, en pourcentage entier de 0 à 100 : précision de base <paramref name="baseAccuracy"/>, modificateur
     /// du mode <paramref name="modifier"/>, pente <paramref name="lossHalfPoints"/> en demi-points par case, portée efficace
     /// <paramref name="effective"/> en cases, distance √<paramref name="n"/> cases, <paramref name="exposed"/> points
-    /// exposés sur 18.
+    /// exposés sur 18, profil de distance <paramref name="profile"/> (absent : aucun modificateur).
     /// </summary>
-    public static int Expected(int baseAccuracy, int modifier, int lossHalfPoints, int effective, long n, int exposed)
+    public static int Expected(
+        int baseAccuracy, int modifier, int lossHalfPoints, int effective, long n, int exposed, (int Distance, int Modifier)[]? profile = null)
     {
-        Fraction p = Fraction.Of((baseAccuracy + modifier) * (long)exposed, 18);
-        Fraction s = Fraction.Of(lossHalfPoints * (long)exposed, 36);
+        if (exposed == 0)
+        {
+            return 0;
+        }
+
+        // Précision brute = constant + root · √n.
+        (Fraction constant, Fraction root) = ProfileAt(profile ?? [], n);
+        constant += Fraction.Of(baseAccuracy + modifier, 1);
+        if (n > (long)effective * effective)
+        {
+            Fraction slope = Fraction.Of(lossHalfPoints, 2);
+            constant += slope * Fraction.Of(effective, 1);
+            root -= slope;
+        }
+
+        Fraction hundred = Fraction.Of(100, 1);
+        bool AtLeast(Fraction threshold)
+        {
+            Fraction needed = threshold * Fraction.Of(18, exposed);
+            return hundred.CompareTo(needed) >= 0 && IsNonNegative(constant - needed, root, n);
+        }
+
         int low = -100000;
         int high = 100000;
 
@@ -189,7 +242,7 @@ internal static class ChanceOracle
         while (low < high)
         {
             int middle = low + ((high - low + 1) / 2);
-            if (AtLeast(p, s, effective, n, Fraction.Of((2L * middle) - 1, 2)))
+            if (AtLeast(Fraction.Of((2L * middle) - 1, 2)))
             {
                 low = middle;
             }
@@ -202,9 +255,13 @@ internal static class ChanceOracle
         return Math.Clamp(low, 0, 100);
     }
 
-    /// <summary>Chance attendue avec les tables expérimentales de T1 (section 7) et le fusil de dotation.</summary>
+    /// <summary>
+    /// Chance attendue avec les tables expérimentales (section 7), le fusil de dotation et ses profils de distance
+    /// (section 15).
+    /// </summary>
     public static int Experimental(int dexterity, int perception, FireMode mode, long n, int exposed) =>
-        Expected(36 + (8 * dexterity), mode == FireMode.Aimed ? 15 : 0, 9 - perception, 10, n, exposed);
+        Expected(
+            36 + (8 * dexterity), mode == FireMode.Aimed ? 15 : 0, 9 - perception, 10, n, exposed, mode == FireMode.Aimed ? AimedProfile : SnapProfile);
 }
 
 /// <summary>
