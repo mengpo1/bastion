@@ -191,7 +191,7 @@ public sealed class ShotResult
         Remembered = new ValueList<UnitId>(remembered);
     }
 
-    /// <summary>État après l'ordre.</summary>
+    /// <summary>État après l'ordre et les ripostes qu'il a provoquées.</summary>
     public BattleState State { get; }
 
     /// <summary>Planification de l'ordre et contrôles faits sur la connaissance du camp ; mêmes valeurs que l'aperçu.</summary>
@@ -249,6 +249,9 @@ public sealed class ShotResult
     /// </summary>
     public IReadOnlyList<UnitId> Remembered { get; }
 
+    /// <summary>Ripostes provoquées par le tir, après sa résolution (M8-C18) ; les autres propriétés décrivent le tir seul.</summary>
+    public RiposteOutcome Ripostes { get; internal init; } = RiposteOutcome.None;
+
     /// <summary>Vue du Joueur après l'ordre.</summary>
     public SideView View => State.ViewOf(Side.Player);
 
@@ -293,29 +296,121 @@ public sealed class ReloadResult
     /// <summary>Cartouches du chargeur engagé après un rechargement accepté ; <c>null</c> sinon.</summary>
     public int? RoundsAfter { get; }
 
-    /// <summary>Compte rendu, en français.</summary>
-    public string Message => CombatText.Reload(this);
+    /// <summary>Ripostes provoquées par le rechargement (M8-C18).</summary>
+    public RiposteOutcome Ripostes { get; internal init; } = RiposteOutcome.None;
+
+    /// <summary>Compte rendu, puis une phrase par riposte.</summary>
+    public IReadOnlyList<string> Lines => [CombatText.Reload(this), .. Ripostes.Lines];
+
+    /// <summary>Compte rendu complet, en français : <see cref="Lines"/> joint par une espace.</summary>
+    public string Message => string.Join(" ", Lines);
 }
 
 /// <summary>
-/// Tir d'une phase automatique tel que le Joueur le connaît (M8-C09, M6-C16) : un Hostile qui tire sur une unité du
-/// Joueur lui est révélé par ce tir ; le compte rendu ne donne ni sa chance, ni son tirage, ni ses ressources.
+/// Tir d'une phase automatique ou riposte (M8-C19), tel que le Joueur le connaît (M8-C09, M6-C16) : un Hostile qui tire sur
+/// une unité du Joueur lui est révélé par ce tir ; le compte rendu ne donne ni sa chance, ni son tirage, ni ses ressources.
+/// La riposte d'une unité du Joueur donne sa chance, jamais les points de vie de sa cible.
 /// </summary>
 /// <param name="Turn">Tour du tir.</param>
-/// <param name="Shooter">Tireur, connu du Joueur par la révélation de ce tir.</param>
-/// <param name="Target">Unité du Joueur visée.</param>
+/// <param name="Shooter">Tireur, unité du Joueur ou Hostile connu du Joueur par la révélation de ce tir.</param>
+/// <param name="Target">Unité visée.</param>
 /// <param name="Hit">Touchée ou manquée.</param>
 /// <param name="Damage">Dégâts infligés (0 si manquée).</param>
-/// <param name="HitPointsAfter">Points de vie de l'unité du Joueur après le tir.</param>
-/// <param name="Killed">L'unité du Joueur est-elle morte de ce tir ?</param>
+/// <param name="HitPointsAfter">Points de vie de l'unité visée après le tir ; <c>null</c> si elle n'est pas du Joueur.</param>
+/// <param name="Killed">L'unité visée est-elle morte de ce tir ?</param>
 /// <param name="FallOrientation">Orientation du corps après sa chute, si elle est morte.</param>
-public sealed record ShotReport(int Turn, UnitId Shooter, UnitId Target, bool Hit, int Damage, int HitPointsAfter, bool Killed, Direction? FallOrientation)
+public sealed record ShotReport(int Turn, UnitId Shooter, UnitId Target, bool Hit, int Damage, int? HitPointsAfter, bool Killed, Direction? FallOrientation)
 {
-    /// <summary>Compte rendu, en français.</summary>
-    public string Message =>
-        !Hit
-            ? $"Tour {Turn} — {Shooter} tire sur {Target} : manqué."
-            : Killed
-                ? $"Tour {Turn} — {Shooter} tire sur {Target} : touché, {Damage} de dégâts ; {Target} est mort."
-                : $"Tour {Turn} — {Shooter} tire sur {Target} : touché, {Damage} de dégâts ; il lui reste {HitPointsAfter} points de vie.";
+    /// <summary>Tir de riposte (M8-C19), et non tir ordonné ou décidé pendant la phase du camp du tireur.</summary>
+    public bool IsRiposte { get; init; }
+
+    /// <summary>Chance de la riposte d'une unité du Joueur ; <c>null</c> pour tout tir Hostile, dont la chance n'est pas donnée.</summary>
+    public int? Chance { get; init; }
+
+    /// <summary>Compte rendu, en français, précédé du tour.</summary>
+    public string Message => $"Tour {Turn} — {Text}";
+
+    /// <summary>Le même compte rendu, sans le tour.</summary>
+    public string Text
+    {
+        get
+        {
+            string order = $"{(IsRiposte ? "Riposte : " : string.Empty)}{Shooter} tire sur {Target}{(Chance is int chance ? $" (chance {chance} %)" : string.Empty)}";
+            return !Hit ? $"{order} : manqué."
+                : Killed ? $"{order} : touché, {Damage} de dégâts ; {Target} est mort."
+                : HitPointsAfter is int left ? $"{order} : touché, {Damage} de dégâts ; il lui reste {left} points de vie."
+                : $"{order} : touché, {Damage} de dégâts.";
+        }
+    }
+
+    /// <summary>Restitution d'un tir accepté, <paramref name="after"/> étant l'état après lui.</summary>
+    internal static ShotReport Of(ShotResolution.Resolution shot, BattleState after, UnitId shooter, UnitId target)
+    {
+        BattleUnit victim = after.Units.Single(unit => unit.Id == target);
+        return new ShotReport(
+            after.Turn,
+            shooter,
+            target,
+            shot.Intensity is not null,
+            shot.Damage,
+            victim.Side == Side.Player ? victim.Combat!.HitPoints : null,
+            shot.Killed,
+            shot.FallOrientation);
+    }
+}
+
+/// <summary>
+/// Ripostes provoquées par une action d'une unité du Joueur (M8-C18 à M8-C20), dans ce qu'il a le droit de connaître :
+/// chaque réacteur lui est révélé par son tir (M8-C21).
+/// </summary>
+public sealed class RiposteOutcome
+{
+    internal RiposteOutcome(
+        IReadOnlyList<ShotReport> shots, IReadOnlyList<UnitId> disappeared, IReadOnlyList<UnitId> remembered, BattleOutcome? outcome)
+    {
+        Shots = new ValueList<ShotReport>(shots);
+        Disappeared = new ValueList<UnitId>(disappeared);
+        Remembered = new ValueList<UnitId>(remembered);
+        Outcome = outcome;
+    }
+
+    /// <summary>Aucune riposte.</summary>
+    internal static RiposteOutcome None { get; } = new([], [], [], null);
+
+    /// <summary>Ripostes, dans l'ordre de leur résolution ; vide sans riposte.</summary>
+    public IReadOnlyList<ShotReport> Shots { get; }
+
+    /// <summary>Unités que les ripostes, par la mort de l'acteur, font disparaître de la vue du Joueur, dans l'ordre canonique.</summary>
+    public IReadOnlyList<UnitId> Disappeared { get; }
+
+    /// <summary>Unités que le Joueur ne connaît plus, après les ripostes, que par la mémoire de phase (M8-C16), dans l'ordre canonique.</summary>
+    public IReadOnlyList<UnitId> Remembered { get; }
+
+    /// <summary>Issue de la bataille, si une riposte y met fin ; <c>null</c> sinon.</summary>
+    public BattleOutcome? Outcome { get; }
+
+    /// <summary>Une phrase par riposte, puis les pertes de vue, puis l'issue ; vide sans riposte.</summary>
+    public IReadOnlyList<string> Lines
+    {
+        get
+        {
+            List<string> lines = Shots.Select(shot => shot.Text).ToList();
+            if (Disappeared.Count > 0)
+            {
+                lines.Add($"{string.Join(", ", Disappeared)} {(Disappeared.Count > 1 ? "ne sont plus visibles" : "n'est plus visible")}.");
+            }
+
+            if (Remembered.Count > 0)
+            {
+                lines.Add($"{BattleState.LostToMemoryText(Remembered)}.");
+            }
+
+            if (Outcome is BattleOutcome reached)
+            {
+                lines.Add(BattleRules.OutcomeMessage(reached));
+            }
+
+            return lines;
+        }
+    }
 }

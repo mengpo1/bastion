@@ -58,8 +58,9 @@ internal static class CombatCommands
             .Where(known => known.Side != Side.Player && !before.Contains(known.Id) && known.Bases.Contains(KnowledgeBasis.Sight))
             .ToList();
         List<UnitId> disappeared = before.Concat(met).Where(id => !after.Contains(id)).Distinct().Order().ToList();
+        (BattleState answered, RiposteOutcome ripostes) = Riposte.AfterPlayerAction(next, shooter);
         return new ShotResult(
-            next,
+            answered,
             preview,
             ShotRefusal.None,
             resolution.Roll,
@@ -71,15 +72,31 @@ internal static class CombatCommands
             resolution.Encountered,
             sighted,
             disappeared,
-            next.LostToMemory(state, Side.Player));
+            next.LostToMemory(state, Side.Player))
+        {
+            Ripostes = ripostes,
+        };
     }
 
     internal static ReloadResult Reload(BattleState state, UnitId unit)
     {
         BattleCommandRefusal refusal = Check(state, unit);
-        return refusal != BattleCommandRefusal.None
-            ? new ReloadResult(state, unit, refusal, ReloadRefusal.None, null, null, null)
-            : Reloading.Reload(state, unit);
+        if (refusal != BattleCommandRefusal.None)
+        {
+            return new ReloadResult(state, unit, refusal, ReloadRefusal.None, null, null, null);
+        }
+
+        ReloadResult reload = Reloading.Reload(state, unit);
+        if (!reload.Accepted)
+        {
+            return reload;
+        }
+
+        (BattleState answered, RiposteOutcome ripostes) = Riposte.AfterPlayerAction(reload.State, unit);
+        return new ReloadResult(answered, unit, reload.Refusal, reload.ReloadRefusal, reload.Cost, reload.RoundsBefore, reload.RoundsAfter)
+        {
+            Ripostes = ripostes,
+        };
     }
 
     /// <summary>

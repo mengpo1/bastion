@@ -37,9 +37,10 @@ internal static class ShotResolution
 
     /// <summary>
     /// Tir de <paramref name="shooter"/>, unité combattante apte, sur <paramref name="target"/>, dans une bataille de combat
-    /// non terminée ; les contrôles de commande sont faits par l'appelant.
+    /// non terminée ; les contrôles de commande sont faits par l'appelant. <paramref name="riposte"/> : tir fait pendant la phase
+    /// du camp visé (M8-C19), dont la révélation expire à la fin de cette phase (M8-C21).
     /// </summary>
-    internal static Resolution Execute(BattleState state, UnitId shooter, UnitId target, FireMode mode)
+    internal static Resolution Execute(BattleState state, UnitId shooter, UnitId target, FireMode mode, bool riposte = false)
     {
         BattleUnit actor = state.Units.Single(unit => unit.Id == shooter);
         ShotPlanning.Outcome planned = ShotPlanning.Plan(state, actor, target, mode);
@@ -105,7 +106,7 @@ internal static class ShotResolution
         }
 
         BattleUnit victim = current.Units.Single(unit => unit.Id == target);
-        current = current.WithCombat((combat with { Random = stream }).Reveal(shooter, firing.Side, victim.Side, current.Turn));
+        current = current.WithCombat((combat with { Random = stream }).Reveal(shooter, firing.Side, victim.Side, current.Turn, riposte));
 
         bool killed = false;
         Direction? fall = null;

@@ -46,11 +46,12 @@ internal sealed record CombatState(
     /// Révélation d'un tir accepté de <paramref name="shooter"/>, du camp <paramref name="shooterSide"/>, sur le camp
     /// <paramref name="observer"/>, pendant la phase de son camp au tour <paramref name="turn"/> : elle remplace celle de ce
     /// tireur pour ce camp. Échéance : la première phase du camp visé qui commence après le tir, au même tour si ce camp
-    /// joue après celui du tireur dans le cycle (M6-C05), au tour suivant sinon (section 4 de <c>MEC-0008</c>).
+    /// joue après celui du tireur dans le cycle (M6-C05), au tour suivant sinon (section 4 de <c>MEC-0008</c>). Une
+    /// <paramref name="riposte"/> a lieu pendant la phase du camp visé : sa révélation expire à la fin de cette phase (M8-C21).
     /// </summary>
-    internal CombatState Reveal(UnitId shooter, Side shooterSide, Side observer, int turn)
+    internal CombatState Reveal(UnitId shooter, Side shooterSide, Side observer, int turn, bool riposte = false)
     {
-        int expiryTurn = observer > shooterSide ? turn : checked(turn + 1);
+        int expiryTurn = riposte || observer > shooterSide ? turn : checked(turn + 1);
         var reveal = new ShotReveal(shooter, observer, expiryTurn, observer);
         return this with
         {

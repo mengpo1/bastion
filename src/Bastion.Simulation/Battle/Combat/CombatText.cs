@@ -102,10 +102,13 @@ internal static class CombatText
             lines.Add($"{BattleState.LostToMemoryText(result.Remembered)}.");
         }
 
-        if (result.State.Outcome is BattleOutcome reached)
+        // Issue due au tir lui-même ; celle d'une riposte est la dernière ligne des ripostes.
+        if (result.State.Outcome is BattleOutcome reached && result.Ripostes.Outcome is null)
         {
             lines.Add(BattleRules.OutcomeMessage(reached));
         }
+
+        lines.AddRange(result.Ripostes.Lines);
 
         return lines;
     }
