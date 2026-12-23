@@ -21,9 +21,9 @@ Puis **5**, puis **A** : scénario de combat.
 - Un ennemi qui voit un soldat agir peut lui répondre aussitôt par un tir instantané (15 TU), **après chaque pas, posture, tir ou rechargement**. Vos soldats font de même pendant la phase Hostile, avec les TU qu'il leur reste.
 - Pas de riposte : à une rotation, à un ordre refusé, à une riposte, ni sur le pas qui découvre un nouvel ennemi.
 - Une riposte arrête la marche. Il faut redonner l'ordre pour continuer.
-- L'initiative va au camp dont la part de TU restante est la plus forte ; à égalité, le réacteur tire. Agir beaucoup expose donc davantage, mais vider les TU de l'ennemi en ripostes le fait taire.
+- Une unité ne riposte que si sa part de TU restante est au moins égale à celle de l'unité qui agit, une fois l'action payée. Agir beaucoup expose donc davantage, mais vider les TU de l'ennemi en ripostes le fait taire.
 - Les Hostiles gardent 15 TU en réserve : avec 60 TU, un tir visé puis un instantané, et non plus deux visés.
-- **Attendus de T1 et de T1b.** Aperçus, coûts, chances et connaissance restent valables. Les suites de tirages et les dégâts ne le sont plus dès qu'une riposte a lieu : utiliser les séquences ci-dessous. En particulier, S5 et N1 (P1 vers le muret) ne sont plus sans risque.
+- **Attendus de T1 et de T1b.** Aperçus, coûts et chances restent valables ; la connaissance aussi, mais une riposte révèle son auteur (source « tir »), si bien qu'un « perdu de vue — mémorisé » attendu peut ne plus apparaître. Les suites de tirages et les dégâts ne le sont plus dès qu'une riposte a lieu : utiliser les séquences ci-dessous. En particulier, S5 et N1 (P1 vers le muret) ne sont plus sans risque.
 
 ## 3. Situations
 
@@ -45,7 +45,7 @@ Attendre la fin de chaque relecture avant l'ordre suivant, sauf en R8.
 ### R2 — Marche interrompue (P3)
 
 1. **R**, **P3**, clic sur (4,5) : la marche s'arrête en (3,5). « Marche interrompue après le pas 1 : riposte de H3. […] Pas 1 — Riposte : H3 tire sur P3 : manqué. » P3 : 56 TU.
-2. Clic de nouveau sur (4,5) : arrivée, sans riposte, car la ferme et la clôture le cachent à H3. P3 : 52 TU.
+2. Clic de nouveau sur (4,5) : arrivée, sans riposte : H3 le voit encore, mais la ferme lui ôte toute ligne de tir (exposition nulle). P3 : 52 TU.
 3. **T** : aucun tir.
 
 ### R3 — Deux réacteurs, puis initiative perdue (P3)
