@@ -326,6 +326,9 @@ internal static class BattleSmokeTest
         // LOT-1W-T1b (MEC-0008, M8-C15, M8-C16 et M8-C23) : commandes pendant une relecture, contour de la mémoire et terme de
         // profil de l'aperçu, après tous les contrôles antérieurs.
         await ReplayCommandsAsync(tree, Check, Settle);
+
+        // LOT-1W-T4a (MEC-0008, M8-C18 à M8-C22) : restitution des ripostes, après tous les contrôles antérieurs.
+        await RipostesAsync(tree, Check, Settle);
         return failures;
 
         void CheckSuspended(int key, BattleProgress expected, string when)
@@ -6246,8 +6249,8 @@ internal static class BattleSmokeTest
                 && expectedShot.Lines.All(line => scene.CombatPanelText.Contains(line, StringComparison.Ordinal)),
                 $"tir : lignes du moteur au journal, au journal des tirs du panneau et au bandeau d'événements ({expectedShot.Lines.Count} lignes)");
             ShotKind kind = !expectedShot.Hit ? ShotKind.Miss : expectedShot.TargetKilled ? ShotKind.Kill : ShotKind.Hit;
-            Check(scene.ShotsDrawn.Any(drawn => drawn.Shooter == shot.Shooter && drawn.Target == shot.Target && drawn.Kind == kind),
-                $"tir : trait du tireur à la cible et marque « {kind} » peints sur le plateau ({scene.ShotsDrawn.Count} tir restitué)");
+            Check(Drawn(scene).SequenceEqual([(shot.Shooter, shot.Target, kind, BattleBoard.PlayerColor), .. MarksOf(expectedShot.Ripostes.Shots)]),
+                $"tir : trait du tireur à la cible et marque « {kind} » peints sur le plateau, puis {expectedShot.Ripostes.Shots.Count} riposte(s), dans l'ordre du moteur");
             KnownUnit? targetAfter = scene.View.Units.FirstOrDefault(unit => unit.Id == shot.Target);
             if (expectedShot.TargetKilled)
             {
@@ -6270,6 +6273,7 @@ internal static class BattleSmokeTest
                     BattleState beforeReload = scene.State;
                     ReloadResult expectedReload = BattleRules.OrderReload(beforeReload, shot.Shooter);
                     int reloadJournal = scene.Journal.Count;
+                    int reloadLog = scene.CombatLog.Count;
                     PressKey(root, Key.L, Key.L);
                     await settle($"combat-recharge-{attempt}");
                     KnownUnit? afterReload = scene.View.Units.FirstOrDefault(unit => unit.Id == shot.Shooter);
@@ -6278,8 +6282,9 @@ internal static class BattleSmokeTest
                         && scene.LastReload.Accepted == expectedReload.Accepted && afterReload is not null && engineAfter is not null
                         && afterReload.Combat == engineAfter.Combat && afterReload.Resources == engineAfter.Resources
                         && (expectedReload.Accepted
-                            ? scene.Journal.Skip(reloadJournal).SequenceEqual([expectedReload.Message]) && scene.CombatLog[^1] == expectedReload.Message
-                            : ReferenceEquals(scene.State, beforeReload) && scene.Journal.Count == reloadJournal)
+                            ? scene.Journal.Skip(reloadJournal).SequenceEqual([expectedReload.Message]) && scene.CombatLog.Skip(reloadLog).SequenceEqual(expectedReload.Lines)
+                                && Drawn(scene).SequenceEqual(MarksOf(expectedReload.Ripostes.Shots))
+                            : ReferenceEquals(scene.State, beforeReload) && scene.Journal.Count == reloadJournal && scene.CombatLog.Count == reloadLog)
                         && scene.Firing,
                         $"touche L ({attempt}) : {expectedReload.Message} ; chargeur {afterReload?.Combat?.LoadedRounds}, TU {afterReload?.Resources?.Tu} comme le moteur ; refus sans changement d'état, mode tir conservé");
                 }
@@ -6298,10 +6303,10 @@ internal static class BattleSmokeTest
                 && shotMessages.All(message => scene.Journal.Contains(message) && scene.CombatLog.Contains(message))
                 && (shotMessages.Length == 0 || (hostileBegin >= 0 && firstShot > hostileBegin))
                 && scene.LastResult.StartsWith(expectedEnd.Message, StringComparison.Ordinal),
-                $"touche T : phase Hostile rendue par le moteur, {shotMessages.Length} tir(s) hostile(s) au journal après « phase Hostile : début. » ({string.Join(" | ", shotMessages)}) ; {expectedEnd.Message}");
+                $"touche T : phase Hostile rendue par le moteur, {shotMessages.Length} tir(s) et riposte(s) au journal après « phase Hostile : début. » ({string.Join(" | ", shotMessages)}) ; {expectedEnd.Message}");
             Check(shotMessages.Length == 0 || (scene.EventsText.Contains("Phase Hostile :", StringComparison.Ordinal)
                     && scene.ShotsDrawn.All(drawn => expectedEnd.Shots.Any(report => report.Shooter == drawn.Shooter && report.Target == drawn.Target))),
-                "touche T : bandeau d'événements des tirs hostiles, marques du plateau seulement pour des tirs rendus par le moteur");
+                "touche T : bandeau d'événements des tirs hostiles et des ripostes, marques du plateau seulement pour des tirs rendus par le moteur");
             KnownUnit[] shotRevealed = [.. scene.View.Units.Where(unit => unit.Bases.Contains(KnowledgeBasis.Shot))];
             Check(BattleBoard.BasisLabel(KnowledgeBasis.Shot) == "tir"
                 && shotRevealed.All(unit => unit.Side == Side.Hostile && scene.CombatPanelText.Contains($"{unit.Id} (", StringComparison.Ordinal)
@@ -6693,6 +6698,272 @@ internal static class BattleSmokeTest
 
         bool SameView(BattleState expected) =>
             scene.State.ViewOf(Side.Player).Units.SequenceEqual(expected.ViewOf(Side.Player).Units, KnownUnitComparer.Instance);
+    }
+
+    /// <summary>Tirs peints au dernier dessin : tireur, cible, issue et couleur du trait, dans l'ordre du dessin.</summary>
+    private static IEnumerable<(UnitId Shooter, UnitId Target, ShotKind Kind, Color Line)> Drawn(BattleScene scene) =>
+        scene.ShotsDrawn.Select(drawn => (drawn.Shooter, drawn.Target, drawn.Kind, drawn.Line));
+
+    /// <summary>
+    /// Marques attendues des tirs du moteur, dans son ordre ; la couleur est celle du camp du tireur, lu dans l'identifiant des
+    /// données de test (P : Joueur ; H : Hostile), et non dans <see cref="ShotReport.IsRiposte"/>, comme le fait la scène.
+    /// </summary>
+    private static IEnumerable<(UnitId Shooter, UnitId Target, ShotKind Kind, Color Line)> MarksOf(IEnumerable<ShotReport> shots) =>
+        shots.Select(shot => (shot.Shooter, shot.Target, !shot.Hit ? ShotKind.Miss : shot.Killed ? ShotKind.Kill : ShotKind.Hit,
+            shot.Shooter.Value[0] == 'P' ? BattleBoard.PlayerColor : BattleBoard.HostileColor));
+
+    /// <summary>
+    /// Contrôles du LOT-1W-T4a, dans le scénario de combat (touche A, graine 20261214) puis dans deux petites batailles de test,
+    /// chaque attendu venant du moteur appelé sur l'état d'avant l'ordre. Marche interrompue par une riposte : relecture, marque,
+    /// bandeau, journaux, et entrées pendant la relecture (M8-C23) ; posture suivie d'une riposte ; P4 se lève, tire et se rabaisse ;
+    /// ripostes d'un soldat pendant la phase Hostile ; marcheur tué au deuxième pas, dont rien n'est annoncé au premier ; victoire
+    /// par la riposte d'un soldat. Après chaque commande, aucun texte de l'interface ne donne la chance d'un tir adverse.
+    /// </summary>
+    private static async Task RipostesAsync(SceneTree tree, Action<bool, string> check, Func<string, Task> settle)
+    {
+        Viewport root = tree.Root;
+        var watch = Stopwatch.StartNew();
+        UnitId p1 = new("P1");
+        UnitId p3 = new("P3");
+        UnitId p4 = new("P4");
+        UnitId h1 = new("H1");
+        UnitId h3 = new("H3");
+        PressKey(root, Key.Parenleft, Key.Key5);
+        await settle("t4a-touche-5");
+        if (tree.CurrentScene is not BattleScene scene)
+        {
+            check(false, $"T4a : scène de bataille attendue ({tree.CurrentScene?.Name ?? "aucune scène"})");
+            return;
+        }
+
+        scene.ReplayClockRunning = false;
+        Vector2 away = scene.BoardArea.Position + new Vector2(4f, 4f);
+
+        // Marche de P3 vers (4,5) : le premier pas provoque une riposte, la marche s'arrête là.
+        await CombatWithAsync("marche", p3);
+        WalkResult walk = await WalkAsync("marche", p3, new GridPosition(4, 5));
+        RiposteOutcome answered = walk.Steps[^1].Ripostes;
+        check(walk.Interruption is { Cause: WalkInterruptionCause.Riposte, StepIndex: 0 } && answered.Shots.Count == 1 && scene.Replaying && scene.ReplayStep == 0
+            && Drawn(scene).SequenceEqual(MarksOf(answered.Shots)) && answered.Lines.All(line => EventLines().Contains($"Pas 1 — {line}"))
+            && scene.CombatLog.Count == 0 && !scene.Journal.Any(line => line.Contains("Riposte", StringComparison.Ordinal))
+            && scene.MessageText.EndsWith("relecture pas à pas.", StringComparison.Ordinal),
+            $"T4a, marche : au pas rejoué, trait cramoisi et marque de la riposte, lignes au bandeau ({string.Join(" | ", answered.Lines)}) ; journaux et message encore muets");
+        scene.AdvanceReplay();
+        await settle("t4a-marche-fin");
+        check(!scene.Replaying && Drawn(scene).SequenceEqual(MarksOf(answered.Shots)) && EventLines()[0] == "Marche de P3 interrompue au pas 1 sur 2 : riposte de H3."
+            && EventLines()[1] == walk.Interruption!.Message && scene.CombatLog.SequenceEqual(answered.Lines)
+            && scene.JournalEntries[^1].SequenceEqual(walk.Lines) && scene.Selected == p3 && SameView(walk.State),
+            $"T4a, marche : relecture achevée, « {EventLines()[0]} », marque conservée, riposte au journal et au journal des tirs");
+        CheckNoAdverseChance("après la marche");
+        Move(root, away);
+        PressKey(root, Key.S, Key.S);
+        PressKey(root, Key.Escape, Key.Escape);
+        RightClick(root, away);
+        await settle("t4a-marche-commande-suivante");
+        check(scene.ShotsDrawn.Count == 0 && scene.CombatLog.SequenceEqual(answered.Lines), "T4a, marche : la marque disparaît à la commande suivante, le journal des tirs reste");
+
+        // M8-C23, pas rejoué porteur de deux ripostes : clic non exécuté et signalé, puis touche exécutée une seule fois.
+        await CombatWithAsync("clic", p3);
+        walk = await WalkAsync("clic", p3, new GridPosition(0, 5));
+        answered = walk.Steps[^1].Ripostes;
+        int journal = scene.Journal.Count;
+        Click(root, Aim(scene, scene.Zone?.Cells.FirstOrDefault() ?? new GridPosition(4, 5)));
+        await settle("t4a-clic-pendant-relecture");
+        check(answered.Shots.Count == 2 && !scene.Replaying && SameView(walk.State) && EventLines()[0] == "Relecture terminée : clic non exécuté."
+            && EventLines()[1] == $"Marche de P3 interrompue au pas 1 sur 2 : ripostes de {string.Join(", ", answered.Shots.Select(shot => shot.Shooter))}."
+            && Drawn(scene).SequenceEqual(MarksOf(answered.Shots)) && scene.CombatLog.SequenceEqual(answered.Lines)
+            && scene.Journal.Skip(journal).SequenceEqual([walk.Message]),
+            $"M8-C23, pas à deux ripostes : clic non exécuté et signalé, « {EventLines()[1]} », marques dans l'ordre du moteur, une seule entrée aux journaux");
+        await CombatWithAsync("touche", p3);
+        walk = await WalkAsync("touche", p3, new GridPosition(0, 5));
+        answered = walk.Steps[^1].Ripostes;
+        UnitActionResult kneel = BattleRules.ChangePosture(walk.State, p3, Posture.Kneeling);
+        journal = scene.Journal.Count;
+        PressKey(root, Key.G, Key.G);
+        await settle("t4a-touche-pendant-relecture");
+        check(kneel.Accepted && !scene.Replaying && scene.LastResult == kneel.Message && SameView(kneel.State)
+            && scene.Journal.Skip(journal).SequenceEqual([walk.Message, kneel.Message]) && Drawn(scene).SequenceEqual(MarksOf(kneel.Ripostes.Shots))
+            && scene.CombatLog.SequenceEqual([.. answered.Lines, .. kneel.Ripostes.Lines]),
+            $"M8-C23, pas à deux ripostes : touche G exécutée une seule fois après la relecture ({scene.LastResult})");
+
+        // Changement de posture suivi d'une riposte.
+        await CombatWithAsync("posture", p3);
+        UnitActionResult posture = BattleRules.ChangePosture(scene.State, p3, Posture.Kneeling);
+        PressKey(root, Key.G, Key.G);
+        await settle("t4a-posture");
+        CheckAction("posture de P3", posture, 1);
+
+        // P4 se lève, tire et se rabaisse derrière sa caisse : ripostes aux deux premières actions, aucune à la dernière.
+        await CombatWithAsync("p4", p4);
+        UnitActionResult stand = BattleRules.ChangePosture(scene.State, p4, Posture.Standing);
+        PressKey(root, Key.D, Key.D);
+        await settle("t4a-p4-debout");
+        CheckAction("P4 se lève", stand, 2);
+        ShotResult fired = BattleRules.OrderShot(scene.State, p4, h3, FireMode.Snap);
+        int log = scene.CombatLog.Count;
+        PressKey(root, Key.I, Key.I);
+        await settle("t4a-p4-mode-tir");
+        KnownUnit aimed = scene.View.Units.First(unit => unit.Id == h3);
+        Click(root, PointOnVolume(scene, aimed, aimed.HeightMm, point => scene.TargetAt(point).Unit?.Id == h3 && scene.BoardArea.HasPoint(point)) ?? away);
+        await settle("t4a-p4-tir");
+        check(fired is { Accepted: true, Ripostes.Shots.Count: 2 } && scene.LastShot?.Message == fired.Message && SameView(fired.State)
+            && Drawn(scene).SequenceEqual([(p4, h3, fired.Hit ? ShotKind.Hit : ShotKind.Miss, BattleBoard.PlayerColor), .. MarksOf(fired.Ripostes.Shots)])
+            && scene.CombatLog.Skip(log).SequenceEqual(fired.Lines) && scene.JournalEntries[^1].SequenceEqual(fired.Lines)
+            && EventLines().Take(fired.Lines.Count).SequenceEqual(fired.Lines),
+            $"T4a, P4 tire : marque du tir puis des ripostes, lignes du moteur au bandeau et aux journaux ({string.Join(" | ", fired.Lines)})");
+        var crossed = scene.ShotsDrawn.Where(drawn => drawn.Shooter == h3 || drawn.Target == h3).ToList();
+        check(crossed.Count == 2 && crossed[0].From.DistanceTo(crossed[1].To) > 3f && crossed[0].To.DistanceTo(crossed[1].From) > 3f,
+            "T4a, P4 tire : le trait du tir et celui de sa riposte sont peints côte à côte, aucun ne couvre l'autre");
+        CheckNoAdverseChance("après le tir de P4");
+        UnitActionResult crouch = BattleRules.ChangePosture(scene.State, p4, Posture.Kneeling);
+        PressKey(root, Key.G, Key.G);
+        await settle("t4a-p4-a-genou");
+        CheckAction("P4 se rabaisse", crouch, 0);
+
+        // Phase Hostile : tirs Hostiles et ripostes de P3 entrelacés.
+        BattleProgress end = BattleRules.EndPlayerPhase(scene.State);
+        log = scene.CombatLog.Count;
+        PressKey(root, Key.T, Key.T);
+        await settle("t4a-phase-hostile");
+        string[] messages = [.. end.Shots.Select(shot => shot.Message)];
+        int hostile = end.Shots.Count(shot => shot.Shooter.Value[0] == 'H');
+        int soldiers = end.Shots.Count - hostile;
+        int begin = scene.Journal.ToList().IndexOf("Tour 1 — phase Hostile : début.");
+        check(hostile == 2 && soldiers == 2 && EventLines()[0] == "Phase Hostile : 2 tirs sur vos soldats, 2 ripostes de vos soldats."
+            && scene.LastResult == $"{end.Message} {EventLines()[0]}" && EventLines().Skip(1).Take(messages.Length).SequenceEqual(messages)
+            && begin >= 0 && scene.Journal.Skip(begin + 1).Take(messages.Length).SequenceEqual(messages) && scene.CombatLog.Skip(log).SequenceEqual(messages)
+            && Drawn(scene).SequenceEqual(MarksOf(end.Shots)),
+            $"T4a, phase Hostile : « {EventLines()[0]} », ordre de résolution au bandeau, aux journaux et sur le plateau, couleur du camp de chaque tireur ({string.Join(" | ", messages)})");
+        check(end.Shots.All(shot => shot.Chance.HasValue == (shot.Shooter.Value[0] == 'P'))
+            && end.Shots.Where(shot => shot.Chance.HasValue).All(shot => scene.CombatPanelText.Contains($"{shot.Shooter} tire sur {shot.Target} (chance {shot.Chance} %)", StringComparison.Ordinal)),
+            "T4a, phase Hostile : le journal des tirs donne la chance des ripostes du Joueur");
+        CheckNoAdverseChance("après la phase Hostile");
+
+        // Marcheur tué par une riposte au deuxième pas : rien n'en est annoncé pendant le premier.
+        await SmallAsync("mort", Seeded(seed => RiposteBattle(seed), begun =>
+            BattleRules.OrderWalk(begun, p1, new GridPosition(2, 3)) is { Steps.Count: 2, State.Status: BattleStatus.Ended }));
+        walk = await WalkAsync("mort", p1, new GridPosition(2, 3));
+        answered = walk.Steps[^1].Ripostes;
+        await settle("t4a-mort-pas-1");
+        string[] announced = [.. UiTexts(scene).Where(text => text != scene.LastResult && Regex.IsMatch(text, "riposte|est mort|défaite|terminée|: mort", RegexOptions.IgnoreCase))];
+        check(answered.Outcome == BattleOutcome.Defeat && walk.Steps[0].Ripostes.Shots.Count == 0 && scene.Replaying && scene.ReplayStep == 0
+            && announced.Length == 0 && scene.MessageText.EndsWith("relecture pas à pas.", StringComparison.Ordinal) && scene.OutcomeText.Length == 0 && scene.TurnText == "Tour 1 — Phase du Joueur" && scene.ShotsDrawn.Count == 0
+            && scene.CombatLog.Count == 0 && scene.CombatPanelText.Contains("P1 : PV 1 / 30", StringComparison.Ordinal)
+            && scene.HudText.Contains("Statut : en attente des ordres du Joueur", StringComparison.Ordinal),
+            $"T4a, marcheur tué au pas 2 : au pas 1, ni riposte, ni mort, ni issue annoncées, panneau de débogage compris ({string.Join(" | ", announced)})");
+        scene.AdvanceReplay();
+        await settle("t4a-mort-pas-2");
+        check(scene.Replaying && scene.ReplayStep == 1 && Drawn(scene).SequenceEqual(MarksOf(answered.Shots)) && answered.Shots[^1].Killed
+            && EventLines().Contains($"Pas 2 — {answered.Lines[0]}") && scene.CombatPanelText.Contains("P1 : mort", StringComparison.Ordinal)
+            && scene.CombatLog.Count == 0 && scene.OutcomeText.Length == 0,
+            $"T4a, marcheur tué au pas 2 : à ce pas, marque mortelle, corps et ligne au bandeau ({answered.Lines[0]})");
+        scene.AdvanceReplay();
+        await settle("t4a-mort-fin");
+        check(!scene.Replaying && scene.Selected is null && Drawn(scene).SequenceEqual(MarksOf(answered.Shots)) && scene.CombatLog.SequenceEqual(answered.Lines)
+            && scene.OutcomeText == $"DÉFAITE\n{BattleRules.OutcomeMessage(BattleOutcome.Defeat)}" && scene.TurnText.Contains("défaite", StringComparison.Ordinal)
+            && EventLines()[0] == "Marche de P1 interrompue au pas 2 sur 3 : riposte de H1." && !EventLines().Any(line => line.StartsWith("Ressources restantes", StringComparison.Ordinal)),
+            $"T4a, marcheur tué au pas 2 : après la relecture, défaite annoncée, marcheur désélectionné, « {EventLines()[0]} »");
+
+        // Victoire par la riposte d'un soldat pendant la phase Hostile.
+        await SmallAsync("victoire", Seeded(seed => SmallBattle(true, seed), begun => BattleRules.EndPlayerPhase(begun).State.Outcome == BattleOutcome.Victory));
+        end = BattleRules.EndPlayerPhase(scene.State);
+        PressKey(root, Key.T, Key.T);
+        await settle("t4a-victoire");
+        check(end.Shots[^1] is { IsRiposte: true, Killed: true } && end.Shots[^1].Target == h1 && Drawn(scene).SequenceEqual(MarksOf(end.Shots)) && scene.Selected is null
+            && scene.OutcomeText == $"VICTOIRE\n{BattleRules.OutcomeMessage(BattleOutcome.Victory)}" && scene.CombatLog[^2] == end.Shots[^1].Message
+            && scene.CombatLog[^1] == BattleRules.OutcomeMessage(BattleOutcome.Victory),
+            $"T4a, victoire par la riposte de P1 pendant la phase Hostile : riposte puis issue au journal des tirs ({end.Shots[^1].Message})");
+        CheckNoAdverseChance("après la victoire");
+
+        PressKey(root, Key.Escape, Key.Escape);
+        await settle("t4a-touche-echap");
+        check(tree.CurrentScene is PrototypeScene { Scenario: 1 }, $"touche Échap après les contrôles des ripostes : retour au prototype ({tree.CurrentScene?.Name ?? "aucune scène"})");
+        GD.Print($"SMOKE INFO : contrôles du LOT-1W-T4a, durée totale {watch.Elapsed.TotalSeconds:0.0} s");
+        return;
+
+        // Scénario de combat rechargé par la touche A, soldat sélectionné par un clic.
+        async Task CombatWithAsync(string name, UnitId soldier)
+        {
+            Move(root, away);
+            PressKey(root, Key.A, Key.Q);
+            await settle($"t4a-{name}-touche-a");
+            Click(root, Aim(scene, scene.View.Units.First(unit => unit.Id == soldier).Position));
+            await settle($"t4a-{name}-selection");
+        }
+
+        async Task SmallAsync(string name, BattleScenario data)
+        {
+            Move(root, away);
+            scene.LoadScenario(data, BattleScenarios.Combat, $"Petite bataille de test ({name}).");
+            await settle($"t4a-{name}-chargement");
+            Click(root, Aim(scene, scene.View.Units.First(unit => unit.Id == p1).Position));
+            await settle($"t4a-{name}-selection");
+        }
+
+        // Ordre de marche par un clic, relecture arrêtée sur son premier pas ; rend le résultat du moteur sur l'état d'avant.
+        async Task<WalkResult> WalkAsync(string name, UnitId walker, GridPosition destination)
+        {
+            WalkResult expected = BattleRules.OrderWalk(scene.State, walker, destination);
+            Click(root, Aim(scene, destination));
+            await settle($"t4a-{name}-relecture");
+            return expected;
+        }
+
+        // Première graine dont la bataille commencée satisfait la condition, jugée par le moteur.
+        static BattleScenario Seeded(Func<ulong, BattleScenario> build, Func<BattleState, bool> wanted)
+        {
+            for (ulong seed = 1; seed <= 400; seed++)
+            {
+                BattleScenario candidate = build(seed);
+                if (wanted(BattleRules.Begin(BattleRules.Create(candidate).State!).State))
+                {
+                    return candidate;
+                }
+            }
+
+            throw new InvalidOperationException("Aucune graine de la petite bataille de test ne convient en 400 essais.");
+        }
+
+        void CheckAction(string name, UnitActionResult expected, int ripostes)
+        {
+            check(expected.Accepted && expected.Ripostes.Shots.Count == ripostes && scene.LastResult == expected.Message && SameView(expected.State)
+                && Drawn(scene).SequenceEqual(MarksOf(expected.Ripostes.Shots)) && scene.JournalEntries[^1].SequenceEqual(expected.Lines)
+                && scene.CombatLog.TakeLast(expected.Ripostes.Lines.Count).SequenceEqual(expected.Ripostes.Lines)
+                && expected.Ripostes.Lines.All(line => EventLines().Contains(line)),
+                $"T4a, {name} : {ripostes} riposte(s), marques, bandeau et journaux comme le moteur ({string.Join(" | ", expected.Lines)})");
+            CheckNoAdverseChance($"après « {name} »");
+        }
+
+        // Aucune phrase de l'interface ni des journaux où un Hostile tire ne contient de pourcentage.
+        void CheckNoAdverseChance(string when)
+        {
+            string[] texts = [.. UiTexts(scene), .. scene.Journal, .. scene.CombatLog];
+            string[] leaks = [.. texts.SelectMany(text => Regex.Matches(text, @"H\d+ tire sur [^.\n]*%").Select(match => match.Value))];
+            check(leaks.Length == 0 && texts.Any(text => Regex.IsMatch(text, @"[HP]\d+ tire sur ")), $"T4a, {when} : aucune chance d'un tir adverse affichée ({string.Join(" | ", leaks)})");
+        }
+
+        string[] EventLines() => scene.EventsText.Split('\n');
+
+        bool SameView(BattleState expected) =>
+            scene.State.ViewOf(Side.Player).Units.SequenceEqual(expected.ViewOf(Side.Player).Units, KnownUnitComparer.Instance);
+    }
+
+    /// <summary>
+    /// Petite bataille de test d'un marcheur tué (données, au sens d'A-10.4) : P1, un point de vie, en (2,0), caché de H1 par deux
+    /// cases bloquées ; sa marche vers (2,3) l'expose à H1, en (6,2) face à l'ouest et connu par déclaration, au deuxième pas.
+    /// </summary>
+    private static BattleScenario RiposteBattle(ulong seed)
+    {
+        BattleScenario small = SmallBattle(false, seed);
+        return small with
+        {
+            Map = new TacticalMapBuilder(8, 5, 1500m).Block(new GridPosition(3, 0)).Block(new GridPosition(3, 1)).Build(),
+            Units =
+            [
+                small.Units[0] with { Position = new GridPosition(2, 0) },
+                small.Units[1] with { Position = new GridPosition(6, 2) },
+            ],
+        };
     }
 
     /// <summary>

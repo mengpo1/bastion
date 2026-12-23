@@ -83,7 +83,9 @@ namespace Bastion.Client;
 /// ciblage (M2, Terrain) est inchangé. Le client ne calcule aucun résultat : aperçu, tirage, dégâts, morts, révélations,
 /// issue et phase Hostile (<see cref="BattleProgress.Shots"/>) viennent du moteur ; la scène les écrit au journal, au bandeau
 /// d'événements et au panneau, et le plateau les restitue par un trait du tireur à la cible, une marque touché ou manqué et
-/// le corps couché que la vue dessine déjà (effets provisoires, ils disparaissent à la commande suivante). Une bataille
+/// le corps couché que la vue dessine déjà (effets provisoires, ils disparaissent à la commande suivante). Les ripostes
+/// (M8-C18 à M8-C21 ; <see cref="RiposteOutcome"/>) suivent la même voie, dans l'ordre de leur résolution ; celles d'une marche
+/// ne sont montrées et annoncées qu'à partir du pas rejoué qui les provoque. Une bataille
 /// terminée (<see cref="BattleStatus.Ended"/>) affiche son issue (<see cref="BattleRules.OutcomeMessage"/>) ; le moteur
 /// refuse alors toute commande.
 /// </para>
@@ -761,7 +763,7 @@ public partial class BattleScene : Node2D
             : null;
         return _replay is { } replay
             ? new BoardFrame(View, replay.Units, null, replay.Trace, Selected, Hovered, DebugVisible, area.Position, area.Size, replay.Portions, note,
-                targeting, targetingNote, trueHeights, replay.Spotted)
+                targeting, targetingNote, trueHeights, replay.Spotted, Shots: replay.Shots)
             : new BoardFrame(View, View.Units, orient is null && !_firing ? Zone : null, Trace, Selected, Hovered, DebugVisible, area.Position, area.Size, [], note,
                 targeting, targetingNote, trueHeights, _spotted, orient, orient is null ? Preview : null, _firing, AimMarkNow(), _shotMarks);
     }
@@ -1092,13 +1094,12 @@ public partial class BattleScene : Node2D
         LastHostileShots = progress.Shots;
         if (progress.Shots.Count > 0)
         {
-            // Phase Hostile d'une bataille de combat : les tirs que le moteur a rendus, avec leurs effets sur le plateau.
-            string plural = progress.Shots.Count > 1 ? "s" : string.Empty;
-            LastResult = $"{progress.Message} Phase Hostile : {progress.Shots.Count} tir{plural} sur vos soldats.";
-            _eventHeadline = $"Phase Hostile : {progress.Shots.Count} tir{plural} sur vos soldats.";
+            // Phase Hostile d'une bataille de combat : les tirs Hostiles et les ripostes des soldats que le moteur a rendus,
+            // entrelacés dans l'ordre de leur résolution, avec leurs effets sur le plateau.
+            _eventHeadline = HostilePhaseHeadline(progress.Shots);
+            LastResult = $"{progress.Message} {_eventHeadline}";
             _eventDetails = string.Join("\n", progress.Shots.Select(shot => shot.Message));
-            _shotMarks = progress.Shots.Select(shot => new ShotMark(shot.Shooter, shot.Target,
-                !shot.Hit ? ShotKind.Miss : shot.Killed ? ShotKind.Kill : ShotKind.Hit, ShotText(shot.Hit, shot.Damage, shot.Killed), false)).ToList();
+            _shotMarks = progress.Shots.Select(shot => MarkOf(shot, byPlayer: shot.IsRiposte)).ToList();
             _combatLog.AddRange(progress.Shots.Select(shot => shot.Message));
         }
 
@@ -1113,6 +1114,28 @@ public partial class BattleScene : Node2D
 
         DropRefusedSelection();
         Refresh();
+    }
+
+    /// <summary>
+    /// Titre du bandeau après une phase Hostile : nombre de tirs Hostiles, puis de ripostes des soldats (M8-C19), chacun s'il
+    /// y en a ; un rechargement Hostile peut provoquer une riposte sans aucun tir Hostile.
+    /// </summary>
+    private static string HostilePhaseHeadline(IReadOnlyList<ShotReport> shots)
+    {
+        int ripostes = shots.Count(shot => shot.IsRiposte);
+        int hostile = shots.Count - ripostes;
+        var parts = new List<string>();
+        if (hostile > 0)
+        {
+            parts.Add($"{hostile} {Agreed("tir", hostile)} sur vos soldats");
+        }
+
+        if (ripostes > 0)
+        {
+            parts.Add($"{ripostes} {Agreed("riposte", ripostes)} de vos soldats");
+        }
+
+        return $"Phase Hostile : {string.Join(", ", parts)}.";
     }
 
     /// <summary>
@@ -1235,7 +1258,7 @@ public partial class BattleScene : Node2D
             }
             else
             {
-                AddJournal(result.Lines);
+                RecordWalk(result);
             }
         }
 
@@ -1243,8 +1266,35 @@ public partial class BattleScene : Node2D
     }
 
     /// <summary>
+    /// Compte rendu d'un ordre de marche entièrement montré : il entre au journal ; ses ripostes (M8-C18) entrent au journal des
+    /// tirs, et leurs marques restent sur le plateau jusqu'à la commande suivante. Une sélection que le moteur n'accepte plus
+    /// (marcheur tué, bataille terminée) est effacée.
+    /// </summary>
+    private void RecordWalk(WalkResult result)
+    {
+        AddJournal(result.Lines);
+        foreach (WalkStepReport step in result.Steps)
+        {
+            RecordRipostes(step.Ripostes);
+        }
+
+        DropRefusedSelection();
+    }
+
+    /// <summary>
+    /// Ripostes Hostiles à une action du Joueur, dans l'ordre de leur résolution : lignes du moteur au journal des tirs, marques
+    /// de tir après celles de l'action. Sans effet sans riposte.
+    /// </summary>
+    private void RecordRipostes(RiposteOutcome ripostes)
+    {
+        _combatLog.AddRange(ripostes.Lines);
+        _shotMarks.AddRange(ripostes.Shots.Select(shot => MarkOf(shot, byPlayer: false)));
+    }
+
+    /// <summary>
     /// Bandeau d'événements d'un ordre exécuté : en cas d'interruption par la découverte d'un ennemi (MEC-0007, M7-C08),
-    /// « Marche de P1 interrompue au pas n sur m : ennemi repéré. » (« ennemis repérés » s'ils sont plusieurs) suivi de la
+    /// « Marche de P1 interrompue au pas n sur m : ennemi repéré. » (« ennemis repérés » s'ils sont plusieurs), ou par une
+    /// riposte (MEC-0008, M8-C20), « … : riposte de H3. » (« ripostes de H3, H1 »), suivi de la
     /// cause écrite par le moteur ; en cas de
     /// pas refusé, « Déplacement interrompu au pas n : » suivi du message du moteur pour ce pas ; dans les deux cas,
     /// les ressources restantes de l'unité. Ensuite, les événements de connaissance de chaque pas, tels que le moteur
@@ -1258,8 +1308,11 @@ public partial class BattleScene : Node2D
         {
             List<string> details = [interruption.Message, .. RemainingResources(result), .. events];
             int planned = result.Order?.Path?.Steps.Count ?? result.Steps.Count;
-            string enemies = interruption.Enemies.Count > 1 ? "ennemis repérés" : "ennemi repéré";
-            return ($"Marche de {result.Unit} interrompue au pas {interruption.StepIndex + 1} sur {planned} : {enemies}.", string.Join("\n", details));
+            int count = interruption.Enemies.Count;
+            string cause = interruption.Cause == WalkInterruptionCause.Riposte
+                ? $"{Agreed("riposte", count)} de {string.Join(", ", interruption.Enemies)}"
+                : $"{Agreed("ennemi", count)} {Agreed("repéré", count)}";
+            return ($"Marche de {result.Unit} interrompue au pas {interruption.StepIndex + 1} sur {planned} : {cause}.", string.Join("\n", details));
         }
 
         if (result.Steps.LastOrDefault(step => !step.Outcome.Accepted) is { } refused)
@@ -1271,10 +1324,10 @@ public partial class BattleScene : Node2D
         return events.Count == 0 ? (string.Empty, string.Empty) : ($"Événements de l'ordre de {result.Unit} :", string.Join("\n", events));
     }
 
-    /// <summary>Ressources restantes du marcheur, lues dans la vue du Joueur après l'ordre ; aucune ligne s'il n'y figure pas.</summary>
+    /// <summary>Ressources restantes du marcheur, lues dans la vue du Joueur après l'ordre ; aucune ligne s'il n'y figure pas ou s'il est mort.</summary>
     private static IEnumerable<string> RemainingResources(WalkResult result)
     {
-        if (result.State.ViewOf(Side.Player).Units.FirstOrDefault(unit => unit.Id == result.Unit)?.Resources is { } left)
+        if (result.State.ViewOf(Side.Player).Units.FirstOrDefault(unit => unit.Id == result.Unit) is { Condition: not UnitCondition.Dead, Resources: { } left })
         {
             yield return $"Ressources restantes de {result.Unit} : {left.Tu} / {left.MaxTu} TU, {left.Energy} / {left.MaxEnergy} d'énergie.";
         }
@@ -1301,7 +1354,7 @@ public partial class BattleScene : Node2D
     /// <summary>Dernier ordre de rechargement soumis au moteur depuis le chargement du scénario, ou <c>null</c>.</summary>
     internal ReloadResult? LastReload { get; private set; }
 
-    /// <summary>Tirs de la dernière phase Hostile rendus par le moteur, tels que le Joueur les connaît ; vide sans phase Hostile.</summary>
+    /// <summary>Tirs Hostiles et ripostes des soldats de la dernière phase Hostile rendus par le moteur, tels que le Joueur les connaît ; vide sans phase Hostile.</summary>
     internal IReadOnlyList<ShotReport> LastHostileShots { get; private set; } = [];
 
     /// <summary>Journal des tirs, dégâts et morts du panneau de combat, depuis le chargement : les lignes du moteur, dans l'ordre.</summary>
@@ -1313,8 +1366,8 @@ public partial class BattleScene : Node2D
     /// <summary>Annonce de l'issue montrée au plateau (titre puis texte du moteur), ou chaîne vide sans issue.</summary>
     internal string OutcomeText => _ui.OutcomePanel.Visible ? $"{_ui.OutcomeTitle.Text}\n{_ui.OutcomeMessage.Text}" : string.Empty;
 
-    /// <summary>Tirs restitués au dernier dessin : tireur, cible, issue, extrémités du trait à l'écran.</summary>
-    internal IReadOnlyList<(UnitId Shooter, UnitId Target, ShotKind Kind, Vector2 From, Vector2 To)> ShotsDrawn => _board?.LastShots ?? [];
+    /// <summary>Tirs restitués au dernier dessin : tireur, cible, issue, extrémités et couleur du trait à l'écran.</summary>
+    internal IReadOnlyList<(UnitId Shooter, UnitId Target, ShotKind Kind, Vector2 From, Vector2 To, Color Line)> ShotsDrawn => _board?.LastShots ?? [];
 
     /// <summary>Aperçu du tir peint au dernier dessin (tireur, cible, exécutable, texte), ou <c>null</c>.</summary>
     internal (UnitId Shooter, UnitId Target, bool Valid, string Text)? AimDrawn => _board?.LastAim;
@@ -1472,7 +1525,8 @@ public partial class BattleScene : Node2D
     /// Ordre de tir soumis au moteur. Tout vient du résultat : message et lignes (tirage, dégâts, mort, repérages, issue) pour
     /// le message, le bandeau d'événements et le journal ; état rendu ; marque du tir sur le plateau. Un tir refusé ne change
     /// que le message (et la connaissance, pour une rotation bloquée par une unité cachée) ; un tir accepté entre au journal
-    /// et au journal des tirs du panneau. Une sélection que le moteur n'accepte plus (bataille terminée) est effacée.
+    /// et au journal des tirs du panneau ; les ripostes qu'il provoque suivent ses lignes et sa marque. Une sélection que le
+    /// moteur n'accepte plus (tireur tué, bataille terminée) est effacée.
     /// </summary>
     private void Shoot(UnitId shooter, UnitId target)
     {
@@ -1505,6 +1559,7 @@ public partial class BattleScene : Node2D
             [
                 new ShotMark(shooter, target, !result.Hit ? ShotKind.Miss : result.TargetKilled ? ShotKind.Kill : ShotKind.Hit,
                     ShotText(result.Hit, result.Damage, result.TargetKilled), true),
+                .. result.Ripostes.Shots.Select(riposte => MarkOf(riposte, byPlayer: false)),
             ];
         }
 
@@ -1517,7 +1572,8 @@ public partial class BattleScene : Node2D
 
     /// <summary>
     /// Rechargement du soldat sélectionné (touche L, bouton), soumis au moteur ; son message s'affiche, l'état rendu remplace
-    /// l'état courant, un rechargement accepté entre au journal et au journal des tirs. Sans effet hors d'une bataille de combat.
+    /// l'état courant, un rechargement accepté entre au journal et au journal des tirs, suivi des ripostes qu'il provoque. Une
+    /// sélection que le moteur n'accepte plus est effacée. Sans effet hors d'une bataille de combat.
     /// </summary>
     private void Reload()
     {
@@ -1539,24 +1595,31 @@ public partial class BattleScene : Node2D
 
         if (result.Accepted)
         {
-            AddJournal([result.Message]);
-            _combatLog.Add(result.Message);
+            AddJournal(result.Lines);
+            _combatLog.Add(result.Lines[0]);
+            RecordRipostes(result.Ripostes);
         }
 
-        _eventHeadline = result.Message;
-        _eventDetails = string.Join("\n", RemainingCombat(unit));
+        _eventHeadline = result.Lines[0];
+        _eventDetails = string.Join("\n", [.. result.Lines.Skip(1), .. RemainingCombat(unit)]);
+        DropRefusedSelection();
         Refresh();
     }
 
-    /// <summary>Ressources de combat restantes du soldat, lues dans la vue du Joueur : TU et chargeur ; aucune ligne s'il n'y figure pas.</summary>
+    /// <summary>Ressources de combat restantes du soldat, lues dans la vue du Joueur : TU et chargeur ; aucune ligne s'il n'y figure pas ou s'il est mort.</summary>
     private IEnumerable<string> RemainingCombat(UnitId unit)
     {
         KnownUnit? known = State.ViewOf(Side.Player).Units.FirstOrDefault(candidate => candidate.Id == unit);
-        if (known is { Resources: { } tu, Combat: { } combat })
+        if (known is { Condition: not UnitCondition.Dead, Resources: { } tu, Combat: { } combat })
         {
             yield return $"Restant à {unit} : {tu.Tu} / {tu.MaxTu} TU, chargeur {combat.LoadedRounds} / {known.Profile?.Combat?.Weapon.MagazineCapacity.ToString(French) ?? "?"}.";
         }
     }
+
+    /// <summary>Marque d'un tir restitué par le moteur, Hostile ou riposte ; <paramref name="byPlayer"/> : le tireur est un soldat du Joueur.</summary>
+    internal static ShotMark MarkOf(ShotReport shot, bool byPlayer) =>
+        new(shot.Shooter, shot.Target, !shot.Hit ? ShotKind.Miss : shot.Killed ? ShotKind.Kill : ShotKind.Hit,
+            ShotText(shot.Hit, shot.Damage, shot.Killed), byPlayer);
 
     /// <summary>Texte de la marque d'un tir sur la cible : « manqué », « touché : 12 » ou « touché : 12 — mort » ; valeurs du moteur.</summary>
     private static string ShotText(bool hit, int damage, bool killed) =>
@@ -1598,12 +1661,18 @@ public partial class BattleScene : Node2D
     }
 
     /// <summary>
+    /// Statut montré : celui de l'état courant ; pendant la relecture d'un ordre, celui d'avant sa fin, pour ne pas annoncer
+    /// l'issue de la bataille avant que le pas dont la riposte la provoque soit montré.
+    /// </summary>
+    private BattleStatus ShownStatus => _replay is null ? State.Status : BattleStatus.AwaitingPlayer;
+
+    /// <summary>
     /// Met à jour le panneau de combat et l'annonce de l'issue : soldat sélectionné (lu dans la vue du Joueur), commandes,
     /// aperçu du tir sur l'ennemi survolé ou motif de refus du moteur, escouade, ennemis connus et journal des tirs.
     /// </summary>
     private void RefreshCombat()
     {
-        if (State.Status == BattleStatus.Ended && State.Outcome is BattleOutcome outcome)
+        if (ShownStatus == BattleStatus.Ended && State.Outcome is BattleOutcome outcome)
         {
             bool victory = outcome == BattleOutcome.Victory;
             _ui.ShowOutcome(victory ? "VICTOIRE" : "DÉFAITE", BattleRules.OutcomeMessage(outcome), victory);
@@ -1619,7 +1688,7 @@ public partial class BattleScene : Node2D
                 combat.LoadedRounds, profile.Weapon.MagazineCapacity, combat.SpareMagazines, profile.Weapon.Snap.TuCost, profile.Weapon.Aimed.TuCost,
                 profile.Weapon.ReloadTu)
             : null;
-        bool ended = State.Status == BattleStatus.Ended;
+        bool ended = ShownStatus == BattleStatus.Ended;
         bool canAct = soldier is not null && State.Status == BattleStatus.AwaitingPlayer && _replay is null;
 
         string previewTitle = string.Empty;
@@ -1777,7 +1846,8 @@ public partial class BattleScene : Node2D
     /// s'il en diffère (action acceptée, ou révélation par obstruction d'un refus faute de place) ; une commande acceptée
     /// par le moteur, action refusée comprise, entre au journal ; ses événements de connaissance passent au bandeau
     /// d'événements, et les unités repérées par la vue reçoivent le repère « ! ». Un refus ne change que ce que le moteur rend.
-    /// Toute action ferme le mode « orienter vers une case » (LOT-1T v1.1, §5), la sienne comprise.
+    /// Les ripostes à un changement de posture (M8-C18) s'y ajoutent au journal des tirs et sur le plateau, et une sélection que le
+    /// moteur n'accepte plus est effacée. Toute action ferme le mode « orienter vers une case » (LOT-1T v1.1, §5), la sienne comprise.
     /// </summary>
     private void Act(UnitActionResult result)
     {
@@ -1797,15 +1867,17 @@ public partial class BattleScene : Node2D
             AddJournal(result.Lines);
         }
 
+        RecordRipostes(result.Ripostes);
         _spotted.AddRange(result.Sighted.Select(unit => unit.Id));
         (_eventHeadline, _eventDetails) = ActionEvents(result);
+        DropRefusedSelection();
         Refresh();
     }
 
     /// <summary>
     /// Bandeau d'événements d'une action : en titre, les unités repérées par la vue s'il y en a, sinon « Événements de
     /// l'action de P4 : » ; puis les événements de connaissance tels que le moteur les écrit
-    /// (<see cref="UnitActionResult.Events"/> : révélations par blocage, rencontres, repérages, contacts, disparitions),
+    /// (<see cref="UnitActionResult.Events"/> : révélations par blocage, rencontres, repérages, contacts, disparitions, puis ripostes),
     /// une phrase par ligne ; rien sans événement.
     /// </summary>
     private static (string Headline, string Details) ActionEvents(UnitActionResult result)
@@ -1851,11 +1923,12 @@ public partial class BattleScene : Node2D
         }
     }
 
-    /// <summary>Fin de la relecture : le compte rendu de l'ordre entre au journal, et l'état final s'affichera.</summary>
+    /// <summary>Fin de la relecture : le compte rendu de l'ordre entre au journal, ses ripostes au journal des tirs, et l'état final s'affichera.</summary>
     private void EndReplay()
     {
-        AddJournal(_replay!.Lines);
+        WalkResult result = _replay!.Result;
         _replay = null;
+        RecordWalk(result);
     }
 
     /// <summary>
@@ -1932,7 +2005,7 @@ public partial class BattleScene : Node2D
     }
 
     /// <summary>
-    /// Journal des événements visibles du Joueur, dans l'ordre du moteur ; les tirs de la phase Hostile
+    /// Journal des événements visibles du Joueur, dans l'ordre du moteur ; les tirs et ripostes de la phase Hostile
     /// (<see cref="BattleProgress.Shots"/>) s'y inscrivent juste après l'entrée dans cette phase, où ils ont eu lieu, puis,
     /// si la bataille s'achève, l'annonce de son issue.
     /// </summary>
@@ -2003,13 +2076,13 @@ public partial class BattleScene : Node2D
         }
 
         _ui.Message.Text = ShownResult;
-        bool suspended = State.Status == BattleStatus.Suspended;
-        bool ended = State.Status == BattleStatus.Ended;
+        bool suspended = ShownStatus == BattleStatus.Suspended;
+        bool ended = ShownStatus == BattleStatus.Ended;
         _ui.SetTurn(suspended
             ? $"Tour {State.Turn} — {BattleRules.SuspendedMessage}"
             : ended ? $"Tour {State.Turn} — Bataille terminée : {(State.Outcome == BattleOutcome.Victory ? "victoire" : "défaite")}"
             : State.ActiveSide == Side.Player ? $"Tour {State.Turn} — Phase du Joueur" : $"Tour {State.Turn} — Phase : {BattleRules.Label(State.ActiveSide)}",
-            suspended || State.Outcome == BattleOutcome.Defeat);
+            suspended || (ended && State.Outcome == BattleOutcome.Defeat));
         RefreshBanner();
         if (_replay is { } replay)
         {
@@ -2030,8 +2103,8 @@ public partial class BattleScene : Node2D
         hud.Append("Bastion — scène de bataille (MEC-0006, tranches I1 à I3 ; MEC-0007)\n");
         hud.Append($"Scénario : {BattleScenarios.Title(Scenario)} (touche {BattleScenarios.KeyName(Scenario)})\n");
         hud.Append($"Tour : {State.Turn}\n");
-        hud.Append($"Phase : {(State.Status is BattleStatus.Suspended or BattleStatus.Ended ? "aucune" : BattleRules.Label(State.ActiveSide))}\n");
-        hud.Append($"Statut : {StatusText(State)}\n\n");
+        hud.Append($"Phase : {(suspended || ended ? "aucune" : BattleRules.Label(State.ActiveSide))}\n");
+        hud.Append($"Statut : {StatusText()}\n\n");
         if (Selected is UnitId selected && DisplayedUnits.FirstOrDefault(unit => unit.Id == selected) is { Resources: { } resources } unit)
         {
             hud.Append($"Unité sélectionnée : {unit.Id}\n");
@@ -2109,7 +2182,7 @@ public partial class BattleScene : Node2D
             _ui.ShowInvite("Aucune unité sélectionnée", "Clic gauche sur une unité du Joueur (jaune) pour la sélectionner.");
         }
 
-        _ui.ShowActions(State.Status == BattleStatus.Ended
+        _ui.ShowActions(ShownStatus == BattleStatus.Ended
             ? null
             : ActionsOf(Selected is UnitId chosen ? DisplayedUnits.FirstOrDefault(unit => unit.Id == chosen) : null));
         _ui.ShowOrienting(Orienting);
@@ -2190,13 +2263,13 @@ public partial class BattleScene : Node2D
         return accepted.Length == 0 ? "aucun" : string.Join(" → ", accepted);
     }
 
-    private static string StatusText(BattleState state) => state.Status switch
+    private string StatusText() => ShownStatus switch
     {
         BattleStatus.Created => "créée, non commencée",
         BattleStatus.AwaitingPlayer => "en attente des ordres du Joueur",
         BattleStatus.Suspended => BattleRules.SuspendedMessage,
-        BattleStatus.Ended => state.Outcome is BattleOutcome outcome ? $"terminée. {BattleRules.OutcomeMessage(outcome)}" : "terminée",
-        _ => state.Status.ToString(),
+        BattleStatus.Ended => State.Outcome is BattleOutcome outcome ? $"terminée. {BattleRules.OutcomeMessage(outcome)}" : "terminée",
+        _ => State.Status.ToString(),
     };
 }
 
@@ -2210,12 +2283,11 @@ public partial class BattleScene : Node2D
 /// </summary>
 internal sealed class WalkReplay
 {
-    private readonly WalkResult _result;
     private readonly List<GridPosition> _starts = [];
 
     internal WalkReplay(WalkResult result, GridPosition start)
     {
-        _result = result;
+        Result = result;
         _starts.Add(start);
         foreach (WalkStepReport step in result.Steps)
         {
@@ -2225,6 +2297,9 @@ internal sealed class WalkReplay
         Show(0);
     }
 
+    /// <summary>Résultat de l'ordre rejoué ; son compte rendu entre au journal à la fin de la relecture.</summary>
+    internal WalkResult Result { get; }
+
     /// <summary>Rang du pas rejoué, à partir de 0.</summary>
     internal int Index { get; private set; }
 
@@ -2232,7 +2307,7 @@ internal sealed class WalkReplay
     internal ulong? StepShownAtUsec { get; set; }
 
     /// <summary>Restitution du pas rejoué.</summary>
-    internal WalkStepReport Step => _result.Steps[Index];
+    internal WalkStepReport Step => Result.Steps[Index];
 
     /// <summary>Unités montrées : vue du Joueur après le pas, plus les rencontrées du pas, dans l'ordre des identifiants.</summary>
     internal IReadOnlyList<KnownUnit> Units { get; private set; } = [];
@@ -2246,9 +2321,12 @@ internal sealed class WalkReplay
     /// <summary>Unités repérées par la vue pendant le pas rejoué (source vue), qui reçoivent le repère « ! » le temps du pas.</summary>
     internal IReadOnlyList<UnitId> Spotted { get; private set; } = [];
 
+    /// <summary>Marques des ripostes provoquées par le pas rejoué (M8-C18), dans l'ordre de leur résolution.</summary>
+    internal IReadOnlyList<ShotMark> Shots { get; private set; } = [];
+
     /// <summary>
     /// Détail du bandeau d'événements pendant la relecture : message de MEC-0003 du pas, puis chacun de ses événements
-    /// (découvertes par la vue comprises, écrites par le moteur), un par ligne, cause de l'interruption écrite par le moteur au pas où la marche s'arrête, puis l'invite à terminer
+    /// (découvertes par la vue et ripostes comprises, écrites par le moteur), un par ligne, cause de l'interruption écrite par le moteur au pas où la marche s'arrête, puis l'invite à terminer
     /// la relecture.
     /// </summary>
     internal string Details
@@ -2256,7 +2334,7 @@ internal sealed class WalkReplay
         get
         {
             List<string> lines = [Step.Outcome.Message, .. Step.Events];
-            if (_result.Interruption is { } interruption && interruption.StepIndex == Index)
+            if (Result.Interruption is { } interruption && interruption.StepIndex == Index)
             {
                 lines.Add(interruption.Message);
             }
@@ -2267,25 +2345,19 @@ internal sealed class WalkReplay
     }
 
     /// <summary>Pas déjà rejoués, jusqu'au pas montré compris.</summary>
-    internal IEnumerable<WalkStepReport> ReplayedSteps => _result.Steps.Take(Index + 1);
-
-    /// <summary>Compte rendu de l'ordre par le moteur, qui entre au journal à la fin de la relecture.</summary>
-    internal string Message => _result.Message;
-
-    /// <summary>Le même compte rendu, une ligne par événement (<see cref="WalkResult.Lines"/>).</summary>
-    internal IReadOnlyList<string> Lines => _result.Lines;
+    internal IEnumerable<WalkStepReport> ReplayedSteps => Result.Steps.Take(Index + 1);
 
     /// <summary>Message affiché pendant la relecture, à la place du compte rendu : unité et destination de l'ordre.</summary>
-    internal string Announcement => $"Ordre de marche de {_result.Unit} vers {_result.Destination} : relecture pas à pas.";
+    internal string Announcement => $"Ordre de marche de {Result.Unit} vers {Result.Destination} : relecture pas à pas.";
 
     /// <summary>Titre du bandeau d'événements : unité, rang du pas et nombre de pas du chemin prévu.</summary>
     internal string Headline =>
-        $"Relecture de l'ordre de {_result.Unit} : pas {Index + 1} sur {_result.Order?.Path?.Steps.Count ?? _result.Steps.Count}";
+        $"Relecture de l'ordre de {Result.Unit} : pas {Index + 1} sur {Result.Order?.Path?.Steps.Count ?? Result.Steps.Count}";
 
     /// <summary>Passe au pas suivant ; faux après le dernier pas, la relecture étant alors terminée.</summary>
     internal bool Advance()
     {
-        if (Index + 1 >= _result.Steps.Count)
+        if (Index + 1 >= Result.Steps.Count)
         {
             return false;
         }
@@ -2297,8 +2369,9 @@ internal sealed class WalkReplay
     private void Show(int index)
     {
         Index = index;
-        WalkStepReport step = _result.Steps[index];
+        WalkStepReport step = Result.Steps[index];
         Spotted = step.Sighted.Select(unit => unit.Id).ToList();
+        Shots = step.Ripostes.Shots.Select(shot => BattleScene.MarkOf(shot, byPlayer: false)).ToList();
 
         // Une unité rencontrée et encore vue après le pas garde sa fiche de la vue, à laquelle s'ajoute la source
         // « rencontre » le temps du pas ; une unité rencontrée qui n'est plus vue après le pas n'est montrée que pendant lui.
@@ -2312,7 +2385,7 @@ internal sealed class WalkReplay
             .ToList();
 
         var trace = new List<GridPosition> { _starts[0] };
-        foreach (WalkStepReport done in _result.Steps.Take(index + 1).Where(done => done.Outcome.Accepted))
+        foreach (WalkStepReport done in Result.Steps.Take(index + 1).Where(done => done.Outcome.Accepted))
         {
             if (done.Outcome.Passage is Direction passage)
             {

@@ -386,16 +386,16 @@ internal sealed class BattleBoard
     private Vector2 ChestOf(KnownUnit unit) => Projection.Project(BodyCenterMm(unit), TopMm(unit) * 0.75f);
 
     /// <summary>Tirs restitués de la dernière commande (LOT-1W) : relevé du dernier dessin, pour le contrôle fumée.</summary>
-    internal IReadOnlyList<(UnitId Shooter, UnitId Target, ShotKind Kind, Vector2 From, Vector2 To)> LastShots => _shots;
+    internal IReadOnlyList<(UnitId Shooter, UnitId Target, ShotKind Kind, Vector2 From, Vector2 To, Color Line)> LastShots => _shots;
 
-    private readonly List<(UnitId Shooter, UnitId Target, ShotKind Kind, Vector2 From, Vector2 To)> _shots = [];
+    private readonly List<(UnitId Shooter, UnitId Target, ShotKind Kind, Vector2 From, Vector2 To, Color Line)> _shots = [];
 
     /// <summary>Aperçu du tir peint au dernier dessin (tireur, cible, tir exécutable, lignes), ou <c>null</c> : relevé pour le contrôle fumée.</summary>
     internal (UnitId Shooter, UnitId Target, bool Valid, string Text)? LastAim { get; private set; }
 
     /// <summary>
     /// Tirs de la dernière commande, restitués de façon provisoire et sobre : un trait du tireur à la cible, jaune pour le
-    /// Joueur et cramoisi pour un Hostile, cerné d'encre ; sur la cible, une étoile rouge-orangé pour un coup au but, un
+    /// Joueur et cramoisi pour un Hostile, ripostes comprises, cerné d'encre ; sur la cible, une étoile rouge-orangé pour un coup au but, un
     /// anneau gris barré pour un tir manqué ; au-dessus, le texte du moteur (« touché, 12 »). Un tir mortel ajoute « mort » ;
     /// le corps couché est celui que la vue du Joueur dessine déjà. Un tireur ou une cible qui n'est pas dans la vue du Joueur
     /// n'est pas dessiné : aucune position n'est devinée. Aucune règle ni aucun résultat n'est calculé ici.
@@ -415,6 +415,15 @@ internal sealed class BattleBoard
             Vector2 from = ChestOf(shooter);
             Vector2 to = ChestOf(target);
             float width = Mathf.Max(3f, Projection.CellPixels * 0.04f);
+
+            // Tirs croisés (un tir et sa riposte) : chaque trait s'écarte d'un côté de l'axe commun, pour qu'aucun ne couvre l'autre.
+            if (frame.Shots!.Any(other => other.Shooter == mark.Target && other.Target == mark.Shooter))
+            {
+                Vector2 aside = (to - from).Normalized().Orthogonal() * (width + 2f);
+                from += aside;
+                to += aside;
+            }
+
             Color line = mark.ByPlayer ? PlayerColor : HostileColor;
             canvas.DrawLine(from, to, InkColor, width + 4f, antialiased: true);
             canvas.DrawLine(from, to, line, width, antialiased: true);
@@ -450,7 +459,7 @@ internal sealed class BattleBoard
             Color textColor = mark.Kind == ShotKind.Miss ? MissColor : HitColor;
             canvas.DrawStringOutline(font, textStart, mark.Text, HorizontalAlignment.Left, -1f, size, 4, InkColor);
             canvas.DrawString(font, textStart, mark.Text, HorizontalAlignment.Left, -1f, size, textColor);
-            _shots.Add((mark.Shooter, mark.Target, mark.Kind, from, to));
+            _shots.Add((mark.Shooter, mark.Target, mark.Kind, from, to, line));
         }
     }
 

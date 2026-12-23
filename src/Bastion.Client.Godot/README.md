@@ -652,7 +652,7 @@ Sur le bord droit de la fenêtre, sous l'indicateur de tour, un **panneau de com
 - les boutons **Mode tir (S)**, **Recharger (L)** (coût en TU), **Instantané (I)** et **Visé (V)** (coûts en TU) ;
 - en mode tir, l'**aperçu** du tir sur l'ennemi survolé, tel que le moteur le rend : chance, exposition « n / 18 », distance, coût (mode + rotation), rotation éventuelle (huitièmes de tour, sens, orientation finale), TU restantes, état du chargeur ; si le moteur refuse le tir, son motif (`ShotPreview.Message`) ; sur le plateau, un trait pointillé du tireur à la cible et un cartouche (chance, exposition, coût) sous la cible, orange si le tir serait exécuté, gris sinon ;
 - l'**escouade** (points de vie, TU, chargeur de chacun, états) et les **ennemis connus** avec la source de leur connaissance (« vue », « déclarée », « tir »…) ;
-- le **journal des tirs, dégâts et morts** (les lignes du moteur : `ShotResult.Lines` pour les tirs du Joueur, `ShotReport.Message` pour ceux de la phase Hostile).
+- le **journal des tirs, dégâts et morts** (les lignes du moteur : `ShotResult.Lines` pour les tirs du Joueur, `ShotReport.Message` pour ceux de la phase Hostile, `RiposteOutcome.Lines` pour les ripostes aux actions du Joueur).
 
 Le message en haut à gauche, le bandeau d'événements (détail du dernier tir, TU et chargeur restants) et le journal du Joueur reçoivent les mêmes lignes. **Phase Hostile :** les tirs rendus par le moteur (`BattleProgress.Shots`) sont inscrits au journal juste après « phase Hostile : début. ». **Bataille terminée** (`BattleStatus.Ended`) : une annonce « VICTOIRE » ou « DÉFAITE » avec le texte de `BattleRules.OutcomeMessage`, l'indicateur de tour, le panneau de débogage et le panneau de combat la disent ; le moteur refuse toute commande (`BattleCommandRefusal.Ended`), et le client affiche ses refus.
 
@@ -664,9 +664,20 @@ Le message en haut à gauche, le bandeau d'événements (détail du dernier tir,
 - La source de connaissance `KnowledgeBasis.Shot` s'affiche « tir » (étiquette de survol, liste des ennemis connus).
 - La présentation artistique reste à valider par le propriétaire ; aucune refonte graphique n'est faite.
 
+### Ripostes (LOT-1W-T4a)
+
+Le moteur décide seul des ripostes (M8-C18 à M8-C22) ; aucune commande ne les ordonne. Le client les restitue dans l'ordre de leur résolution :
+- **après un tir, un changement de posture ou un rechargement** : une ligne « Riposte : … » chacune, au bandeau, au journal et au journal des tirs, et une marque de tir, après celle du tir éventuel ;
+- **pendant une marche** : la relecture montre les ripostes au pas qui les provoque (marque et lignes au bandeau). Avant ce pas, rien ne les annonce, ni la mort du marcheur, ni l'issue de la bataille ; les journaux et l'annonce de l'issue attendent la fin de la relecture. Le titre devient « Marche de P1 interrompue au pas 2 sur 5 : riposte de H3. », et les marques restent jusqu'à la commande suivante ;
+- **pendant la phase Hostile** : tirs Hostiles et ripostes de vos soldats sont entrelacés ; le titre les compte à part (« Phase Hostile : 2 tirs sur vos soldats, 2 ripostes de vos soldats. »).
+
+Le trait a la couleur du camp du tireur ; un tir et sa riposte sont tracés côte à côte. La chance d'une riposte est donnée pour vos soldats, jamais pour un ennemi. Un soldat tué par une riposte est désélectionné. Les entrées pendant une relecture suivent M8-C23, sans changement. Exception inchangée : dans le panneau de débogage, la vue consultée d'un autre camp donne l'état final de l'ordre rejoué, et le dit.
+
 ### Contrôle fumée du combat
 
 Une dernière partie du contrôle fumée (`CombatAsync`), après toutes les autres, inchangées et dans le même ordre, ne dépend pas des placements précis du scénario : elle cherche dans la vue du Joueur un tireur, une cible et un mode dont l'aperçu du moteur est valide (au besoin après quelques marches vers les Hostiles des données) et ne vérifie que des propriétés générales, chaque attendu venant du moteur appelé sur l'état d'avant l'ordre. Elle contrôle : S, I, V et L sans effet hors combat ; la touche A (tour 1, journal, panneau, plateau hors du panneau) ; la sélection et les données du soldat ; le clic hors mode tir (refus de sélection) ; le mode tir, les modes I et V ; la priorité des silhouettes ennemies ; l'aperçu (panneau et plateau) égal à celui du moteur ; le tir par un clic (message, tirage, dégâts, TU, chargeur, journal, journal des tirs, bandeau, marque, corps) ; le rechargement accepté puis refusé ; la fin de phase (tirs Hostiles du moteur au journal après l'entrée dans la phase Hostile) ; la source « tir » ; la non-fuite (aucune unité inconnue nommée, aucune santé adverse) ; puis, sur deux petites batailles de test choisies pour que le premier tir tue, la victoire et la défaite (annonce, corps, refus du moteur pour la sélection, la fin de phase, le tir et le rechargement) ; enfin Échap vers le prototype. Avec `--capture=<dossier>`, ses images sont nommées `bataille-NN-combat-<étape>.png`.
+
+Puis `RipostesAsync` (LOT-1W-T4a ; images `bataille-NN-t4a-<étape>.png`) contrôle la restitution des ripostes dans le scénario de combat (graine 20261214) et deux petites batailles de test : marche interrompue et entrées pendant sa relecture ; posture ; P4 qui se lève, tire et se rabaisse ; ripostes de P3 pendant la phase Hostile ; marcheur tué au deuxième pas, sans annonce au premier ; victoire par une riposte ; aucune chance adverse affichée.
 
 ## Prérequis
 
