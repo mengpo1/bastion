@@ -312,7 +312,7 @@ public class CombatMemoryMessageAcceptanceTests
     [InlineData(true)]
     public void AnotherLastingSource_KeepsTheLossSilent(bool shot)
     {
-        BattleUnitSetup[] units = [Fighter("P1", Side.Player, 2, 5, Direction.E), Enemy("H1", 8, 5, tu: shot ? 24 : 0), Far()];
+        BattleUnitSetup[] units = [Fighter("P1", Side.Player, 2, 5, Direction.E, tu: 3), Enemy("H1", 8, 5, tu: shot ? 39 : 0), Far()];
         BattleState state = shot
             ? End(Scripted(Start(Open(30, 12), units), 100)).State
             : Start(Open(30, 12), units, Declare(Side.Player, "H1"));
@@ -470,8 +470,8 @@ public class CombatMemoryMessageAcceptanceTests
         [
             Fighter("P1", Side.Player, 2, 5, Direction.W),
             Fighter("P2", Side.Player, 13, 5, Direction.E),
-            Fighter("H1", Side.Hostile, 10, 5, Direction.W, dexterity: 2, tu: 28),
-            Fighter("H2", Side.Hostile, 2, 19, Direction.S, dexterity: 2, tu: 30),
+            Fighter("H1", Side.Hostile, 10, 5, Direction.W, dexterity: 2, tu: 43),
+            Fighter("H2", Side.Hostile, 2, 19, Direction.S, dexterity: 2, tu: 45),
         ], Declare(Side.Hostile, "P2"));
         BattleProgress progress = End(Scripted(state, 100, 100));
         Assert.Equal(["H1>P2", "H2>P1"], progress.Shots.Select(shot => $"{shot.Shooter}>{shot.Target}"));
@@ -510,7 +510,7 @@ public class CombatMemoryMessageAcceptanceTests
         [
             Fighter("P1", Side.Player, 2, 5, Direction.E, hitPoints: 6),
             Fighter("P2", Side.Player, 28, 11, Direction.E),
-            Enemy("H1", 8, 5, tu: 24),
+            Enemy("H1", 8, 5, tu: 39),
             Fighter("H2", Side.Hostile, 8, 7, Direction.E, tu: 0),
         ]);
         BattleProgress progress = End(Scripted(state, 1, 50));

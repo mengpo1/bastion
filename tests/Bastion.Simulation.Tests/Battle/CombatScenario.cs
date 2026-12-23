@@ -41,17 +41,19 @@ namespace Bastion.Simulation.Tests.Battle;
 /// Situations proposées, toutes certifiées par <c>CombatScenarioTests</c> :
 /// </para>
 /// <list type="bullet">
-/// <item>Échange à découvert : P3 et H3 se voient dès le départ à 10 cases. Le Joueur joue le premier ; H3 riposte pendant sa
-/// phase sur tout soldat resté à découvert devant lui. H4, derrière la caisse de la cour, ne voit pas P3 (la ferme est entre eux).</item>
+/// <item>Échange à découvert : P3 et H3 se voient dès le départ à 10 cases. Le Joueur joue le premier ; H3 riposte (T4a,
+/// M8-C18) aux tirs de P3, puis tire pendant sa phase sur tout soldat resté à découvert devant lui. H4, derrière la caisse de
+/// la cour, ne voit pas P3 (la ferme est entre eux).</item>
 /// <item>Choix instantané ou visé, rechargement : quatre instantanés épuisent les 60 TU, deux visés en laissent 12, juste de
 /// quoi recharger ; le chargeur partiel retourne en réserve.</item>
 /// <item>Sortie d'un couvert pour tirer, repli : P4 se lève derrière sa caisse (4 TU), tire, se rabaisse (4 TU) et n'est plus
-/// exposé. H4, collé à la caisse de la cour, est une cible difficile (la caisse le cache jusqu'à la poitrine à P4).
-/// P2 avance de deux cases sur le chemin, tire sur H2 à 12 cases et recule hors de vue : la révélation par le tir expire à son
-/// premier pas.</item>
-/// <item>Muret à genou et progression couchée : tous les Hostiles sont au sud du muret du potager. Un soldat qui longe la ferme
-/// par le nord gagne l'abri du muret ; agenouillé il y est quatre fois moins exposé qu'à découvert, couché il ne l'est plus du
-/// tout et peut ramper le long du muret, hors de vue de tous les Hostiles, sortir à genou pour tirer puis se recoucher.</item>
+/// exposé ; H3 et H4, qui le voient debout, ripostent (T4a). H4, collé à la caisse de la cour, est une cible difficile (la
+/// caisse le cache jusqu'à la poitrine à P4). P2 avance de deux cases sur le chemin, tire sur H2 à 12 cases et recule hors de
+/// vue : la révélation par le tir expire à son premier pas.</item>
+/// <item>Muret à genou et progression couchée : tous les Hostiles sont au sud du muret du potager. Un soldat qui longe la
+/// ferme par le nord gagne l'abri du muret, sous la riposte de H1 dès qu'il l'a repéré (T4a) ; agenouillé il y est quatre
+/// fois moins exposé qu'à découvert, couché il ne l'est plus du tout et peut ramper le long du muret, hors de vue de tous les
+/// Hostiles, sortir à genou pour tirer, sous la riposte de H1 (T4a), puis se recoucher.</item>
 /// <item>Perte d'un soldat, élimination des Hostiles : H3 et H1 tuent un soldat laissé à découvert en deux tirs heureux (18 de
 /// dégâts à 150 %) ; les quatre Hostiles s'éliminent en trois tours.</item>
 /// </list>

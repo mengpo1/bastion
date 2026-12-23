@@ -36,10 +36,10 @@ public class CombatHostileAcceptanceTests
     {
         BattleState state = Scripted(Start(Scenario(Open(20, 8),
         [
-            Fighter("P1", Side.Player, 1, 3, Direction.E),
-            Fighter("H3", Side.Hostile, 12, 1, Direction.W, tu: 24),
-            Fighter("H1", Side.Hostile, 12, 3, Direction.W, tu: 24),
-            Fighter("H2", Side.Hostile, 12, 5, Direction.W, tu: 24),
+            Fighter("P1", Side.Player, 1, 3, Direction.E, tu: 0),
+            Fighter("H3", Side.Hostile, 12, 1, Direction.W, tu: 39),
+            Fighter("H1", Side.Hostile, 12, 3, Direction.W, tu: 39),
+            Fighter("H2", Side.Hostile, 12, 5, Direction.W, tu: 39),
         ], [Declare(Side.Hostile, "P1")])), 100, 100, 100);
         Assert.Equal("1:H1>P1- ; 1:H2>P1- ; 1:H3>P1-", Reports(End(state)));
     }
@@ -57,12 +57,12 @@ public class CombatHostileAcceptanceTests
     public void TargetChoice_BestChance_ThenNearest_ThenCanonical(string situation)
     {
         TacticalMap map = situation == "c" ? new TacticalMapBuilder(14, 10, 1500m).Block(At(7, 5), 1000).Build() : Open(14, 10);
-        BattleUnitSetup hostile = Fighter("H1", Side.Hostile, 10, 5, Direction.W, dexterity: 2, tu: 24);
+        BattleUnitSetup hostile = Fighter("H1", Side.Hostile, 10, 5, Direction.W, dexterity: 2, tu: 39);
         (BattleUnitSetup p1, BattleUnitSetup p2, string expected) = situation switch
         {
-            "a" => (Fighter("P1", Side.Player, 2, 5, Direction.E), Fighter("P2", Side.Player, 4, 5, Direction.E), "P2"),
-            "b" => (Fighter("P1", Side.Player, 5, 4, Direction.E), Fighter("P2", Side.Player, 5, 6, Direction.E), "P1"),
-            _ => (Fighter("P1", Side.Player, 6, 5, Direction.E, Posture.Kneeling), Fighter("P2", Side.Player, 2, 7, Direction.E), "P2"),
+            "a" => (Fighter("P1", Side.Player, 2, 5, Direction.E, tu: 0), Fighter("P2", Side.Player, 4, 5, Direction.E, tu: 0), "P2"),
+            "b" => (Fighter("P1", Side.Player, 5, 4, Direction.E, tu: 0), Fighter("P2", Side.Player, 5, 6, Direction.E, tu: 0), "P1"),
+            _ => (Fighter("P1", Side.Player, 6, 5, Direction.E, Posture.Kneeling, tu: 0), Fighter("P2", Side.Player, 2, 7, Direction.E, tu: 0), "P2"),
         };
         if (situation == "c")
         {
@@ -77,19 +77,19 @@ public class CombatHostileAcceptanceTests
     }
 
     /// <summary>
-    /// Mode (M8-C10) : tir visé tant que les TU le permettent, sinon instantané ; tirs répétés tant qu'il reste une cible et
-    /// les TU d'un tir. 24 TU : un visé (0 restante) ; 23 : un instantané (8) ; 39 : un visé puis un instantané (0) ;
-    /// 14 : aucun tir.
+    /// Mode (M8-C10, réserve de 15 TU de M8-C22) : tir visé tant que les TU le permettent, sinon instantané ; tirs répétés
+    /// tant qu'il reste une cible et les TU d'un tir, réserve gardée. 39 TU : un visé (15 restantes) ; 38 : un instantané (23) ;
+    /// 54 : un visé puis un instantané (15) ; 29 : aucun tir. P1, sans TU, ne riposte pas.
     /// </summary>
     [Theory]
-    [InlineData(24, 1, 0, 9)]
-    [InlineData(23, 1, 8, 9)]
-    [InlineData(39, 2, 0, 8)]
-    [InlineData(14, 0, 14, 10)]
+    [InlineData(39, 1, 15, 9)]
+    [InlineData(38, 1, 23, 9)]
+    [InlineData(54, 2, 15, 8)]
+    [InlineData(29, 0, 29, 10)]
     public void Mode_IsAimedWhileAffordable_ThenSnap(int tu, int shots, int tuAfter, int rounds)
     {
         BattleState state = Scripted(Start(Open(14, 5),
-            [Fighter("P1", Side.Player, 1, 2, Direction.E), Fighter("H1", Side.Hostile, 9, 2, Direction.W, tu: tu)],
+            [Fighter("P1", Side.Player, 1, 2, Direction.E, tu: 0), Fighter("H1", Side.Hostile, 9, 2, Direction.W, tu: tu)],
             Declare(Side.Hostile, "P1")), 100, 100);
         BattleProgress progress = End(state);
         Assert.Equal(shots, progress.Shots.Count);
@@ -107,8 +107,8 @@ public class CombatHostileAcceptanceTests
     {
         BattleState state = Scripted(Start(Open(14, 5),
         [
-            Fighter("P1", Side.Player, 1, 2, Direction.E),
-            Fighter("H1", Side.Hostile, 9, 2, Direction.W, tu: 24),
+            Fighter("P1", Side.Player, 1, 2, Direction.E, tu: 0),
+            Fighter("H1", Side.Hostile, 9, 2, Direction.W, tu: 39),
             Civil("N1", 7, 2, Direction.E),
         ], Declare(Side.Hostile, "P1")), 100);
         Assert.NotNull(Bases(state, Side.Hostile, "N1"));
@@ -126,9 +126,9 @@ public class CombatHostileAcceptanceTests
     {
         BattleState state = Scripted(Start(new TacticalMapBuilder(12, 8, 1500m).Block(At(4, 5)).Build(),
         [
-            Fighter("P1", Side.Player, 8, 4, Direction.W),
-            Fighter("P2", Side.Player, 5, 0, Direction.S),
-            Fighter("H1", Side.Hostile, 5, 4, Direction.N, Posture.Prone, dexterity: 2, tu: 24),
+            Fighter("P1", Side.Player, 8, 4, Direction.W, tu: 0),
+            Fighter("P2", Side.Player, 5, 0, Direction.S, tu: 0),
+            Fighter("H1", Side.Hostile, 5, 4, Direction.N, Posture.Prone, dexterity: 2, tu: 39),
         ], Declare(Side.Hostile, "P1"), Declare(Side.Hostile, "P2")), 100);
         Assert.Equal("1:H1>P2-", Reports(End(state)));
         Assert.Equal(Direction.N, Own(End(state).State, "H1").Orientation);
@@ -136,9 +136,8 @@ public class CombatHostileAcceptanceTests
 
     /// <summary>
     /// Tir à 0 % (mandat §14 et §19 : comportement à observer, la doctrine ne l'interdit pas) : H1, Dex 1 et Per 1, à 25
-    /// cases de P1 : 59 − 60 = −1, borné à 0. H1 tire quand même, deux tirs visés, qui manquent même au tirage 1, et
-    /// consomment deux cartouches ; il lui reste 12 TU et sa réserve est plus pleine (10 contre 8) : il recharge en fin
-    /// d'activation.
+    /// cases de P1 : 59 − 60 = −1, borné à 0. H1 tire quand même, un tir visé puis un instantané, qui manquent
+    /// même au tirage 1, et consomment deux cartouches ; il lui reste 21 TU : recharger entamerait sa réserve de 15 TU (M8-C22), il ne recharge pas.
     /// </summary>
     [Fact]
     public void Hostiles_ShootAtZeroPercent_ObservedBehaviour()
@@ -148,9 +147,9 @@ public class CombatHostileAcceptanceTests
             Declare(Side.Hostile, "P1")), 1, 1);
         BattleProgress progress = End(state);
         Assert.Equal("1:H1>P1- ; 1:H1>P1-", Reports(progress));
-        Assert.Equal(10, Own(progress.State, "H1").Combat!.LoadedRounds);
-        Assert.Equal(new[] { 10, 8 }, Own(progress.State, "H1").Combat!.SpareMagazines.ToArray());
-        Assert.Equal(0, Own(progress.State, "H1").Resources!.Tu);
+        Assert.Equal(8, Own(progress.State, "H1").Combat!.LoadedRounds);
+        Assert.Equal(new[] { 10, 10 }, Own(progress.State, "H1").Combat!.SpareMagazines.ToArray());
+        Assert.Equal(21, Own(progress.State, "H1").Resources!.Tu);
         Assert.Equal(30, Own(progress.State, "P1").Combat!.HitPoints);
     }
 
@@ -159,16 +158,18 @@ public class CombatHostileAcceptanceTests
     // ------------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// Rechargement (M8-C10) : (a) chargeur vidé en cours d'activation : tir (24), rechargement (12), tir (24) ; (b) vide
+    /// Rechargement (M8-C10) : (a) chargeur vidé en cours d'activation : tir (24), rechargement (12), puis plus aucun tir, qui
+    /// entamerait la réserve de 15 TU (M8-C22) ; vide au départ : rechargement (12), puis tir (24) ; (b) vide
     /// sans réserve : aucune action ; (c) sans cible, chargeur partiel et réserve plus pleine : rechargement en fin
-    /// d'activation ; (d) après un tir, 12 TU restantes : rechargement en fin d'activation ; (e) réserve moins pleine :
+    /// d'activation ; (d) après un tir, 27 TU restantes : rechargement en fin d'activation, réserve gardée ; (e) réserve moins pleine :
     /// aucun rechargement. Sans ennemi connu (c, e), H1 tourne le dos à P1 et ne le connaît pas.
     /// </summary>
     [Theory]
-    [InlineData("a", 1, new[] { 10 }, 60, true, 2, 9, new int[0], 0)]
+    [InlineData("a", 1, new[] { 10 }, 60, true, 1, 10, new int[0], 24)]
+    [InlineData("a, vide au départ", 0, new[] { 10 }, 60, true, 1, 9, new int[0], 24)]
     [InlineData("b", 0, new int[0], 60, true, 0, 0, new int[0], 60)]
     [InlineData("c", 5, new[] { 10 }, 60, false, 0, 10, new[] { 5 }, 48)]
-    [InlineData("d", 5, new[] { 10 }, 36, true, 1, 10, new[] { 4 }, 0)]
+    [InlineData("d", 5, new[] { 10 }, 51, true, 1, 10, new[] { 4 }, 15)]
     [InlineData("e", 5, new[] { 3 }, 60, false, 0, 5, new[] { 3 }, 60)]
     public void Reload_WhenEmpty_AndAtTheEndOfTheActivation(
         string situation, int loaded, int[] spares, int tu, bool knowsPlayer, int shots, int roundsAfter, int[] sparesAfter, int tuAfter)
@@ -176,7 +177,7 @@ public class CombatHostileAcceptanceTests
         _ = situation;
         BattleState state = Scripted(Start(Scenario(Open(14, 5),
             [
-                Fighter("P1", Side.Player, 1, 2, Direction.E),
+                Fighter("P1", Side.Player, 1, 2, Direction.E, tu: 0),
                 Fighter("H1", Side.Hostile, 9, 2, knowsPlayer ? Direction.W : Direction.E, loaded: loaded, spares: spares, tu: tu),
             ],
             knowsPlayer ? [Declare(Side.Hostile, "P1")] : [])), 100, 100);
@@ -203,7 +204,7 @@ public class CombatHostileAcceptanceTests
     {
         BattleState state = Scripted(Start(Open(14, 8),
         [
-            Fighter("P1", Side.Player, 12, 6, Direction.W),
+            Fighter("P1", Side.Player, 12, 6, Direction.W, tu: 0),
             Civil("N1", 4, 4, Direction.W),
             Fighter("H1", Side.Hostile, 5, 4, Direction.N, Posture.Prone, loaded: 5, spares: [10], tu: 60),
         ], Declare(Side.Hostile, "P1")));
@@ -219,8 +220,8 @@ public class CombatHostileAcceptanceTests
     /// <summary>
     /// Suite d'une activation après un tir refusé (M8-C10 : « il continue tant qu'il a une cible et les TU d'un tir » ;
     /// mandat §14 : aucune boucle sur une action refusée). Même position, mais l'unité cachée sur le passage des pieds est
-    /// P3, du Joueur : révélée par obstruction, elle devient une cible ; H1 tire sur elle (deux tirs visés, manqués par les
-    /// tirages imposés 100 ; Dextérité 2, dont la chance à courte portée reste sous 100 %, T1b, M8-C15). P1 n'est plus retenu parce que sa rotation, à sens unique, est désormais connue bloquée par P3
+    /// P3, du Joueur : révélée par obstruction, elle devient une cible ; H1 tire sur elle (un tir visé puis un instantané,
+    /// réserve de 15 TU gardée, M8-C22, manqués par les tirages imposés 100 ; Dextérité 2, dont la chance à courte portée reste sous 100 %, T1b, M8-C15). P1 n'est plus retenu parce que sa rotation, à sens unique, est désormais connue bloquée par P3
     /// (le test suivant traite d'une cible qui redevient possible). Un tirage de plus lèverait une exception.
     /// </summary>
     [Fact]
@@ -228,8 +229,8 @@ public class CombatHostileAcceptanceTests
     {
         BattleState state = Scripted(Start(Open(14, 8),
         [
-            Fighter("P1", Side.Player, 12, 6, Direction.W),
-            Fighter("P3", Side.Player, 4, 4, Direction.W),
+            Fighter("P1", Side.Player, 12, 6, Direction.W, tu: 0),
+            Fighter("P3", Side.Player, 4, 4, Direction.W, tu: 0),
             Fighter("H1", Side.Hostile, 5, 4, Direction.N, Posture.Prone, loaded: 5, spares: [10], tu: 60, dexterity: 2),
         ], Declare(Side.Hostile, "P1")), 100, 100);
         BattleProgress progress = End(state);
@@ -239,7 +240,7 @@ public class CombatHostileAcceptanceTests
         KnownUnit h1 = Own(progress.State, "H1");
         Assert.Equal(3, h1.Combat!.LoadedRounds);
         Assert.Equal([10], h1.Combat.SpareMagazines);
-        Assert.True(h1.Resources!.Tu < 12);
+        Assert.InRange(h1.Resources!.Tu, 15, 26); // Réserve gardée (M8-C22) ; un rechargement de 12 TU l'entamerait.
         Assert.Equal(2, Draws(progress.State));
     }
 
@@ -250,15 +251,16 @@ public class CombatHostileAcceptanceTests
     /// connaissance du camp, les deux sens étant libres pour lui. N1, civil inconnu du camp Hostile, en (5,3) : les pieds
     /// le heurtent en tournant dans le sens horaire (ils passent au nord), pas dans le sens antihoraire (ils passent au
     /// sud). Le premier essai est refusé et révèle N1 par obstruction ; le sens horaire devient connu bloqué, le tir vers NO
-    /// redevient possible et H1 le fait : 3 + 24 TU, puis un second tir visé (24 TU), 9 TU restantes, trop peu pour un
-    /// autre tir ou un rechargement. Tirages imposés 100 (manqués) ; aucun tirage avant le premier tir accepté.
+    /// redevient possible et H1 le fait : 3 + 24 TU, puis un tir instantané (15 TU), 18 TU restantes, trop peu pour un
+    /// autre tir ou un rechargement, réserve de 15 TU gardée (M8-C22). Tirages imposés 100 (manqués) ; aucun tirage avant le
+    /// premier tir accepté.
     /// </summary>
     [Fact]
     public void ARefusedShot_TheSameTargetIsRetriedInTheOtherSenseOnceTheBlockerIsRevealed()
     {
         BattleState state = Scripted(Start(Open(14, 9),
         [
-            Fighter("P1", Side.Player, 0, 4, Direction.E),
+            Fighter("P1", Side.Player, 0, 4, Direction.E, tu: 0),
             Civil("N1", 5, 3, Direction.N),
             Fighter("H1", Side.Hostile, 5, 4, Direction.E, Posture.Prone, tu: 60),
         ], Declare(Side.Hostile, "P1")), 100, 100);
@@ -267,7 +269,7 @@ public class CombatHostileAcceptanceTests
         Assert.All(progress.Shots, shot => Assert.False(shot.Hit));
         Assert.Contains("Obstruction", Bases(progress.State, Side.Hostile, "N1")); // vu aussi, une fois H1 tourné vers NO
         KnownUnit h1 = Own(progress.State, "H1");
-        Assert.Equal((Direction.NW, 9, 8), (h1.Orientation, h1.Resources!.Tu, h1.Combat!.LoadedRounds));
+        Assert.Equal((Direction.NW, 18, 8), (h1.Orientation, h1.Resources!.Tu, h1.Combat!.LoadedRounds));
         Assert.Equal(2, Draws(progress.State));
     }
 
@@ -315,18 +317,18 @@ public class CombatHostileAcceptanceTests
     }
 
     /// <summary>
-    /// Un Hostile mort n'agit plus (M8-C08) : P1 tue H1 (60 TU, qui le connaît par la vue) ; dans la phase Hostile, seul H2
-    /// tire. Une unité du Joueur morte ne reçoit plus d'ordre.
+    /// Un Hostile mort n'agit plus (M8-C08) : P1 tue H1 (60 TU, qui le connaît par la vue) ; dans la phase Hostile, seul H2,
+    /// dont les TU ne reviennent qu'à l'entrée de sa phase, tire. Une unité du Joueur morte ne reçoit plus d'ordre.
     /// </summary>
     [Fact]
     public void ADeadUnit_NeverActsAgain()
     {
         BattleState state = Scripted(Start(Open(14, 5),
         [
-            Fighter("P1", Side.Player, 1, 2, Direction.E),
-            Fighter("P2", Side.Player, 1, 4, Direction.E, hitPoints: 6),
+            Fighter("P1", Side.Player, 1, 2, Direction.E, tu: 24),
+            Fighter("P2", Side.Player, 1, 4, Direction.E, hitPoints: 6, tu: 0),
             Fighter("H1", Side.Hostile, 6, 2, Direction.W, hitPoints: 6, tu: 60),
-            Fighter("H2", Side.Hostile, 12, 4, Direction.W, tu: 24),
+            Fighter("H2", Side.Hostile, 12, 4, Direction.W, tu: 0, recovery: 39),
         ], Declare(Side.Player, "H1"), Declare(Side.Hostile, "P2")), 1, 50, 1, 50);
         ShotResult kill = BattleRules.OrderShot(state, Id("P1"), Id("H1"), FireMode.Aimed);
         Assert.True(kill.TargetKilled);
@@ -349,10 +351,10 @@ public class CombatHostileAcceptanceTests
         TacticalMap map = new TacticalMapBuilder(20, 10, 1500m).Block(At(14, 5), 1000).Build();
         BattleUnitSetup[] common =
         [
-            Fighter("P1", Side.Player, 13, 5, Direction.E, Posture.Kneeling),
+            Fighter("P1", Side.Player, 13, 5, Direction.E, Posture.Kneeling, tu: 0),
             Fighter("H1", Side.Hostile, 17, 5, Direction.W, dexterity: 2, tu: 60),
         ];
-        BattleUnitSetup p9 = Fighter("P9", Side.Player, 4, 2, Direction.E);
+        BattleUnitSetup p9 = Fighter("P9", Side.Player, 4, 2, Direction.E, tu: 0);
         // P9 à (−13 ; −3) cases de H1 : √178 ≈ 13,342 ; 67 − 3 × 3,342 ≈ 56,97 → 57 %. P1 à 4 cases, 3 points sur 18 : 14 % (T1b, M8-C15).
         Assert.Equal(57, ChanceOracle.Experimental(2, 3, FireMode.Aimed, 178, 18));
         Assert.Equal(3, ExposureOracle.Count(map, common[1], Direction.W, common[0]));
@@ -446,14 +448,14 @@ public class CombatHostileAcceptanceTests
         [
             Fighter("P1", Side.Player, 1, 2, Direction.E, hitPoints: 6),
             unfit,
-            Fighter("H1", Side.Hostile, 8, 2, Direction.W, tu: 24),
-            Fighter("H2", Side.Hostile, 9, 4, Direction.W, tu: 24),
+            Fighter("H1", Side.Hostile, 8, 2, Direction.W, tu: 39),
+            Fighter("H2", Side.Hostile, 9, 4, Direction.W, tu: 39),
             Civil("N1", 12, 0, Direction.W),
         ], Declare(Side.Hostile, "P1"), Declare(Side.Hostile, "P2")), 1, 50);
         BattleProgress progress = End(state);
         Assert.Equal("1:H1>P1!", Reports(progress));
         AssertEnded(progress.State, BattleOutcome.Defeat);
-        Assert.Equal(24, Own(progress.State, "H2").Resources!.Tu);
+        Assert.Equal(39, Own(progress.State, "H2").Resources!.Tu);
         Assert.Equal(BattleRules.OutcomeMessage(BattleOutcome.Defeat), progress.Message);
     }
 

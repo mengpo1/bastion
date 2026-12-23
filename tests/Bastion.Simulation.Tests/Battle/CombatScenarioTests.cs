@@ -33,6 +33,8 @@ public class CombatScenarioTests(ITestOutputHelper output)
 
     private static UnitId Id(string value) => new(value);
 
+    private static string Describe(ShotReport shot) => $"{shot.Shooter}>{shot.Target}{(shot.IsRiposte ? " riposte" : string.Empty)}";
+
     private static GridPosition At(int column, int row) => new(column, row);
 
     /// <summary>Flux imposé : les tirages donnés, puis des tirages « manqué » (qui sont aussi une intensité valide).</summary>
@@ -54,30 +56,40 @@ public class CombatScenarioTests(ITestOutputHelper output)
 
         public bool IsKnownToPlayer(string id) => State.ViewOf(Side.Player).Units.Any(unit => unit.Id == Id(id));
 
-        /// <summary>Marche vers la case, en reprenant l'ordre après chaque interruption (nouvel ennemi repéré).</summary>
-        public void Walk(string id, int column, int row)
+        /// <summary>
+        /// Marche vers la case, en reprenant l'ordre après chaque interruption (nouvel ennemi repéré, ou riposte, M8-C21) ; les
+        /// ripostes éventuelles sont manquées. Rend le nombre de ripostes essuyées.
+        /// </summary>
+        public int Walk(string id, int column, int row)
         {
+            RandomStream before = State.Combat!.Random;
+            int ripostes = 0;
             for (int attempt = 0; attempt < 8; attempt++)
             {
-                WalkResult walk = BattleRules.OrderWalk(State, Id(id), At(column, row));
+                WalkResult walk = BattleRules.OrderWalk(Scripted(State), Id(id), At(column, row));
                 output.WriteLine($"  {walk.Message}");
                 Assert.True(walk.Accepted, walk.Message);
-                State = walk.State;
+                State = walk.State.WithCombat(walk.State.Combat! with { Random = before });
+                ripostes += walk.Steps.Sum(step => step.Ripostes.Shots.Count);
                 if (Unit(id).Position == At(column, row))
                 {
-                    return;
+                    return ripostes;
                 }
             }
 
             Assert.Fail($"{id} n'atteint pas ({column},{row}).");
+            return ripostes;
         }
 
-        public void Posture(string id, Posture posture)
+        /// <summary>Changement de posture ; les ripostes éventuelles (M8-C18) sont manquées, sauf tirages donnés.</summary>
+        public UnitActionResult Posture(string id, Posture posture, params int[] draws)
         {
-            UnitActionResult action = BattleRules.ChangePosture(State, Id(id), posture);
+            RandomStream before = State.Combat!.Random;
+            UnitActionResult action = BattleRules.ChangePosture(Scripted(State, draws), Id(id), posture);
             output.WriteLine($"  {action.Message}");
             Assert.True(action.Accepted, action.Message);
-            State = action.State;
+            State = action.State.WithCombat(action.State.Combat! with { Random = before });
+            return action;
         }
 
         public void Turn(string id, Direction direction)
@@ -242,19 +254,18 @@ public class CombatScenarioTests(ITestOutputHelper output)
         Assert.True(snap.Plan!.Chance is > 20 and < 80);
         Assert.Equal(0, snap.Plan.RotationEighths);
 
-        // P3 touche H3 une fois, puis manque : H3 perd 12 points de vie ; P3 a tiré deux cartouches et dépensé 30 TU.
-        table.Shoot("P3", "H3", FireMode.Snap, hit: true);
-        table.Shoot("P3", "H3", FireMode.Snap, hit: false);
+        // P3 touche H3 une fois, puis manque ; H3, dont la part de TU est la plus forte, riposte à chaque tir et manque. H3 perd 12 points de vie ; P3 a tiré deux cartouches et dépensé 30 TU.
+        Assert.Equal(["H3>P3 riposte"], table.Shoot("P3", "H3", FireMode.Snap, hit: true).Ripostes.Shots.Select(Describe));
+        Assert.Equal(["H3>P3 riposte"], table.Shoot("P3", "H3", FireMode.Snap, hit: false).Ripostes.Shots.Select(Describe));
         Assert.Equal(18, table.HitPoints("H3"));
         Assert.Equal(8, table.Unit("P3").Combat!.LoadedRounds);
         Assert.Equal(30, table.Tu("P3"));
 
-        // Phase Hostile : H3, révélé et resté à découvert, riposte sur P3 (deux tirs visés ; un coup au but de 12). H4, derrière
+        // Phase Hostile : H3, révélé et resté à découvert, tire sur P3 (un tir visé au but, 12, puis un instantané
+        // manqué : la réserve de 15 TU lui interdit un second visé, M8-C22) ; P3, à qui il reste 30 TU, riposte au second (M8-C19). H4, derrière
         // sa caisse, ne voit pas P3 (la ferme est entre eux) et ne tire pas.
         BattleProgress end = table.EndPhase(Hit, Normal, Miss);
-        Assert.Equal(2, end.Shots.Count);
-        Assert.All(end.Shots, shot => Assert.Equal(Id("H3"), shot.Shooter));
-        Assert.All(end.Shots, shot => Assert.Equal(Id("P3"), shot.Target));
+        Assert.Equal(["H3>P3", "H3>P3", "P3>H3 riposte"], end.Shots.Select(Describe));
         Assert.Equal(18, table.HitPoints("P3"));
         Assert.Equal(30, table.HitPoints("P1"));
         Assert.Null(table.State.Outcome);
@@ -338,19 +349,21 @@ public class CombatScenarioTests(ITestOutputHelper output)
         Assert.Equal(ShotRefusal.NoLineOfFire, hidden.ShotRefusal);
         output.WriteLine(hidden.Message);
 
-        // Debout (4 TU), il voit H3 en entier ; il tire, puis se rabaisse (4 TU) derrière la caisse.
-        table.Posture("P4", Posture.Standing);
+        // Debout (4 TU), il voit H3 en entier, mais H3 et H4 le voient aussi et ripostent (M8-C18) : sortir du couvert n'est plus
+        // gratuit. Debout derrière la caisse, P4 est déjà peu exposé à H3.
+        UnitActionResult rises = table.Posture("P4", Posture.Standing);
+        Assert.Equal(["H3>P4 riposte", "H4>P4 riposte"], rises.Ripostes.Shots.Select(Describe));
+        ShotPlanning.Outcome standing = table.HostilePlan("H3", "P4");
+        Assert.Equal(ShotRefusal.None, standing.Refusal);
+        Assert.True(standing.Plan!.ExposedPoints is > 0 and < 18);
         ShotPreview open = table.Preview("P4", "H3", FireMode.Snap);
         Assert.True(open.Valid, open.Message);
         Assert.Equal(18, open.Plan!.ExposedPoints);
         table.Shoot("P4", "H3", FireMode.Snap, hit: true);
         table.Shoot("P4", "H3", FireMode.Snap, hit: false);
 
-        // Debout derrière la caisse, P4 est déjà peu exposé à H3 ; agenouillé, il ne l'est plus du tout.
-        ShotPlanning.Outcome standing = table.HostilePlan("H3", "P4");
-        Assert.Equal(ShotRefusal.None, standing.Refusal);
-        Assert.True(standing.Plan!.ExposedPoints is > 0 and < 18);
-        table.Posture("P4", Posture.Kneeling);
+        // Il se rabaisse (4 TU) : agenouillé, il n'est plus exposé du tout, et personne ne riposte à ce repli.
+        Assert.Empty(table.Posture("P4", Posture.Kneeling).Ripostes.Shots);
         ShotPlanning.Outcome kneeling = table.HostilePlan("H3", "P4");
         Assert.Equal(ShotRefusal.NoLineOfFire, kneeling.Refusal);
         output.WriteLine($"exposition de P4 à H3 : debout {standing.Plan.ExposedPoints}/18, chance {standing.Plan.Chance} % ; à genou {kneeling.Plan!.ExposedPoints}/18");
@@ -360,7 +373,7 @@ public class CombatScenarioTests(ITestOutputHelper output)
         Assert.Equal(60 - 4 - 15 - 15 - 4, table.Tu("P4"));
         BattleProgress end = table.EndPhase(Miss, Miss);
         Assert.DoesNotContain(end.Shots, shot => shot.Target == Id("P4"));
-        Assert.All(end.Shots, shot => Assert.Equal(Id("P3"), shot.Target));
+        Assert.All(end.Shots.Where(shot => !shot.IsRiposte), shot => Assert.Equal(Id("P3"), shot.Target));
         Assert.Equal(30, table.HitPoints("P4"));
         Assert.Equal(18, table.HitPoints("H3"));
     }
@@ -419,12 +432,13 @@ public class CombatScenarioTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void Low_wall_prone_progression_then_kneel_to_shoot_then_back_down_without_being_hit()
+    public void Low_wall_prone_progression_then_kneel_to_shoot_then_back_down_out_of_every_line_of_fire()
     {
         // Tour 1 : P1 longe la ferme par le nord, gagne le muret du potager (44 TU), se couche, et reste invisible pendant la
         // phase Hostile. Le couché, le corps le long du muret (face à l'est), n'a pas de place pour pivoter vers le nord.
+        // H1, face au nord, le voit passer : une fois découvert, chaque pas jusqu'au muret l'expose à une riposte (M8-C18).
         Table table = Begin();
-        table.Walk("P1", 12, 1);
+        Assert.True(table.Walk("P1", 12, 1) > 0);
         table.Turn("P1", Direction.E);
         table.Posture("P1", Posture.Prone);
         Assert.False(table.IsKnownToHostiles("P1"));
@@ -440,8 +454,10 @@ public class CombatScenarioTests(ITestOutputHelper output)
         Assert.False(table.IsKnownToHostiles("P1"));
         Assert.True(tuBefore - table.Tu("P1") >= 16, "La reptation coûte au moins 8 TU par case.");
 
-        // Sortie du couvert : il s'agenouille (4 TU), voit H1 et tire deux fois (le premier coup touche).
-        table.Posture("P1", Posture.Kneeling);
+        // Sortie du couvert : il s'agenouille (4 TU), voit H1 et tire deux fois (le premier coup touche). H1, face au nord, le
+        // voit aussi et riposte dès qu'il s'agenouille (M8-C18), tirage imposé manqué : seul le couché est sans risque.
+        UnitActionResult rises = table.Posture("P1", Posture.Kneeling);
+        Assert.Equal("H1>P1 riposte", Describe(rises.Ripostes.Shots[0]));
         table.Turn("P1", Direction.S);
         Assert.True(table.IsKnownToPlayer("H1"));
         ShotPreview preview = table.Preview("P1", "H1", FireMode.Snap);
@@ -451,10 +467,10 @@ public class CombatScenarioTests(ITestOutputHelper output)
         table.Shoot("P1", "H1", FireMode.Snap, hit: false);
         Assert.Equal(18, table.HitPoints("H1"));
 
-        // Repli : il se recouche derrière le muret (4 TU). Les Hostiles le connaissent par son tir, mais plus aucun n'a de
+        // Repli : il se recouche derrière le muret (4 TU), sans riposte. Les Hostiles le connaissent par son tir, mais plus aucun n'a de
         // ligne de tir sur lui.
         Assert.True(table.IsKnownToHostiles("P1"));
-        table.Posture("P1", Posture.Prone);
+        Assert.Empty(table.Posture("P1", Posture.Prone).Ripostes.Shots);
         foreach (string hostile in new[] { "H1", "H2", "H3", "H4" })
         {
             Assert.Equal(ShotRefusal.NoLineOfFire, table.HostilePlan(hostile, "P1").Refusal);
@@ -514,8 +530,9 @@ public class CombatScenarioTests(ITestOutputHelper output)
     public void A_soldier_left_in_the_open_can_be_lost_and_the_battle_goes_on()
     {
         Table table = Begin();
-        BattleProgress end = table.EndPhase(Hit, Maximum, Hit, Maximum);
-        Assert.Equal(2, end.Shots.Count);
+        // H3 touche, P3 riposte et manque (M8-C18), H3 l'achève.
+        BattleProgress end = table.EndPhase(Hit, Maximum, Miss, Hit, Maximum);
+        Assert.Equal(["H3>P3", "P3>H3 riposte", "H3>P3"], end.Shots.Select(Describe));
         Assert.True(end.Shots[^1].Killed);
         Assert.Equal(Id("P3"), end.Shots[^1].Target);
         Assert.Equal(UnitCondition.Dead, table.Unit("P3").Condition);
@@ -544,9 +561,14 @@ public class CombatScenarioTests(ITestOutputHelper output)
             output.WriteLine(report.Message);
         }
 
-        // Seul P3 est connu des Hostiles ; seul H3 le voit et le tire (deux tirs visés au plus).
-        Assert.True(end.Shots.Count <= 2);
-        Assert.All(end.Shots, shot => Assert.Equal((Id("H3"), Id("P3")), (shot.Shooter, shot.Target)));
+        // Seul P3 est connu des Hostiles ; seul H3 le voit et le tire (un visé et un instantané au plus, M8-C22) ; P3, seul à voir
+        // H3, est aussi le seul à riposter, une fois par tir au plus (M8-C20).
+        ShotReport[] fire = end.Shots.Where(shot => !shot.IsRiposte).ToArray();
+        ShotReport[] ripostes = end.Shots.Where(shot => shot.IsRiposte).ToArray();
+        Assert.True(fire.Length <= 2);
+        Assert.True(ripostes.Length <= fire.Length);
+        Assert.All(fire, shot => Assert.Equal((Id("H3"), Id("P3")), (shot.Shooter, shot.Target)));
+        Assert.All(ripostes, shot => Assert.Equal((Id("P3"), Id("H3")), (shot.Shooter, shot.Target)));
         Assert.Equal(3, end.State.Units.Count(unit => unit.Side == Side.Player && unit.Condition == UnitCondition.ConsciousFit && unit.Id != Id("P3")));
         Assert.Null(end.State.Outcome);
 

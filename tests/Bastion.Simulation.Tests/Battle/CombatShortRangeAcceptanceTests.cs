@@ -403,8 +403,8 @@ public class CombatShortRangeAcceptanceTests
     {
         BattleState state = Start(Open(12, 5),
         [
-            Fighter("P1", Side.Player, 1, 2, Direction.E),
-            Fighter("H1", Side.Hostile, 1 + distance, 2, Direction.W, dexterity: 2, tu: 24),
+            Fighter("P1", Side.Player, 1, 2, Direction.E, tu: 0),
+            Fighter("H1", Side.Hostile, 1 + distance, 2, Direction.W, dexterity: 2, tu: 39),
         ]);
         Assert.True(Assert.Single(BattleRules.EndPlayerPhase(Scripted(state, chance, 50)).Shots).Hit);
         Assert.False(Assert.Single(BattleRules.EndPlayerPhase(Scripted(state, chance + 1)).Shots).Hit);
