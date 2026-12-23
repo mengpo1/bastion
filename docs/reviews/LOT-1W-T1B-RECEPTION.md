@@ -70,7 +70,7 @@ Pendant une marche, dans le scénario de combat puis dans celui de la touche 0 :
 | **Échap** maintenue | comme un seul appui |
 | Alt, molette, survol | la relecture continue |
 
-Pendant la relecture, le bandeau rappelle : « Clic ou Échap : fin de la relecture. Autre touche : fin, puis commande. »
+Pendant la relecture, le bandeau rappelle : « Clic ou Échap : fin de la relecture. Autre touche : fin, puis commande. » Quand le pas porte un événement, ce rappel passe sous la partie visible : le faire défiler à la molette.
 
 ### N5 — Message de perte de vue
 
@@ -83,6 +83,7 @@ Pendant la relecture, le bandeau rappelle : « Clic ou Échap : fin de la relect
 
 - Contour des ennemis mémorisés : tirets lilas cernés d'encre, figure inchangée (`LOT-1W-T1B-CAPTURES/`, images 1 à 3).
 - Lisibilité du message « perdu de vue — mémorisé ».
+- Rappel « Clic ou Échap… » masqué quand le pas porte un événement (hauteur du bandeau, inchangée par ce lot).
 
 ## 5. Grille de retour
 
