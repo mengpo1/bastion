@@ -34,7 +34,8 @@ namespace Bastion.Client;
 /// cachée n'y figure pas, n'est ni dessinée ni pointable, et aucun texte ne la nomme avant que la simulation la révèle.
 /// Dans la bataille à unités cachées (touche 9), un ordre exécuté est rejoué pas à pas sur le plateau à partir de la
 /// seule restitution du moteur (<see cref="WalkResult.Steps"/>, R2), puis l'état final s'affiche ; un clic ou une
-/// touche pendant la relecture la termine aussitôt, sans autre effet.
+/// touche pendant la relecture la termine aussitôt : la commande de la touche est alors exécutée une fois, le clic ne
+/// l'est pas et le bandeau d'événements le dit (MEC-0008, M8-C23 ; toutes les relectures).
 /// </para>
 /// <para>
 /// Correctif ergonomique du lot 1S : la case survolée garde une tolérance de quelques pixels à ses frontières
@@ -213,6 +214,9 @@ public partial class BattleScene : Node2D
 
     /// <summary>Texte de l'étiquette détaillée du survol au dernier dessin, vide sans étiquette.</summary>
     internal string HoverDetailText => _board?.LastDetail ?? string.Empty;
+
+    /// <summary>Unités peintes avec le contour de la mémoire (M8-C16) au dernier dessin (contrôle fumée).</summary>
+    internal IReadOnlyCollection<UnitId> MemoryContours => _board?.LastMemoryContours ?? [];
 
     /// <summary>Coordonnées de la case ciblée peintes sous le curseur au dernier dessin, par exemple « (4,1) », vide sans case ciblée.</summary>
     internal string CursorText => _board?.LastCursorText ?? string.Empty;
@@ -540,10 +544,11 @@ public partial class BattleScene : Node2D
     /// ses appuis et relâchements, échos ignorés, et resynchronisée par les modificateurs de chaque événement de la souris,
     /// sur le plateau comme sur l'interface (un appui ou une relâche perdus sont ainsi rattrapés au mouvement suivant).
     /// Modificateur du ciblage, elle n'a aucun autre effet et ne termine pas une relecture : comme la molette et le
-    /// survol, elle ne change que la lecture de la case. Ensuite, pendant la relecture : un clic (bouton gauche, droit ou
-    /// du milieu, sur le plateau comme sur un bouton) ou une autre touche la termine aussitôt et n'a pas d'autre effet ;
-    /// aucune commande n'atteint donc le moteur tant qu'elle dure. La molette, les gestes et le survol, qui ne changent
-    /// que la vue, restent actifs.
+    /// survol, elle ne change que la lecture de la case. Ensuite, pendant la relecture (M8-C23) : une autre touche la
+    /// termine, puis sa commande éventuelle s'exécute une seule fois, comme si la touche avait été pressée après elle
+    /// (<see cref="KeyPressed"/>) ; la répétition automatique d'une touche maintenue est ignorée. Un clic la termine et n'est
+    /// pas exécuté (<see cref="InterruptReplay"/>). Aucune commande n'atteint donc le moteur tant qu'elle dure. La molette,
+    /// les gestes et le survol, qui ne changent que la vue, restent actifs.
     /// </summary>
     public override void _Input(InputEvent @event)
     {
@@ -567,12 +572,42 @@ public partial class BattleScene : Node2D
             return;
         }
 
-        if (@event is InputEventKey { Pressed: true }
-            or InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left or MouseButton.Right or MouseButton.Middle })
+        if (@event is InputEventKey { Pressed: true } key)
         {
             GetViewport().SetInputAsHandled();
-            FinishReplay();
+            if (!key.Echo)
+            {
+                FinishReplay();
+                KeyPressed(key);
+            }
         }
+        else if (@event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left or MouseButton.Right or MouseButton.Middle } click)
+        {
+            GetViewport().SetInputAsHandled();
+            InterruptReplay(click);
+        }
+    }
+
+    /// <summary>
+    /// Clic pendant la relecture (M8-C23) : il la termine et n'est pas exécuté. Le bandeau d'événements le signale, au-dessus
+    /// des événements de l'ordre rejoué, pour un clic sur le plateau et pour un clic gauche sur un bouton de l'interface,
+    /// désactivé ou non, dont la commande est nommée ; un clic ailleurs dans l'interface ne laisse aucun message.
+    /// </summary>
+    private void InterruptReplay(InputEventMouseButton click)
+    {
+        // Lu avant la fin de la relecture, qui change la mise en page de l'interface.
+        (bool onInterface, string? command) = _ui.CommandAt(click.Position);
+        EndReplay();
+        string notice = !onInterface ? "Relecture terminée : clic non exécuté."
+            : command is not null && click.ButtonIndex == MouseButton.Left ? $"Relecture terminée : commande « {command} » non exécutée."
+            : string.Empty;
+        if (notice.Length > 0)
+        {
+            _eventDetails = string.Join("\n", new[] { _eventHeadline, _eventDetails }.Where(text => text.Length > 0));
+            _eventHeadline = notice;
+        }
+
+        Refresh();
     }
 
     public override void _UnhandledInput(InputEvent @event)
@@ -1520,7 +1555,8 @@ public partial class BattleScene : Node2D
         !hit ? "manqué" : killed ? $"touché : {damage} — mort" : $"touché : {damage}";
 
     /// <summary>
-    /// Lignes de l'aperçu d'un tir exécutable, lues dans la planification du moteur : mode, chance, exposition, distance, coût
+    /// Lignes de l'aperçu d'un tir exécutable, lues dans la planification du moteur : mode, chance, exposition, distance et
+    /// modificateur du profil de distance (M8-C15), coût
     /// (mode et rotation), rotation éventuelle, TU restantes et état du chargeur. Aucune valeur n'est calculée ici.
     /// </summary>
     internal static IReadOnlyList<string> PreviewLines(ShotPreview preview)
@@ -1532,7 +1568,7 @@ public partial class BattleScene : Node2D
         return
         [
             $"Chance : {plan.Chance} %    Exposition : {plan.ExposedPoints} / {ShotPlan.ExposurePointCount}",
-            $"Distance : {plan.DistanceCells.ToString("0.0", French)} cases",
+            $"Distance : {plan.DistanceCells.ToString("0.0", French)} cases    Précision à cette distance : {plan.ProfileModifierText}",
             $"Coût : {plan.ModeTu} (mode) + {plan.RotationTu} (rotation) = {plan.TotalTu} TU",
             rotation,
             $"TU restantes : {preview.TuAfter}    Chargeur : {preview.LoadedRounds} / {preview.MagazineCapacity}",

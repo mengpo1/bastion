@@ -284,6 +284,7 @@ internal sealed class BattleInterface
         Banner = BuildBanner(commands);
         Root.AddChild(Banner);
 
+        NameCommands();
         SetDebugVisible(false);
         ApplyEventView();
     }
@@ -299,6 +300,78 @@ internal sealed class BattleInterface
     internal Label Turn { get; }
 
     internal Button DebugButton { get; }
+
+    /// <summary>
+    /// Ce que porte un point de l'écran : l'interface (vrai) ou le plateau (faux), et, sur un bouton, le nom de sa commande
+    /// (M8-C23, LF-4-B). Même lecture que celle des clics par Godot : le contrôle visible le plus en avant qui n'ignore pas la
+    /// souris, dans la zone visible de ses parents.
+    /// </summary>
+    internal (bool OnInterface, string? Command) CommandAt(Vector2 screen)
+    {
+        Control? hit = ControlAt(Root, screen);
+        for (Node? node = hit; node is Control; node = node.GetParent())
+        {
+            if (node is BaseButton button)
+            {
+                return (true, _commandNames.TryGetValue(button, out string? name) ? name : button.Name);
+            }
+        }
+
+        return (hit is not null, null);
+    }
+
+    /// <summary>Boutons de l'interface dont la commande a un nom (M8-C23) ; le contrôle fumée vérifie qu'aucun ne manque.</summary>
+    internal IReadOnlyDictionary<BaseButton, string> CommandNames => _commandNames;
+
+    private readonly Dictionary<BaseButton, string> _commandNames = [];
+
+    private static Control? ControlAt(Control control, Vector2 screen)
+    {
+        bool inside = control.GetGlobalRect().HasPoint(screen);
+        if (!control.Visible || (!inside && control.ClipContents))
+        {
+            return null;
+        }
+
+        for (int index = control.GetChildCount() - 1; index >= 0; index--)
+        {
+            if (control.GetChild(index) is Control child && ControlAt(child, screen) is { } hit)
+            {
+                return hit;
+            }
+        }
+
+        return inside && control.MouseFilter != Control.MouseFilterEnum.Ignore ? control : null;
+    }
+
+    /// <summary>Nom de la commande de chaque bouton, cité quand un clic pendant une relecture ne l'exécute pas (LF-4-B).</summary>
+    private void NameCommands()
+    {
+        _commandNames[EndTurnButton] = "Fin de phase";
+        _commandNames[DebugButton] = "Débogage";
+        _commandNames[HistoryButton] = "Journal";
+        _commandNames[EventExpandButton] = "Déplier les événements";
+        _commandNames[FireButton] = "Mode tir";
+        _commandNames[SnapButton] = "Tir instantané";
+        _commandNames[AimedButton] = "Tir visé";
+        _commandNames[ReloadButton] = "Recharger";
+        _commandNames[_postureButtons[Posture.Standing]] = "Se mettre debout";
+        _commandNames[_postureButtons[Posture.Kneeling]] = "Se mettre à genou";
+        _commandNames[_postureButtons[Posture.Prone]] = "Se coucher";
+        _commandNames[PivotLeftButton] = "Pivoter à gauche";
+        _commandNames[PivotRightButton] = "Pivoter à droite";
+        _commandNames[OrientButton] = "Orienter vers une case";
+        _commandNames[RotateLeftButton] = "Tourner la vue à gauche";
+        _commandNames[RotateRightButton] = "Tourner la vue à droite";
+        _commandNames[ZoomInButton] = "Zoom avant";
+        _commandNames[ZoomOutButton] = "Zoom arrière";
+        _commandNames[FullscreenButton] = "Plein écran";
+        _commandNames[TerrainButton] = "Ciblage du terrain";
+        foreach ((Side side, Button button) in _sideButtons)
+        {
+            _commandNames[button] = $"Vue du camp {BattleRules.Label(side)}";
+        }
+    }
 
     internal PanelContainer DebugPanel { get; }
 
@@ -1308,6 +1381,7 @@ internal sealed class BattleInterface
             ("obstacle bas (touche 0)", BattleBoard.LowObstacleColor, false),
             ("champ de vision", BattleBoard.FieldOfViewLineColor, true),
             ("orienter vers une case (F)", BattleBoard.OrientColor, true),
+            ("ennemi mémorisé", BattleBoard.MemoryColor, true),
         };
         foreach ((string text, Color color, bool outline) in entries)
         {

@@ -88,6 +88,9 @@ public sealed record ShotPlan(
     /// l'emploie exactement, sans ce nombre arrondi.
     /// </summary>
     public double ProfileModifier { get; init; }
+
+    /// <summary>Le même, écrit avec son signe, au dixième près si besoin : « +25 », « +16,7 », « 0 ».</summary>
+    public string ProfileModifierText => CombatText.Signed(ProfileModifier);
 }
 
 /// <summary>

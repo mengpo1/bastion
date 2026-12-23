@@ -322,6 +322,10 @@ internal static class BattleSmokeTest
         // LOT-1W (MEC-0008) : scénario de combat, touche A, après tous les contrôles antérieurs, inchangés et dans le même ordre ;
         // placé après le dernier relevé des couchés, qu'il ne modifie donc pas.
         await CombatAsync(tree, Check, Settle);
+
+        // LOT-1W-T1b (MEC-0008, M8-C15, M8-C16 et M8-C23) : commandes pendant une relecture, contour de la mémoire et terme de
+        // profil de l'aperçu, après tous les contrôles antérieurs.
+        await ReplayCommandsAsync(tree, Check, Settle);
         return failures;
 
         void CheckSuspended(int key, BattleProgress expected, string when)
@@ -1367,11 +1371,15 @@ internal static class BattleSmokeTest
         int journalDuring = scene.Journal.Count;
         string resultDuring = scene.LastResult;
         BattleState stateDuring = scene.State;
-        PressKey(root, Key.T, Key.T);
-        await settle("i3-essai2-touche-t-pendant-relecture");
+
+        // Adapté au LOT-1W-T1b (M8-C23, IC-04-B) : une touche de commande pendant la relecture est désormais exécutée après elle.
+        // T, qui terminerait la phase, est remplacée ici par une touche sans commande (B), pour garder tous les attendus de l'essai ;
+        // T et les autres commandes pendant une relecture sont contrôlées par ReplayCommandsAsync.
+        PressKey(root, Key.B, Key.B);
+        await settle("i3-essai2-touche-b-pendant-relecture");
         check(!scene.Replaying && ReferenceEquals(scene.State, stateDuring) && scene.State.Turn == 2 && scene.Journal.Count == journalDuring + 1
             && scene.Journal[^1] == resultDuring && scene.LastResult == resultDuring && scene.MessageText == resultDuring,
-            "essai 2 : touche T pendant la relecture : la relecture se termine, l'état final s'affiche, le compte rendu du moteur entre alors au journal et au message ; aucune fin de phase n'est envoyée au moteur (tour 2, aucune autre ligne au journal)");
+            "essai 2 : touche B, sans commande, pendant la relecture : la relecture se termine, l'état final s'affiche, le compte rendu du moteur entre alors au journal et au message ; aucune fin de phase n'est envoyée au moteur (tour 2, aucune autre ligne au journal)");
         check(scene.HudText.Contains($"Dernier résultat : {resultDuring}\n", StringComparison.Ordinal)
             && scene.HudText.Contains("Chemin exécuté : W\n", StringComparison.Ordinal) && scene.JournalText.EndsWith(string.Join("\n", backWalk.Lines), StringComparison.Ordinal),
             "essai 2, fin forcée de la relecture : le panneau de débogage reprend ses valeurs finales (dernier résultat et journal : compte rendu du moteur ; chemin exécuté « W »)");
@@ -1442,7 +1450,8 @@ internal static class BattleSmokeTest
         Click(root, scene.Interface.EndTurnButton.GetGlobalRect().GetCenter());
         await settle("i3-essai3-variante-bouton-fin-de-tour-pendant-relecture");
         check(!scene.Replaying && ReferenceEquals(scene.State, stopState) && scene.State.Turn == 1 && scene.Journal.Count == stopJournal + 1
-            && scene.Journal[^1] == stopWalk.Message,
+            && scene.Journal[^1] == stopWalk.Message
+            && scene.EventsText == "Relecture terminée : commande « Fin de phase » non exécutée.\nÉvénements de l'ordre de P2 :\nPas 2 : N2 rencontrée (translation).",
             "essai 3 (variante) : clic sur le bouton Fin de tour pendant la relecture : la relecture se termine ; aucune fin de phase n'est envoyée au moteur (tour 1, seul le compte rendu de l'ordre entre au journal)");
         Move(root, Aim(scene, new GridPosition(2, 4)));
         await settle("i3-essai3-variante-n2-contact");
@@ -1508,7 +1517,7 @@ internal static class BattleSmokeTest
             $"essai 4 : clic gauche sur une case de la zone ({green}) pendant la relecture : la relecture se termine ; aucun ordre n'est envoyé au moteur (seul le compte rendu de l'ordre rejoué entre au journal)");
         const string AwayMessage = "P3 : Destination (7,6) atteinte. Pas exécutés : 1 ; coût : 4 TU, 2 d'énergie. Pas 1 : H2 n'est plus visible.";
         check(scene.LastResult == AwayMessage && Known(scene.View.Units) == "H4[Declared]" && scene.DrawnUnits.All(unit => unit.Id != h2)
-            && scene.EventsText == "Événements de l'ordre de P3 :\nPas 1 : H2 n'est plus visible.",
+            && scene.EventsText == "Relecture terminée : clic non exécuté.\nÉvénements de l'ordre de P3 :\nPas 1 : H2 n'est plus visible.",
             $"essai 4 : P3 → (7,6) : H2, qu'aucune unité du Joueur ne touche plus, disparaît, sans marque ({AwayMessage})");
         CheckNoLeak("après l'essai 4");
 
@@ -6476,6 +6485,204 @@ internal static class BattleSmokeTest
             Check(reloadRefusal == BattleCommandRefusal.Ended && shotRefusal == BattleCommandRefusal.Ended,
                 $"issue ({name}) : rechargement et tir refusés par le moteur, refus « Ended » ({BattleRules.RefusalMessage(reloadRefusal)})");
         }
+    }
+
+    /// <summary>
+    /// Contrôles du LOT-1W-T1b, après tous les contrôles antérieurs. Commandes pendant une relecture (M8-C23), hors combat
+    /// (touche 0) puis en combat : une touche de commande termine la relecture et s'exécute une seule fois, comme le moteur
+    /// appelé sur l'état d'après l'ordre ; répétition ignorée ; touche sans commande ; clic sur le plateau, sur un bouton actif
+    /// ou désactivé (commande nommée) et ailleurs dans l'interface. Mémoire de phase (M8-C16) : H1, vu puis perdu de vue par la
+    /// marche de P1, garde un contour distinct et l'étiquette « mémoire », reste ciblable, puis disparaît à la clôture de la
+    /// phase. Aperçu : terme du profil de distance (M8-C15), lu dans la planification du moteur.
+    /// </summary>
+    private static async Task ReplayCommandsAsync(SceneTree tree, Action<bool, string> check, Func<string, Task> settle)
+    {
+        Viewport root = tree.Root;
+        var watch = Stopwatch.StartNew();
+        UnitId p1 = new("P1");
+        UnitId h1 = new("H1");
+        PressKey(root, Key.Parenleft, Key.Key5);
+        await settle("t1b-touche-5");
+        if (tree.CurrentScene is not BattleScene scene)
+        {
+            check(false, $"T1b : scène de bataille attendue ({tree.CurrentScene?.Name ?? "aucune scène"})");
+            return;
+        }
+
+        scene.ReplayClockRunning = false;
+        Vector2 away = scene.BoardArea.Position + new Vector2(4f, 4f);
+
+        BaseButton[] unnamed = [.. scene.Interface.Root.FindChildren("*", nameof(BaseButton), recursive: true, owned: false).OfType<BaseButton>()
+            .Where(button => !scene.Interface.CommandNames.ContainsKey(button))];
+        check(unnamed.Length == 0 && scene.Interface.CommandNames.Values.Distinct().Count() == scene.Interface.CommandNames.Count,
+            $"M8-C23 : chacun des {scene.Interface.CommandNames.Count} boutons de l'interface a un nom de commande, distinct des autres ({unnamed.Length} sans nom{string.Concat(unnamed.Select(button => $" : {button.Name}"))})");
+
+        // Hors combat : bataille de la touche 0, dont les unités ont un profil, P1 vers (11,1).
+        await CommandsAsync("hors combat", new GridPosition(11, 1), () => PressKey(root, Key.Key0, Key.Key0));
+
+        // En combat : petite bataille de test, H1 tourné vers l'est (il ne voit pas P1), vu par P1 au départ.
+        await CommandsAsync("combat", new GridPosition(1, 2), () => scene.LoadScenario(MemoryBattle(), BattleScenarios.Combat, "Petite bataille de test (mémoire)."));
+
+        // Mémoire de phase : H1 n'est jamais déclaré ; vu au départ, perdu de vue dès le premier pas vers l'ouest.
+        await LoadAsync("memoire", () => scene.LoadScenario(MemoryBattle(), BattleScenarios.Combat, "Petite bataille de test (mémoire)."));
+        bool seen = Known(scene.View.Units) == "H1[Sight]" && scene.MemoryContours.Count == 0;
+        PressKey(root, Key.V, Key.V);
+        await PreviewAsync("vu");
+        PressKey(root, Key.Escape, Key.Escape);
+        await settle("t1b-memoire-hors-mode-tir");
+        Click(root, Aim(scene, new GridPosition(1, 2)));
+        await settle("t1b-memoire-relecture");
+        bool duringReplay = scene.Replaying && Known(scene.DisplayedUnits) == "H1[Memory]" && scene.MemoryContours.SequenceEqual([h1]);
+        PressKey(root, Key.G, Key.G);
+        await settle("t1b-memoire-touche-g-pendant-relecture");
+        KnownUnit kneeling = scene.View.Units.First(unit => unit.Id == p1);
+        Move(root, Aim(scene, new GridPosition(6, 2)));
+        await settle("t1b-memoire-survol");
+        check(seen && duringReplay && !scene.Replaying && kneeling.Posture == Posture.Kneeling && kneeling.Position == new GridPosition(1, 2)
+            && Known(scene.View.Units) == "H1[Memory]" && scene.MemoryContours.SequenceEqual([h1]) && scene.DrawnUnits.Any(unit => unit.Id == h1)
+            && scene.HoverDetailText.Contains("Source : mémoire", StringComparison.Ordinal),
+            $"M8-C16 : H1, vu puis perdu de vue par la marche de P1, reste dessiné à sa case avec le contour de la mémoire, pendant et après la relecture ; étiquette « {scene.HoverDetailText.Replace('\n', ' ')} » ; touche G pendant la relecture : P1 à genou en (1,2)");
+        PressKey(root, Key.V, Key.V);
+        await PreviewAsync("memorise");
+        PressKey(root, Key.T, Key.T);
+        await settle("t1b-memoire-expiree");
+        check(scene.State.Turn == 2 && Known(scene.View.Units).Length == 0 && scene.MemoryContours.Count == 0 && scene.DrawnUnits.All(unit => unit.Id != h1),
+            $"M8-C16 : phase close, H1 n'est plus connu ni dessiné, sans marque (tour {scene.State.Turn}, connus : « {Known(scene.View.Units)} »)");
+
+        Move(root, away);
+        PressKey(root, Key.Escape, Key.Escape);
+        await settle("t1b-touche-echap");
+        check(tree.CurrentScene is PrototypeScene { Scenario: 1 },
+            $"touche Échap après les contrôles du LOT-1W-T1b : retour au prototype ({tree.CurrentScene?.Name ?? "aucune scène"})");
+        GD.Print($"SMOKE INFO : contrôles du LOT-1W-T1b, durée totale {watch.Elapsed.TotalSeconds:0.0} s");
+        return;
+
+        // Bataille chargée, P1 sélectionné.
+        async Task LoadAsync(string name, Action load)
+        {
+            Move(root, away);
+            load();
+            await settle($"t1b-{name}-chargement");
+            Click(root, Aim(scene, scene.View.Units.First(unit => unit.Id == p1).Position));
+            await settle($"t1b-{name}-selection");
+        }
+
+        // Aperçu du tir visé de P1 sur H1 : celui du moteur, avec le terme du profil.
+        async Task PreviewAsync(string name)
+        {
+            KnownUnit target = scene.View.Units.First(unit => unit.Id == h1);
+            Vector2? point = PointOnVolume(scene, target, target.HeightMm, at => scene.TargetAt(at).Unit?.Id == h1 && scene.BoardArea.HasPoint(at));
+            Move(root, point ?? away);
+            await settle($"t1b-apercu-{name}");
+            ShotPreview expected = BattleRules.PreviewShot(scene.State, p1, h1, FireMode.Aimed);
+            check(point is not null && expected is { Valid: true, Plan: not null } && scene.ShotPreviewNow?.Plan == expected.Plan
+                && scene.Interface.PreviewBody.Text.Contains($"Précision à cette distance : {expected.Plan.ProfileModifierText}\n", StringComparison.Ordinal),
+                $"M8-C15, H1 {name} : aperçu du moteur avec le terme du profil ({scene.Interface.PreviewBody.Text.Replace('\n', '/')})");
+        }
+
+        async Task CommandsAsync(string name, GridPosition destination, Action load)
+        {
+            // Une touche de commande : relecture terminée, commande exécutée une seule fois sur l'état d'après l'ordre.
+            WalkResult walk = await ReplayAsync("touche-g");
+            UnitActionResult kneel = BattleRules.ChangePosture(scene.State, p1, Posture.Kneeling);
+            int journal = scene.Journal.Count;
+            PressKey(root, Key.G, Key.G);
+            await settle($"t1b-{name}-touche-g");
+            check(!scene.Replaying && kneel.Accepted && scene.LastResult == kneel.Message && SameView(kneel.State)
+                && scene.Journal.Skip(journal).SequenceEqual([walk.Message, kneel.Message]),
+                $"M8-C23, {name} : touche G pendant la relecture : compte rendu de l'ordre, puis une seule mise à genou, comme le moteur ({scene.LastResult})");
+
+            await ReplayAsync("touche-t");
+            BattleProgress end = BattleRules.EndPlayerPhase(scene.State);
+            PressKey(root, Key.T, Key.T);
+            await settle($"t1b-{name}-touche-t");
+            check(!scene.Replaying && end.Accepted && scene.State.Turn == 2 && scene.State.Turn == end.State.Turn && SameView(end.State),
+                $"M8-C23, {name} : touche T pendant la relecture : une seule fin de phase après elle (tour {scene.State.Turn})");
+
+            // Répétition d'une touche maintenue : sans effet, la relecture continue.
+            await ReplayAsync("repetition");
+            BattleState ordered = scene.State;
+            root.PushInput(new InputEventKey { Keycode = Key.G, PhysicalKeycode = Key.G, Pressed = true, Echo = true });
+            await settle($"t1b-{name}-repetition");
+            check(scene.Replaying && ReferenceEquals(scene.State, ordered), $"M8-C23, {name} : répétition automatique d'une touche pendant la relecture : ignorée, la relecture continue");
+            PressKey(root, Key.B, Key.B);
+            await settle($"t1b-{name}-touche-sans-commande");
+            check(!scene.Replaying && ReferenceEquals(scene.State, ordered) && !scene.EventsText.Contains("non exécuté", StringComparison.Ordinal),
+                $"M8-C23, {name} : touche sans commande pendant la relecture : elle la termine, sans autre effet ni message de non-exécution");
+
+            // Clics : jamais exécutés, signalés sur le plateau et sur les boutons, nommés, même désactivés.
+            await RefusedAsync("plateau", () => Aim(scene, scene.Zone!.Cells[0]), "Relecture terminée : clic non exécuté.");
+            await RefusedAsync("bouton-genou", () => scene.Interface.PostureButtons[Posture.Kneeling].GetGlobalRect().GetCenter(),
+                "Relecture terminée : commande « Se mettre à genou » non exécutée.");
+            await RefusedAsync("bouton-fin", () => scene.Interface.EndTurnButton.GetGlobalRect().GetCenter(), "Relecture terminée : commande « Fin de phase » non exécutée.");
+            await RefusedAsync("interface-hors-bouton", OffButton, null);
+
+            async Task RefusedAsync(string where, Func<Vector2> at, string? notice)
+            {
+                WalkResult order = await ReplayAsync(where);
+                BattleState during = scene.State;
+                int lines = scene.Journal.Count;
+                Click(root, at());
+                await settle($"t1b-{name}-clic-{where}");
+                check(!scene.Replaying && ReferenceEquals(scene.State, during) && scene.Selected == p1 && scene.Journal.Skip(lines).SequenceEqual([order.Message])
+                    && (notice is null ? !scene.EventsText.Contains("non exécuté", StringComparison.Ordinal) : scene.EventsText.Split('\n')[0] == notice),
+                    $"M8-C23, {name} : clic ({where}) pendant la relecture : elle se termine, rien n'est exécuté ; bandeau : « {scene.EventsText.Split('\n')[0]} »");
+            }
+
+            // Ordre de marche de P1, relecture arrêtée sur son premier pas.
+            async Task<WalkResult> ReplayAsync(string step)
+            {
+                await LoadAsync($"{name}-{step}", load);
+                WalkResult expected = BattleRules.OrderWalk(scene.State, p1, destination);
+                Click(root, Aim(scene, destination));
+                await settle($"t1b-{name}-{step}-relecture");
+                if (!scene.Replaying || expected.Steps.Count < 2)
+                {
+                    throw new InvalidOperationException($"Relecture attendue ({name}, {step}) : {scene.LastResult}");
+                }
+
+                return expected;
+            }
+        }
+
+        // Point de l'interface qui n'est ni un bouton ni le plateau.
+        Vector2 OffButton()
+        {
+            Vector2 size = scene.GetViewportRect().Size;
+            for (float y = size.Y - 4f; y > 0f; y -= 6f)
+            {
+                for (float x = 4f; x < size.X; x += 6f)
+                {
+                    if (scene.Interface.CommandAt(new Vector2(x, y)) is (true, null))
+                    {
+                        return new Vector2(x, y);
+                    }
+                }
+            }
+
+            throw new InvalidOperationException("Aucun point de l'interface hors d'un bouton.");
+        }
+
+        bool SameView(BattleState expected) =>
+            scene.State.ViewOf(Side.Player).Units.SequenceEqual(expected.ViewOf(Side.Player).Units, KnownUnitComparer.Instance);
+    }
+
+    /// <summary>
+    /// Petite bataille de test de la mémoire (données, au sens d'A-10.4) : carte nue de 8 × 5 cases ; P1 en (4,2) voit H1 en (6,2),
+    /// qui lui tourne le dos ; aucune connaissance déclarée. La marche de P1 vers l'ouest lui fait perdre H1 de vue.
+    /// </summary>
+    private static BattleScenario MemoryBattle()
+    {
+        BattleScenario small = SmallBattle(true, 1);
+        return small with
+        {
+            Units =
+            [
+                small.Units[0] with { Position = new GridPosition(4, 2) },
+                small.Units[1] with { Position = new GridPosition(6, 2), Orientation = Direction.E },
+            ],
+            DeclaredKnowledge = [],
+        };
     }
 
     /// <summary>
