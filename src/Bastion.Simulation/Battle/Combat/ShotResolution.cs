@@ -112,6 +112,11 @@ internal static class ShotResolution
         if (intensity is not null)
         {
             (current, killed, fall) = Casualties.Wound(current, target, damage);
+            if (killed)
+            {
+                // Le résultat du tir est restitué au camp du tireur : il a observé cette mort, même sans voir la cible (M8-C16).
+                current = current.WithCombat(current.Combat!.Forget(firing.Side, target));
+            }
         }
 
         return new Resolution(current, planned, ShotRefusal.None, roll, intensity, damage, killed, fall, [], encountered);

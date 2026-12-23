@@ -1,0 +1,1 @@
+BASTION — Je valide le mandat LOT-1W-T1b v1.0, sur la base main 43f1a4b. J'autorise son implémentation et sa publication dans une PR en brouillon. Conserver la présentation actuelle avec un contour distinct pour les ennemis mémorisés, soumis à réception manuelle. Aucune fusion ni lancement du lot suivant sans autorisation distincte.

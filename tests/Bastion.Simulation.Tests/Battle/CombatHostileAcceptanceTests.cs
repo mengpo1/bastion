@@ -46,9 +46,9 @@ public class CombatHostileAcceptanceTests
 
     /// <summary>
     /// Choix de la cible (M8-C10) : (a) à chance égale (67 %, à portée efficace, exposition complète), la plus proche : P2 à
-    /// 5 cases plutôt que P1 à 8 ; (b) à chance et distance égales (√26 cases), l'ordre canonique : P1 ; (c) la meilleure
+    /// 6 cases, où le profil de courte portée est nul (T1b, M8-C15), plutôt que P1 à 8 ; (b) à chance et distance égales (√26 cases), l'ordre canonique : P1 ; (c) la meilleure
     /// chance prime sur la distance : P1, à genou à 4 cases derrière un bloc de 1 000 mm, n'expose que la tranche haute
-    /// (3/18, 67 × 3/18 = 11,17 → 11 %) ; P2, à √68 ≈ 8,2 cases, est entièrement exposé (67 %) : P2.
+    /// (3/18, (67 + 25 × 2/3) × 3/18 = 13,94 → 14 %, profil de courte portée compris) ; P2, à √68 ≈ 8,2 cases, est entièrement exposé (67 %) : P2.
     /// </summary>
     [Theory]
     [InlineData("a")]
@@ -60,7 +60,7 @@ public class CombatHostileAcceptanceTests
         BattleUnitSetup hostile = Fighter("H1", Side.Hostile, 10, 5, Direction.W, dexterity: 2, tu: 24);
         (BattleUnitSetup p1, BattleUnitSetup p2, string expected) = situation switch
         {
-            "a" => (Fighter("P1", Side.Player, 2, 5, Direction.E), Fighter("P2", Side.Player, 5, 5, Direction.E), "P2"),
+            "a" => (Fighter("P1", Side.Player, 2, 5, Direction.E), Fighter("P2", Side.Player, 4, 5, Direction.E), "P2"),
             "b" => (Fighter("P1", Side.Player, 5, 4, Direction.E), Fighter("P2", Side.Player, 5, 6, Direction.E), "P1"),
             _ => (Fighter("P1", Side.Player, 6, 5, Direction.E, Posture.Kneeling), Fighter("P2", Side.Player, 2, 7, Direction.E), "P2"),
         };
@@ -68,7 +68,7 @@ public class CombatHostileAcceptanceTests
         {
             Assert.Equal(3, ExposureOracle.Count(map, hostile, Direction.W, p1));
             Assert.Equal(18, ExposureOracle.Count(map, hostile, Direction.W, p2));
-            Assert.Equal(11, ChanceOracle.Experimental(2, 3, FireMode.Aimed, 16, 3));
+            Assert.Equal(14, ChanceOracle.Experimental(2, 3, FireMode.Aimed, 16, 3));
             Assert.Equal(67, ChanceOracle.Experimental(2, 3, FireMode.Aimed, 68, 18));
         }
 
@@ -119,7 +119,7 @@ public class CombatHostileAcceptanceTests
     /// <summary>
     /// Une cible dont la rotation nécessaire est bloquée sur la vue du camp est écartée : H1 couché en (5,4), face au nord ;
     /// P1 plein est à 3 cases exigerait un huitième horaire, balayé par les pieds dans le bloc connu (4,5) ; P2 plein nord, à
-    /// 4 cases, est dans le champ : H1 tire sur P2, bien que P1 soit plus proche à chance égale.
+    /// 4 cases, est dans le champ : H1 tire sur P2, bien que P1 soit plus proche et de meilleure chance (T1b, M8-C15).
     /// </summary>
     [Fact]
     public void ATargetBehindAKnownBlockedRotation_IsDiscarded()
@@ -220,7 +220,7 @@ public class CombatHostileAcceptanceTests
     /// Suite d'une activation après un tir refusé (M8-C10 : « il continue tant qu'il a une cible et les TU d'un tir » ;
     /// mandat §14 : aucune boucle sur une action refusée). Même position, mais l'unité cachée sur le passage des pieds est
     /// P3, du Joueur : révélée par obstruction, elle devient une cible ; H1 tire sur elle (deux tirs visés, manqués par les
-    /// tirages imposés 100). P1 n'est plus retenu parce que sa rotation, à sens unique, est désormais connue bloquée par P3
+    /// tirages imposés 100 ; Dextérité 2, dont la chance à courte portée reste sous 100 %, T1b, M8-C15). P1 n'est plus retenu parce que sa rotation, à sens unique, est désormais connue bloquée par P3
     /// (le test suivant traite d'une cible qui redevient possible). Un tirage de plus lèverait une exception.
     /// </summary>
     [Fact]
@@ -230,7 +230,7 @@ public class CombatHostileAcceptanceTests
         [
             Fighter("P1", Side.Player, 12, 6, Direction.W),
             Fighter("P3", Side.Player, 4, 4, Direction.W),
-            Fighter("H1", Side.Hostile, 5, 4, Direction.N, Posture.Prone, loaded: 5, spares: [10], tu: 60),
+            Fighter("H1", Side.Hostile, 5, 4, Direction.N, Posture.Prone, loaded: 5, spares: [10], tu: 60, dexterity: 2),
         ], Declare(Side.Hostile, "P1")), 100, 100);
         BattleProgress progress = End(state);
         Assert.Equal(["P3", "P3"], progress.Shots.Select(shot => shot.Target.Value));
@@ -340,7 +340,7 @@ public class CombatHostileAcceptanceTests
     /// <summary>
     /// Contrôle jumeau de non-fuite de l'IA (M8-C12) : deux états qui ne diffèrent que par P9, unité du Joueur inconnue du
     /// camp Hostile (à 13 cases de H1, hors de sa portée visuelle, non déclarée), entièrement exposée et meilleure cible
-    /// (57 % contre 11 % pour P1, à genou derrière un bloc de 1 000 mm). H1 fait exactement les mêmes choix dans les deux
+    /// (57 % contre 14 % pour P1, à genou derrière un bloc de 1 000 mm). H1 fait exactement les mêmes choix dans les deux
     /// états : même cible (P1), mêmes tirs, même état final de H1 et même vue du camp Hostile.
     /// </summary>
     [Fact]
@@ -353,7 +353,7 @@ public class CombatHostileAcceptanceTests
             Fighter("H1", Side.Hostile, 17, 5, Direction.W, dexterity: 2, tu: 60),
         ];
         BattleUnitSetup p9 = Fighter("P9", Side.Player, 4, 2, Direction.E);
-        // P9 à (−13 ; −3) cases de H1 : √178 ≈ 13,342 ; 67 − 3 × 3,342 ≈ 56,97 → 57 %. P1 à 4 cases, 3 points sur 18 : 11 %.
+        // P9 à (−13 ; −3) cases de H1 : √178 ≈ 13,342 ; 67 − 3 × 3,342 ≈ 56,97 → 57 %. P1 à 4 cases, 3 points sur 18 : 14 % (T1b, M8-C15).
         Assert.Equal(57, ChanceOracle.Experimental(2, 3, FireMode.Aimed, 178, 18));
         Assert.Equal(3, ExposureOracle.Count(map, common[1], Direction.W, common[0]));
         BattleState with = Scripted(Start(map, [.. common, p9], Declare(Side.Hostile, "P1")), 100, 100);

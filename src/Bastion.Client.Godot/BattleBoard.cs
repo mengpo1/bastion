@@ -245,6 +245,13 @@ internal sealed class BattleBoard
     /// <summary>Teinte d'un tir au but.</summary>
     internal static readonly Color HitColor = new(1f, 0.30f, 0.12f);
 
+    /// <summary>Contour en tirets d'un ennemi connu par la seule mémoire (M8-C16) : lilas, distinct des autres marques.</summary>
+    internal static readonly Color MemoryColor = new(0.80f, 0.62f, 1f);
+
+    private const float MemoryLineWidth = 3f;
+    private const float MemoryInkWidth = 6f;
+    private const float MemoryDash = 7f;
+
     private static readonly Color PlayerOutline = new(0.22f, 0.19f, 0.05f); // COULEUR_PION_CONTOUR
     private static readonly Color HostileOutline = new(0.30f, 0.04f, 0.14f); // COULEUR_ADVERSAIRE_CONTOUR
     private static readonly Color NeutralOutline = new(0.05f, 0.14f, 0.28f);
@@ -544,6 +551,11 @@ internal sealed class BattleBoard
     /// celles des volumes gênants pour une unité atténuée. Relevées par la routine même qui peint l'unité.
     /// </summary>
     internal IReadOnlyDictionary<UnitId, (float Face, float Line)> LastUnitAlphas => _unitAlphas;
+
+    /// <summary>Unités peintes avec le contour de la mémoire au dernier dessin (contrôle fumée).</summary>
+    internal IReadOnlyCollection<UnitId> LastMemoryContours => _memoryContours;
+
+    private readonly HashSet<UnitId> _memoryContours = [];
 
     /// <summary>Unité entourée de la boîte de sélection jaune pur au dernier <see cref="Draw"/>, ou <c>null</c>.</summary>
     internal UnitId? LastSelectionBoxed { get; private set; }
@@ -959,6 +971,7 @@ internal sealed class BattleBoard
         LastSelectionBoxColor = null;
         LastSelectionFootprint = null;
         _selectionCells.Clear();
+        _memoryContours.Clear();
         for (int index = 0; index < frame.Units.Count; index++)
         {
             KnownUnit unit = frame.Units[index];
@@ -969,6 +982,11 @@ internal sealed class BattleBoard
                 float faceAlpha = fades ? MaskingFaceAlpha : 1f;
                 float lineAlpha = fades ? MaskingLineAlpha : 1f;
                 PaintUnit(canvas, unit, faceAlpha, lineAlpha);
+                if (unit.KnownFromMemoryOnly)
+                {
+                    PaintMemoryContour(canvas, unit, lineAlpha);
+                }
+
                 painted.Add(unit);
                 _unitAlphas[unit.Id] = (faceAlpha, lineAlpha);
             };
@@ -1573,6 +1591,23 @@ internal sealed class BattleBoard
     }
 
     /// <summary>
+    /// Contour d'une unité connue par la seule mémoire (M8-C16, RA-C3) : tirets de <see cref="MemoryColor"/> cernés d'encre
+    /// autour de la silhouette ; la figure elle-même est peinte comme celle d'une unité vue.
+    /// </summary>
+    private void PaintMemoryContour(CanvasItem canvas, KnownUnit unit, float lineAlpha)
+    {
+        Vector2[] hull = Silhouette(unit);
+        Outline(canvas, hull, InkColor with { A = lineAlpha }, MemoryInkWidth);
+        for (int index = 0; index < hull.Length; index++)
+        {
+            canvas.DrawDashedLine(hull[index], hull[(index + 1) % hull.Length], MemoryColor with { A = lineAlpha }, MemoryLineWidth, MemoryDash,
+                antialiased: true);
+        }
+
+        _memoryContours.Add(unit.Id);
+    }
+
+    /// <summary>
     /// Style de la figure d'une unité, d'après son état et sa posture dans la vue : morte, inconsciente, sinon consciente
     /// couchée (couché volontaire) ou dressée.
     /// </summary>
@@ -1803,7 +1838,7 @@ internal sealed class BattleBoard
 
     /// <summary>
     /// Source de la connaissance d'une unité d'un autre camp, telle que la vue du Joueur la donne (M6-C14, M7-C09) :
-    /// « Source : déclarée », « blocage », « contact », « vue », « tir » (révélation par un tir, LOT-1W), ou plusieurs, dans l'ordre de la vue ; « rencontre »
+    /// « Source : déclarée », « blocage », « contact », « vue », « tir » (révélation par un tir, LOT-1W), « mémoire » (M8-C16), ou plusieurs, dans l'ordre de la vue ; « rencontre »
     /// pendant le pas rejoué où l'unité est rencontrée. Chaîne vide pour une unité du Joueur.
     /// </summary>
     internal static string SourceText(KnownUnit unit) =>
@@ -1817,6 +1852,7 @@ internal sealed class BattleBoard
         KnowledgeBasis.Encounter => "rencontre",
         KnowledgeBasis.Sight => "vue",
         KnowledgeBasis.Shot => "tir",
+        KnowledgeBasis.Memory => "mémoire",
         _ => "propre",
     };
 

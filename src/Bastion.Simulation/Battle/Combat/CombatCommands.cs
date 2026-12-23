@@ -37,7 +37,7 @@ internal static class CombatCommands
         if (refusal != BattleCommandRefusal.None)
         {
             var refused = new ShotPreview(shooter, target, mode, refusal, ShotRefusal.None, null, null);
-            return new ShotResult(state, refused, ShotRefusal.None, null, null, 0, false, null, [], [], [], []);
+            return new ShotResult(state, refused, ShotRefusal.None, null, null, 0, false, null, [], [], [], [], []);
         }
 
         BattleUnit actor = state.Units.Single(unit => unit.Id == shooter);
@@ -48,7 +48,7 @@ internal static class CombatCommands
         BattleState next = resolution.State;
         if (!resolution.Accepted)
         {
-            return new ShotResult(next, preview, resolution.Refusal, null, null, 0, false, null, resolution.RevealedByObstruction, [], [], []);
+            return new ShotResult(next, preview, resolution.Refusal, null, null, 0, false, null, resolution.RevealedByObstruction, [], [], [], []);
         }
 
         // Restitution au Joueur de l'ordre entier : aucune étape intermédiaire n'est restituée (mandat LOT-1W, complément).
@@ -70,7 +70,8 @@ internal static class CombatCommands
             [],
             resolution.Encountered,
             sighted,
-            disappeared);
+            disappeared,
+            next.LostToMemory(state, Side.Player));
     }
 
     internal static ReloadResult Reload(BattleState state, UnitId unit)

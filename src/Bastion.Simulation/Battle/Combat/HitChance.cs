@@ -27,37 +27,90 @@ internal static class HitChance
     internal static bool WithinRange(long distanceSquared, int rangeCells) => distanceSquared <= (long)rangeCells * rangeCells;
 
     /// <summary>
-    /// Chance de toucher, en pourcentage entier de 0 à 100 (M8-C05) :
-    /// (précision de base + modificateur du mode − pente × max(0, √n − portée efficace)) × exposition / 18, arrondie une
-    /// seule fois au plus proche, la moitié vers le haut, puis bornée entre 0 et 100. La pente est donnée en demi-points
-    /// par case. Calcul exact : avec k les points exposés, h la pente en demi-points, E la portée efficace et B + M la
-    /// précision avant perte, 36 × valeur = A − C√n, où A = k (2 (B + M) + h E) et C = k h (au-delà de la portée efficace ;
-    /// sinon A = 2 k (B + M) et C = 0). L'arrondi vaut ⌊(A + 18 − C√n) / 36⌋ ; avec t = ⌊C√n⌋ = ⌊√(C² n)⌋, c'est
-    /// ⌊(A + 18 − t) / 36⌋ si C² n est un carré parfait, et ⌊(A + 17 − t) / 36⌋ sinon, C√n étant alors strictement entre t
-    /// et t + 1.
+    /// Chance de toucher, en pourcentage entier de 0 à 100 (M8-C05, M8-C15) : précision brute = précision de base +
+    /// modificateur du mode + modificateur du profil de distance − pente × max(0, √n − portée efficace) ; chance =
+    /// min(précision brute, 100) × exposition / 18, arrondie une seule fois au plus proche, la moitié vers le haut, puis
+    /// bornée entre 0 et 100. La pente est donnée en demi-points par case. Calcul exact : le profil et la perte sont
+    /// affines par morceaux en √n et le profil est nul là où la perte ne l'est pas (son dernier point est au plus à la
+    /// portée efficace) ; la précision brute vaut donc (P + Q√n) / W, P, Q et W entiers, W positif. Elle atteint 100 si
+    /// P − 100 W + Q√n ≥ 0 ; sinon, avec k points exposés, l'arrondi vaut ⌊(2kP + 18W + 2kQ√n) / 36W⌋. Chacune de ces deux
+    /// décisions ne dépend que de la partie entière de c√n (<see cref="FloorOfRootMultiple"/>). Sans profil donné, le modificateur
+    /// de profil est nul.
     /// </summary>
-    internal static int Chance(int baseAccuracy, int modeModifier, int lossHalfPoints, int effectiveRangeCells, long distanceSquared, int exposedPoints)
+    internal static int Chance(
+        int baseAccuracy,
+        int modeModifier,
+        int lossHalfPoints,
+        int effectiveRangeCells,
+        long distanceSquared,
+        int exposedPoints,
+        IReadOnlyList<DistancePoint>? distanceProfile = null)
     {
         long precision = (long)baseAccuracy + modeModifier;
-        long k = exposedPoints;
-        long a;
-        long c;
-        if (distanceSquared <= (long)effectiveRangeCells * effectiveRangeCells)
+        long p;
+        long q;
+        long w;
+        if (distanceSquared > (long)effectiveRangeCells * effectiveRangeCells)
         {
-            a = checked(2 * k * precision);
-            c = 0;
+            p = checked((2 * precision) + ((long)lossHalfPoints * effectiveRangeCells));
+            q = -(long)lossHalfPoints;
+            w = 2;
         }
         else
         {
-            a = checked(k * ((2 * precision) + ((long)lossHalfPoints * effectiveRangeCells)));
-            c = checked(k * lossHalfPoints);
+            (long constant, long slope, long divisor) = ProfileModifier(distanceProfile ?? [], distanceSquared);
+            p = checked((precision * divisor) + constant);
+            q = slope;
+            w = divisor;
         }
 
-        long squared = checked(c * c * distanceSquared);
+        long k = exposedPoints;
+        if (checked(p - (100 * w) + FloorOfRootMultiple(q, distanceSquared)) >= 0)
+        {
+            // Précision bornée à 100 avant le facteur d'exposition (RA-A3).
+            return (int)FloorDivide((100 * k) + 9, 18);
+        }
+
+        long numerator = checked((2 * k * p) + (18 * w) + FloorOfRootMultiple(2 * k * q, distanceSquared));
+        return (int)Math.Clamp(FloorDivide(numerator, checked(36 * w)), 0, 100);
+    }
+
+    /// <summary>
+    /// Modificateur du profil de distance (M8-C15) à √<paramref name="distanceSquared"/> cases, sous la forme exacte
+    /// (Constant + Slope × √n) / Divisor, Divisor positif.
+    /// </summary>
+    internal static (long Constant, long Slope, long Divisor) ProfileModifier(IReadOnlyList<DistancePoint> profile, long distanceSquared)
+    {
+        for (int index = 0; index < profile.Count; index++)
+        {
+            DistancePoint next = profile[index];
+            if (distanceSquared > (long)next.DistanceCells * next.DistanceCells)
+            {
+                continue;
+            }
+
+            if (index == 0)
+            {
+                return (next.Modifier, 0, 1);
+            }
+
+            DistancePoint previous = profile[index - 1];
+            long divisor = (long)next.DistanceCells - previous.DistanceCells;
+            long slope = (long)next.Modifier - previous.Modifier;
+            return (checked((previous.Modifier * divisor) - (slope * previous.DistanceCells)), slope, divisor);
+        }
+
+        return (0, 0, 1);
+    }
+
+    /// <summary>Partie entière exacte de <paramref name="factor"/> × √<paramref name="square"/>, facteur négatif compris.</summary>
+    internal static long FloorOfRootMultiple(long factor, long square)
+    {
+        long squared = checked(factor * factor * square);
         long root = IntegerSquareRoot(squared);
-        long numerator = root * root == squared ? checked(a + 18 - root) : checked(a + 17 - root);
-        long rounded = FloorDivide(numerator, 36);
-        return (int)Math.Clamp(rounded, 0, 100);
+        return factor >= 0 ? root
+            : root * root == squared ? -root
+            : -root - 1;
     }
 
     /// <summary>

@@ -82,6 +82,15 @@ public sealed record ShotPlan(
 
     /// <summary>Distance en cases, pour l'affichage seulement : aucune règle ne la relit.</summary>
     public double DistanceCells => Math.Sqrt(DistanceSquaredCells);
+
+    /// <summary>
+    /// Modificateur du profil de distance du mode (M8-C15), en points de précision, pour l'affichage seulement : la chance
+    /// l'emploie exactement, sans ce nombre arrondi.
+    /// </summary>
+    public double ProfileModifier { get; init; }
+
+    /// <summary>Le même, écrit avec son signe, au dixième près si besoin : « +25 », « +16,7 », « 0 ».</summary>
+    public string ProfileModifierText => CombatText.Signed(ProfileModifier);
 }
 
 /// <summary>
@@ -164,7 +173,8 @@ public sealed class ShotResult
         IReadOnlyList<KnownUnit> revealedByObstruction,
         IReadOnlyList<KnownUnit> encountered,
         IReadOnlyList<KnownUnit> sighted,
-        IReadOnlyList<UnitId> disappeared)
+        IReadOnlyList<UnitId> disappeared,
+        IReadOnlyList<UnitId> remembered)
     {
         State = state;
         Preview = preview;
@@ -178,6 +188,7 @@ public sealed class ShotResult
         Encountered = new ValueList<KnownUnit>(encountered);
         Sighted = new ValueList<KnownUnit>(sighted);
         Disappeared = new ValueList<UnitId>(disappeared);
+        Remembered = new ValueList<UnitId>(remembered);
     }
 
     /// <summary>État après l'ordre.</summary>
@@ -231,6 +242,12 @@ public sealed class ShotResult
 
     /// <summary>Unités non-Joueur connues avant l'ordre et qui ne le sont plus après lui (S12), dans l'ordre canonique.</summary>
     public IReadOnlyList<UnitId> Disappeared { get; }
+
+    /// <summary>
+    /// Unités que le Joueur voyait avant l'ordre et qu'il ne connaît plus après lui que par la mémoire de phase (M8-C16) :
+    /// perdues de vue par la rotation nécessaire au tir. Ordre canonique.
+    /// </summary>
+    public IReadOnlyList<UnitId> Remembered { get; }
 
     /// <summary>Vue du Joueur après l'ordre.</summary>
     public SideView View => State.ViewOf(Side.Player);
