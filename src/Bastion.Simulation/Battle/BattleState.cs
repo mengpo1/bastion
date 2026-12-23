@@ -309,6 +309,22 @@ public sealed class BattleState
             : new(Map, Relations, Units, declarations, MovementRules, Turn, ActiveSide, Status, Suspension, Obstructions, Perception, next);
     }
 
+    /// <summary>
+    /// Unités que le camp <paramref name="observer"/> voyait dans l'état <paramref name="before"/> et qu'il ne connaît plus ici
+    /// que par la mémoire (M8-C16, T1B-02-B), dans l'ordre canonique. Ne lit que les sources du camp ; vide hors combat.
+    /// </summary>
+    internal IReadOnlyList<UnitId> LostToMemory(BattleState before, Side observer) =>
+        Combat is null
+            ? []
+            : ViewOf(observer).Units
+                .Where(known => known.KnownFromMemoryOnly && before.Perception.Sees(observer, known.Id))
+                .Select(known => known.Id)
+                .ToList();
+
+    /// <summary>Phrase de <see cref="LostToMemory"/>, sans point final : « H1 perdu de vue — mémorisé ».</summary>
+    internal static string LostToMemoryText(IReadOnlyList<UnitId> units) =>
+        $"{string.Join(", ", units)} {(units.Count > 1 ? "perdus de vue — mémorisés" : "perdu de vue — mémorisé")}";
+
     /// <summary>Instantané d'une unité telle qu'un camp la connaît, avec les sources données et, pour son camp, son profil.</summary>
     internal static KnownUnit Describe(
         BattleUnit unit, UnitResources? resources, IEnumerable<KnowledgeBasis> bases, UnitProfile? profile = null, Combatant? combat = null) =>

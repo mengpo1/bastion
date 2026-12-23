@@ -1774,7 +1774,7 @@ internal static class BattleSmokeTest
                 && shown is not null && shown.Position == walker.Position && shown.Orientation == walker.Orientation
                 && (battle.ReplayTrace.Count == 0 ? expected.Steps.Take(index + 1).All(done => !done.Outcome.Accepted) : battle.ReplayTrace[^1] == walker.Position)
                 && battle.Interface.ResourcesText == $"TU {left.Tu} / {left.MaxTu}\nÉnergie {left.Energy} / {left.MaxEnergy}"
-                && battle.EventsText == $"Relecture de l'ordre de {expected.Unit} : pas {index + 1} sur {planned}\n{string.Join("\n", [step.Outcome.Message, .. step.Events])}\nClic : fin de la relecture. Touche : fin, puis commande."
+                && battle.EventsText == $"Relecture de l'ordre de {expected.Unit} : pas {index + 1} sur {planned}\n{string.Join("\n", [step.Outcome.Message, .. step.Events])}\nClic ou Échap : fin de la relecture. Autre touche : fin, puis commande."
                 && battle.MessageText == $"Ordre de marche de {expected.Unit} vers {expected.Destination} : relecture pas à pas."
                 && (battle.Journal.Count == 0 || battle.Journal[^1] != expected.Message) && !battle.JournalText.Contains(expected.Message, StringComparison.Ordinal)
                 && battle.ReplayPortions.SequenceEqual(portions)
@@ -5416,7 +5416,7 @@ internal static class BattleSmokeTest
                     lines.Add(stop.Message);
                 }
 
-                lines.Add("Clic : fin de la relecture. Touche : fin, puis commande.");
+                lines.Add("Clic ou Échap : fin de la relecture. Autre touche : fin, puis commande.");
                 string[] shown = ui.EventDetails.Text.Split('\n');
                 if (!shown.SequenceEqual(lines))
                 {
@@ -6532,7 +6532,8 @@ internal static class BattleSmokeTest
         await settle("t1b-memoire-hors-mode-tir");
         Click(root, Aim(scene, new GridPosition(1, 2)));
         await settle("t1b-memoire-relecture");
-        bool duringReplay = scene.Replaying && Known(scene.DisplayedUnits) == "H1[Memory]" && scene.MemoryContours.SequenceEqual([h1]);
+        bool duringReplay = scene.Replaying && Known(scene.DisplayedUnits) == "H1[Memory]" && scene.MemoryContours.SequenceEqual([h1])
+            && scene.EventsText.Contains("Pas 1 : H1 perdu de vue — mémorisé.", StringComparison.Ordinal);
         PressKey(root, Key.G, Key.G);
         await settle("t1b-memoire-touche-g-pendant-relecture");
         KnownUnit kneeling = scene.View.Units.First(unit => unit.Id == p1);
@@ -6540,8 +6541,9 @@ internal static class BattleSmokeTest
         await settle("t1b-memoire-survol");
         check(seen && duringReplay && !scene.Replaying && kneeling.Posture == Posture.Kneeling && kneeling.Position == new GridPosition(1, 2)
             && Known(scene.View.Units) == "H1[Memory]" && scene.MemoryContours.SequenceEqual([h1]) && scene.DrawnUnits.Any(unit => unit.Id == h1)
-            && scene.HoverDetailText.Contains("Source : mémoire", StringComparison.Ordinal),
-            $"M8-C16 : H1, vu puis perdu de vue par la marche de P1, reste dessiné à sa case avec le contour de la mémoire, pendant et après la relecture ; étiquette « {scene.HoverDetailText.Replace('\n', ' ')} » ; touche G pendant la relecture : P1 à genou en (1,2)");
+            && scene.HoverDetailText.Contains("Source : mémoire", StringComparison.Ordinal)
+            && scene.Journal.Count(line => line.Contains("H1 perdu de vue — mémorisé.", StringComparison.Ordinal)) == 1,
+            $"M8-C16 : H1, vu puis perdu de vue par la marche de P1, reste dessiné à sa case avec le contour de la mémoire, pendant et après la relecture, « H1 perdu de vue — mémorisé » dit une seule fois ; étiquette « {scene.HoverDetailText.Replace('\n', ' ')} » ; touche G pendant la relecture : P1 à genou en (1,2)");
         PressKey(root, Key.V, Key.V);
         await PreviewAsync("memorise");
         PressKey(root, Key.T, Key.T);
@@ -6549,11 +6551,18 @@ internal static class BattleSmokeTest
         check(scene.State.Turn == 2 && Known(scene.View.Units).Length == 0 && scene.MemoryContours.Count == 0 && scene.DrawnUnits.All(unit => unit.Id != h1),
             $"M8-C16 : phase close, H1 n'est plus connu ni dessiné, sans marque (tour {scene.State.Turn}, connus : « {Known(scene.View.Units)} »)");
 
-        Move(root, away);
+        // Échap pendant une relecture, puis un nouvel appui : la première la termine, le second revient au prototype.
+        await LoadAsync("echap-deux-fois", () => scene.LoadScenario(MemoryBattle(), BattleScenarios.Combat, "Petite bataille de test (mémoire)."));
+        Click(root, Aim(scene, new GridPosition(1, 2)));
+        await settle("t1b-echap-relecture");
+        bool replayed = scene.Replaying;
+        PressEscape();
+        await settle("t1b-echap-premier-appui");
+        check(replayed && !scene.Replaying && ReferenceEquals(tree.CurrentScene, scene), "M8-C23 : premier appui sur Échap : fin de la relecture seulement");
         PressKey(root, Key.Escape, Key.Escape);
         await settle("t1b-touche-echap");
         check(tree.CurrentScene is PrototypeScene { Scenario: 1 },
-            $"touche Échap après les contrôles du LOT-1W-T1b : retour au prototype ({tree.CurrentScene?.Name ?? "aucune scène"})");
+            $"second appui sur Échap, après la relecture : retour au prototype ({tree.CurrentScene?.Name ?? "aucune scène"})");
         GD.Print($"SMOKE INFO : contrôles du LOT-1W-T1b, durée totale {watch.Elapsed.TotalSeconds:0.0} s");
         return;
 
@@ -6610,6 +6619,16 @@ internal static class BattleSmokeTest
             check(!scene.Replaying && ReferenceEquals(scene.State, ordered) && !scene.EventsText.Contains("non exécuté", StringComparison.Ordinal),
                 $"M8-C23, {name} : touche sans commande pendant la relecture : elle la termine, sans autre effet ni message de non-exécution");
 
+            // Échap (T1B-01-B) : elle termine seulement la relecture, y compris maintenue ; un nouvel appui revient au prototype,
+            // contrôlé à la fin de ReplayCommandsAsync par sa propre relecture.
+            await ReplayAsync("echap");
+            ordered = scene.State;
+            PressEscape();
+            await settle($"t1b-{name}-echap");
+            check(!scene.Replaying && ReferenceEquals(tree.CurrentScene, scene) && ReferenceEquals(scene.State, ordered) && scene.Selected == p1
+                && !scene.EventsText.Contains("non exécuté", StringComparison.Ordinal),
+                $"M8-C23, {name} : Échap, maintenue, pendant la relecture : elle la termine, la bataille reste ouverte, sélection et état inchangés");
+
             // Clics : jamais exécutés, signalés sur le plateau et sur les boutons, nommés, même désactivés.
             await RefusedAsync("plateau", () => Aim(scene, scene.Zone!.Cells[0]), "Relecture terminée : clic non exécuté.");
             await RefusedAsync("bouton-genou", () => scene.Interface.PostureButtons[Posture.Kneeling].GetGlobalRect().GetCenter(),
@@ -6642,6 +6661,15 @@ internal static class BattleSmokeTest
                 }
 
                 return expected;
+            }
+        }
+
+        // Échap pressée, répétée par le clavier, puis relâchée.
+        void PressEscape()
+        {
+            foreach ((bool pressed, bool echo) in new[] { (true, false), (true, true), (true, true), (false, false) })
+            {
+                root.PushInput(new InputEventKey { Keycode = Key.Escape, PhysicalKeycode = Key.Escape, Pressed = pressed, Echo = echo });
             }
         }
 

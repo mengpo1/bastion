@@ -97,6 +97,11 @@ internal static class CombatText
             lines.Add($"{string.Join(", ", result.Disappeared)} {(result.Disappeared.Count > 1 ? "ne sont plus visibles" : "n'est plus visible")}.");
         }
 
+        if (result.Remembered.Count > 0)
+        {
+            lines.Add($"{BattleState.LostToMemoryText(result.Remembered)}.");
+        }
+
         if (result.State.Outcome is BattleOutcome reached)
         {
             lines.Add(BattleRules.OutcomeMessage(reached));

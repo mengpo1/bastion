@@ -26,9 +26,16 @@ public sealed record WeaponMode(int TuCost, int AccuracyModifier)
     /// Profil de distance du mode (M8-C15), vide par défaut (modificateur nul) : points aux distances strictement
     /// croissantes, positives ou nulles, dont le dernier a un modificateur nul et une distance au plus égale à la portée
     /// efficace de l'arme. En deçà du premier point, son modificateur ; entre deux points, interpolation linéaire exacte ;
-    /// au-delà du dernier, zéro.
+    /// au-delà du dernier, zéro. La liste fournie est copiée : la modifier ensuite ne change pas le mode. Une liste nulle est
+    /// gardée telle quelle, puis refusée par la création de la bataille.
     /// </summary>
-    public IReadOnlyList<DistancePoint> DistanceProfile { get; init; } = new ValueList<DistancePoint>([]);
+    public IReadOnlyList<DistancePoint> DistanceProfile
+    {
+        get => _distanceProfile;
+        init => _distanceProfile = value is null ? null! : new ValueList<DistancePoint>(value);
+    }
+
+    private readonly ValueList<DistancePoint> _distanceProfile = new([]);
 
     /// <summary>Égalité de valeur, profil compris, point par point.</summary>
     public bool Equals(WeaponMode? other) =>
@@ -79,8 +86,8 @@ public sealed record Weapon(
     public static Weapon ServiceRifle { get; } = new(
         "fusil de dotation",
         12,
-        new WeaponMode(15, 0) { DistanceProfile = new ValueList<DistancePoint>([new(3, 15), new(6, 0)]) },
-        new WeaponMode(24, 15) { DistanceProfile = new ValueList<DistancePoint>([new(3, 25), new(6, 0)]) },
+        new WeaponMode(15, 0) { DistanceProfile = [new(3, 15), new(6, 0)] },
+        new WeaponMode(24, 15) { DistanceProfile = [new(3, 25), new(6, 0)] },
         10,
         25,
         10,

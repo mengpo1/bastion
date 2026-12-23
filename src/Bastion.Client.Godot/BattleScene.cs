@@ -34,7 +34,7 @@ namespace Bastion.Client;
 /// cachée n'y figure pas, n'est ni dessinée ni pointable, et aucun texte ne la nomme avant que la simulation la révèle.
 /// Dans la bataille à unités cachées (touche 9), un ordre exécuté est rejoué pas à pas sur le plateau à partir de la
 /// seule restitution du moteur (<see cref="WalkResult.Steps"/>, R2), puis l'état final s'affiche ; un clic ou une
-/// touche pendant la relecture la termine aussitôt : la commande de la touche est alors exécutée une fois, le clic ne
+/// touche pendant la relecture la termine aussitôt : la commande de la touche, sauf Échap, est alors exécutée une fois, le clic ne
 /// l'est pas et le bandeau d'événements le dit (MEC-0008, M8-C23 ; toutes les relectures).
 /// </para>
 /// <para>
@@ -546,7 +546,7 @@ public partial class BattleScene : Node2D
     /// Modificateur du ciblage, elle n'a aucun autre effet et ne termine pas une relecture : comme la molette et le
     /// survol, elle ne change que la lecture de la case. Ensuite, pendant la relecture (M8-C23) : une autre touche la
     /// termine, puis sa commande éventuelle s'exécute une seule fois, comme si la touche avait été pressée après elle
-    /// (<see cref="KeyPressed"/>) ; la répétition automatique d'une touche maintenue est ignorée. Un clic la termine et n'est
+    /// (<see cref="KeyPressed"/>), sauf Échap, qui ne fait que la terminer (T1B-01-B) ; la répétition automatique d'une touche maintenue est ignorée. Un clic la termine et n'est
     /// pas exécuté (<see cref="InterruptReplay"/>). Aucune commande n'atteint donc le moteur tant qu'elle dure. La molette,
     /// les gestes et le survol, qui ne changent que la vue, restent actifs.
     /// </summary>
@@ -578,7 +578,12 @@ public partial class BattleScene : Node2D
             if (!key.Echo)
             {
                 FinishReplay();
-                KeyPressed(key);
+
+                // Exception d'Échap (T1B-01-B) : elle ne fait que terminer la relecture ; un nouvel appui agit comme d'habitude.
+                if (key.Keycode != Key.Escape)
+                {
+                    KeyPressed(key);
+                }
             }
         }
         else if (@event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left or MouseButton.Right or MouseButton.Middle } click)
@@ -2256,7 +2261,7 @@ internal sealed class WalkReplay
                 lines.Add(interruption.Message);
             }
 
-            lines.Add("Clic : fin de la relecture. Touche : fin, puis commande.");
+            lines.Add("Clic ou Échap : fin de la relecture. Autre touche : fin, puis commande.");
             return string.Join("\n", lines);
         }
     }

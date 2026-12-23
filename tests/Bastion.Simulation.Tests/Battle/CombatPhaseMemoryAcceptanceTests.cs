@@ -134,7 +134,9 @@ public class CombatPhaseMemoryAcceptanceTests
         Assert.Null(remembered.Resources);
         Assert.Null(remembered.Combat);
         Assert.Null(remembered.Profile);
-        Assert.DoesNotContain("H1", message, StringComparison.Ordinal);
+        // Mandat LOT-1W-T1b-R1, T1B-02-B : la perte de vue est dite, une fois ; elle ne l'était pas dans T1b.
+        Assert.EndsWith($"{(how == "marche" ? "Pas 1 : " : string.Empty)}H1 perdu de vue — mémorisé.", message, StringComparison.Ordinal);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(message, "H1"));
         Assert.Null(Bases(after, Side.Player, "H9"));
     }
 

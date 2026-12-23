@@ -205,7 +205,8 @@ public sealed class UnitActionResult
         IReadOnlyList<KnownUnit> encountered,
         IReadOnlyList<KnownUnit> sighted,
         IReadOnlyList<UnitId> disappeared,
-        IReadOnlyList<KnownUnit> touched)
+        IReadOnlyList<KnownUnit> touched,
+        IReadOnlyList<UnitId> remembered)
     {
         State = state;
         Unit = unit;
@@ -221,6 +222,7 @@ public sealed class UnitActionResult
         Sighted = new ValueList<KnownUnit>(sighted);
         Disappeared = new ValueList<UnitId>(disappeared);
         Touched = new ValueList<KnownUnit>(touched);
+        Remembered = new ValueList<UnitId>(remembered);
     }
 
     /// <summary>État après l'action, ou l'état d'entrée lui-même si rien ne change.</summary>
@@ -267,6 +269,12 @@ public sealed class UnitActionResult
     /// après elle (S12 : sans dernière position), dans l'ordre canonique ; même règle que <see cref="WalkStepReport.Disappeared"/>.
     /// </summary>
     public IReadOnlyList<UnitId> Disappeared { get; }
+
+    /// <summary>
+    /// Unités que le Joueur voyait avant l'action et qu'il ne connaît plus après elle que par la mémoire de phase
+    /// (<c>MEC-0008</c>, M8-C16), dans l'ordre canonique ; vide hors combat.
+    /// </summary>
+    public IReadOnlyList<UnitId> Remembered { get; }
 
     /// <summary>Vue du Joueur après l'action.</summary>
     public SideView View => State.ViewOf(Side.Player);
@@ -336,7 +344,7 @@ public sealed class UnitActionResult
 
     /// <summary>
     /// Événements de connaissance de l'action, une phrase chacun, tels que <see cref="Message"/> les écrit après son
-    /// compte rendu : révélations par blocage, rencontres, repérages par la vue, contacts, disparitions ; vide sans
+    /// compte rendu : révélations par blocage, rencontres, repérages par la vue, contacts, disparitions, mémorisations ; vide sans
     /// événement. Le client les montre tels quels.
     /// </summary>
     public IReadOnlyList<string> Events
@@ -351,6 +359,11 @@ public sealed class UnitActionResult
             if (Disappeared.Count > 0)
             {
                 sentences.Add($"{string.Join(", ", Disappeared)} {(Disappeared.Count > 1 ? "ne sont plus visibles" : "n'est plus visible")}.");
+            }
+
+            if (Remembered.Count > 0)
+            {
+                sentences.Add($"{BattleState.LostToMemoryText(Remembered)}.");
             }
 
             return sentences;
@@ -774,6 +787,10 @@ public sealed record RevealedUnit(KnownUnit Unit, StepPortion Portion);
 /// Unités que le Joueur ne connaissait pas avant le pas et qu'il voit après lui (source vue, MEC-0007), telles qu'il les
 /// connaît après le pas, dans l'ordre canonique ; vide si rien n'est repéré.
 /// </param>
+/// <param name="Remembered">
+/// Unités que le Joueur voyait avant le pas et qu'il ne connaît plus après lui que par la mémoire de phase
+/// (<c>MEC-0008</c>, M8-C16), dans l'ordre canonique ; vide hors combat.
+/// </param>
 public sealed record WalkStepReport(
     int Index,
     StepOutcome Outcome,
@@ -782,7 +799,8 @@ public sealed record WalkStepReport(
     IReadOnlyList<RevealedUnit> RevealedByObstruction,
     IReadOnlyList<UnitId> Disappeared,
     SideView View,
-    IReadOnlyList<KnownUnit> Sighted)
+    IReadOnlyList<KnownUnit> Sighted,
+    IReadOnlyList<UnitId> Remembered)
 {
     /// <summary>Compte rendu du pas, en français : celui de MEC-0003, suivi des événements de connaissance.</summary>
     public string Message => Outcome.Message + KnowledgeEvents;
@@ -795,7 +813,7 @@ public sealed record WalkStepReport(
 
     /// <summary>
     /// Événements de connaissance du pas, une phrase chacun, dans l'ordre où <see cref="Message"/> les écrit
-    /// (révélations par blocage, rencontres par portion, repérages par la vue, disparitions) ; vide sans événement. Ils
+    /// (révélations par blocage, rencontres par portion, repérages par la vue, disparitions, mémorisations) ; vide sans événement. Ils
     /// ne citent que des unités que la règle révèle ou que le Joueur connaissait.
     /// </summary>
     public IReadOnlyList<string> Events
@@ -825,6 +843,11 @@ public sealed record WalkStepReport(
             {
                 sentences.Add($"Pas {number} : {Names(Disappeared)} "
                     + $"{(Disappeared.Count > 1 ? "ne sont plus visibles" : "n'est plus visible")}.");
+            }
+
+            if (Remembered.Count > 0)
+            {
+                sentences.Add($"Pas {number} : {BattleState.LostToMemoryText(Remembered)}.");
             }
 
             return sentences;

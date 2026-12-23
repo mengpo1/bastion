@@ -201,7 +201,8 @@ internal static class BattleWalk
                 new ValueList<RevealedUnit>(obstructed),
                 disappeared,
                 view,
-                sighted));
+                sighted,
+                new ValueList<UnitId>(next.LostToMemory(current, Side.Player))));
             realSteps.Add(outcome);
             toldSteps.Add(told);
             current = next;

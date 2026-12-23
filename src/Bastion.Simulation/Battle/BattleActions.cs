@@ -258,11 +258,11 @@ internal static class BattleActions
     {
         /// <summary>Commande refusée : l'état d'entrée lui-même, sans coût.</summary>
         public UnitActionResult Refused(BattleCommandRefusal refusal) =>
-            Result(State, refusal, ActionRefusal.None, null, RotationSense.None, [], [], [], [], []);
+            Result(State, refusal, ActionRefusal.None, null, RotationSense.None, [], [], [], [], [], []);
 
         /// <summary>Action sans effet (inchangée, ressources insuffisantes) : l'état d'entrée lui-même, rien de révélé.</summary>
         public UnitActionResult Without(ActionRefusal refusal, StepCost? cost) =>
-            Result(State, BattleCommandRefusal.None, refusal, cost, RotationSense.None, [], [], [], [], []);
+            Result(State, BattleCommandRefusal.None, refusal, cost, RotationSense.None, [], [], [], [], [], []);
 
         /// <summary>
         /// Refus faute de place, sans coût : les unités cachées au Joueur parmi <paramref name="blockers"/> sont révélées
@@ -274,7 +274,7 @@ internal static class BattleActions
             List<BattleUnit> hidden = blockers.Where(blocker => !State.IsVisibleToPlayer(blocker)).OrderBy(blocker => blocker.Id).ToList();
             if (hidden.Count == 0)
             {
-                return Result(State, BattleCommandRefusal.None, ActionRefusal.Blocked, cost, RotationSense.None, [], [], [], [], []);
+                return Result(State, BattleCommandRefusal.None, ActionRefusal.Blocked, cost, RotationSense.None, [], [], [], [], [], []);
             }
 
             BattleState next = State.WithKnowledge(
@@ -282,7 +282,7 @@ internal static class BattleActions
                 State.Obstructions.Concat(hidden.Select(blocker => new Obstruction(Unit, blocker.Id))),
                 State.Perception);
             List<KnownUnit> revealed = hidden.Select(blocker => BattleState.Describe(blocker, null, [KnowledgeBasis.Obstruction])).ToList();
-            return Result(next, BattleCommandRefusal.None, ActionRefusal.Blocked, cost, RotationSense.None, revealed, [], [], [], []);
+            return Result(next, BattleCommandRefusal.None, ActionRefusal.Blocked, cost, RotationSense.None, revealed, [], [], [], [], []);
         }
 
         /// <summary>
@@ -308,7 +308,7 @@ internal static class BattleActions
                 .Where(known => !known.Bases.Contains(KnowledgeBasis.Sight) && !met.Contains(known.Id))
                 .ToList();
             List<UnitId> disappeared = before.Concat(met).Where(id => !after.Contains(id)).Distinct().Order().ToList();
-            return Result(next, BattleCommandRefusal.None, ActionRefusal.None, cost, sense, [], encountered, sighted, disappeared, touched);
+            return Result(next, BattleCommandRefusal.None, ActionRefusal.None, cost, sense, [], encountered, sighted, disappeared, touched, next.LostToMemory(State, Side.Player));
         }
 
         private UnitActionResult Result(
@@ -321,8 +321,9 @@ internal static class BattleActions
             IReadOnlyList<KnownUnit> encountered,
             IReadOnlyList<KnownUnit> sighted,
             IReadOnlyList<UnitId> disappeared,
-            IReadOnlyList<KnownUnit> touched) =>
-            new(state, Unit, Kind, Posture, Orientation, refusal, actionRefusal, cost, sense, revealed, encountered, sighted, disappeared, touched);
+            IReadOnlyList<KnownUnit> touched,
+            IReadOnlyList<UnitId> remembered) =>
+            new(state, Unit, Kind, Posture, Orientation, refusal, actionRefusal, cost, sense, revealed, encountered, sighted, disappeared, touched, remembered);
 
         private static HashSet<UnitId> KnownNonPlayer(BattleState state) =>
             state.Units.Where(unit => unit.Side != Side.Player && state.IsVisibleToPlayer(unit)).Select(unit => unit.Id).ToHashSet();
