@@ -113,7 +113,7 @@ internal static class BattleActions
             // connue). Pour un volume centré sur sa case, la région balayée est la même dans les deux sens (symétrie
             // centrale) ; pour un volume ancré décalé, celui du couché, chaque sens balaie son propre côté, et le choix
             // compte.
-            List<BattleUnit> known = ConsciousOthers(state, unit).Where(state.IsVisibleToPlayer).ToList();
+            List<BattleUnit> known = KnownConsciousOthers(state, actor);
             RotationSense? chosen = RotationRules.ChooseHalfTurn(
                 IsFree(geometry, actor, orientation, RotationSense.Clockwise, known, width),
                 IsFree(geometry, actor, orientation, RotationSense.CounterClockwise, known, width));
@@ -196,7 +196,7 @@ internal static class BattleActions
     internal static bool RotationFreeOnView(BattleState state, BattleUnit actor, Direction to, RotationSense sense)
     {
         int width = state.Map.CellWidthMm;
-        List<BattleUnit> known = ConsciousOthers(state, actor.Id).Where(other => state.IsKnownTo(actor.Side, other)).ToList();
+        List<BattleUnit> known = KnownConsciousOthers(state, actor);
         return IsFree(new StepGeometry(state.Map, actor.Body), actor, to, sense, known, width);
     }
 
@@ -238,6 +238,18 @@ internal static class BattleActions
     /// <summary>Unités conscientes, aptes ou inaptes, autres que l'acteur : les seules dont le volume fait obstacle.</summary>
     private static IEnumerable<BattleUnit> ConsciousOthers(BattleState state, UnitId unit) =>
         state.Units.Where(other => other.Id != unit && other.Condition.IsConscious());
+
+    /// <summary>
+    /// Les mêmes unités, sur la vue du camp de l'acteur : celles qu'il connaît, telles qu'il les connaît (état mémorisé
+    /// compris, M8-C16).
+    /// </summary>
+    private static List<BattleUnit> KnownConsciousOthers(BattleState state, BattleUnit actor) =>
+        state.Units
+            .Where(other => other.Id != actor.Id)
+            .Select(other => state.AsKnownTo(actor.Side, other))
+            .OfType<BattleUnit>()
+            .Where(other => other.Condition.IsConscious())
+            .ToList();
 
     private static ConvexPolygon Shape(BattleUnit unit, int width) => UnitFootprints.Polygon(unit.Position, unit.Orientation, unit.Body, width);
 

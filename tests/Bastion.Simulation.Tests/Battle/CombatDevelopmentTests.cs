@@ -138,12 +138,12 @@ public class CombatDevelopmentTests(ITestOutputHelper output)
             [],
             MovementRules.Initial,
             new CombatSettings(CombatTables.Experimental, 7));
-        BattleState state = Scripted(BattleRules.Begin(BattleRules.Create(scenario).State!).State, 60, 100);
+        BattleState state = Scripted(BattleRules.Begin(BattleRules.Create(scenario).State!).State, 65, 100);
 
         ShotPreview preview = BattleRules.PreviewShot(state, new UnitId("P1"), new UnitId("H1"), FireMode.Snap);
         Assert.True(preview.Valid, preview.Message);
         Assert.Equal(18, preview.Plan!.ExposedPoints);
-        Assert.Equal(60, preview.Plan.Chance);
+        Assert.Equal(65, preview.Plan.Chance); // 60 + 5 du profil de courte portée à 5 cases (T1b, M8-C15).
         ShotResult shot = BattleRules.OrderShot(state, new UnitId("P1"), new UnitId("H1"), FireMode.Snap);
         output.WriteLine(shot.Message);
         Assert.True(shot.Accepted);

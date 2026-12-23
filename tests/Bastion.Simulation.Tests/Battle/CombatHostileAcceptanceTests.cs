@@ -220,7 +220,7 @@ public class CombatHostileAcceptanceTests
     /// Suite d'une activation après un tir refusé (M8-C10 : « il continue tant qu'il a une cible et les TU d'un tir » ;
     /// mandat §14 : aucune boucle sur une action refusée). Même position, mais l'unité cachée sur le passage des pieds est
     /// P3, du Joueur : révélée par obstruction, elle devient une cible ; H1 tire sur elle (deux tirs visés, manqués par les
-    /// tirages imposés 100). P1 n'est plus retenu parce que sa rotation, à sens unique, est désormais connue bloquée par P3
+    /// tirages imposés 100 ; Dextérité 2, dont la chance à courte portée reste sous 100 %, T1b, M8-C15). P1 n'est plus retenu parce que sa rotation, à sens unique, est désormais connue bloquée par P3
     /// (le test suivant traite d'une cible qui redevient possible). Un tirage de plus lèverait une exception.
     /// </summary>
     [Fact]
@@ -230,7 +230,7 @@ public class CombatHostileAcceptanceTests
         [
             Fighter("P1", Side.Player, 12, 6, Direction.W),
             Fighter("P3", Side.Player, 4, 4, Direction.W),
-            Fighter("H1", Side.Hostile, 5, 4, Direction.N, Posture.Prone, loaded: 5, spares: [10], tu: 60),
+            Fighter("H1", Side.Hostile, 5, 4, Direction.N, Posture.Prone, loaded: 5, spares: [10], tu: 60, dexterity: 2),
         ], Declare(Side.Hostile, "P1")), 100, 100);
         BattleProgress progress = End(state);
         Assert.Equal(["P3", "P3"], progress.Shots.Select(shot => shot.Target.Value));

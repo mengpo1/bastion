@@ -82,6 +82,12 @@ public sealed record ShotPlan(
 
     /// <summary>Distance en cases, pour l'affichage seulement : aucune règle ne la relit.</summary>
     public double DistanceCells => Math.Sqrt(DistanceSquaredCells);
+
+    /// <summary>
+    /// Modificateur du profil de distance du mode (M8-C15), en points de précision, pour l'affichage seulement : la chance
+    /// l'emploie exactement, sans ce nombre arrondi.
+    /// </summary>
+    public double ProfileModifier { get; init; }
 }
 
 /// <summary>

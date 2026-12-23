@@ -366,7 +366,10 @@ internal static class BattleWalk
         Dictionary<string, MovementModel> knownModels)
     {
         List<BattleUnit> known = next.Units
-            .Where(other => other.Id != walker.Id && other.Condition.IsConscious() && next.IsVisibleToPlayer(other))
+            .Where(other => other.Id != walker.Id)
+            .Select(other => next.AsKnownTo(Side.Player, other))
+            .OfType<BattleUnit>()
+            .Where(other => other.Condition.IsConscious())
             .ToList();
         string key = string.Join("\n", known.Select(other => other.Id.Value));
         if (!knownModels.TryGetValue(key, out MovementModel? model))

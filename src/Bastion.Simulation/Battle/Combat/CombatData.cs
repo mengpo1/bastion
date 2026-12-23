@@ -11,10 +11,45 @@ public enum FireMode
 }
 
 /// <summary>
+/// Point d'un profil de distance (M8-C15) : à <paramref name="DistanceCells"/> cases, la précision reçoit
+/// <paramref name="Modifier"/> points de pourcentage, bonus ou malus.
+/// </summary>
+public readonly record struct DistancePoint(int DistanceCells, int Modifier);
+
+/// <summary>
 /// Mode d'une arme (M8-C02) : coût fixe en TU et modificateur de précision, en points de pourcentage. Aucune action de
 /// combat ne dépense d'énergie (CB4).
 /// </summary>
-public sealed record WeaponMode(int TuCost, int AccuracyModifier);
+public sealed record WeaponMode(int TuCost, int AccuracyModifier)
+{
+    /// <summary>
+    /// Profil de distance du mode (M8-C15), vide par défaut (modificateur nul) : points aux distances strictement
+    /// croissantes, positives ou nulles, dont le dernier a un modificateur nul et une distance au plus égale à la portée
+    /// efficace de l'arme. En deçà du premier point, son modificateur ; entre deux points, interpolation linéaire exacte ;
+    /// au-delà du dernier, zéro.
+    /// </summary>
+    public IReadOnlyList<DistancePoint> DistanceProfile { get; init; } = new ValueList<DistancePoint>([]);
+
+    /// <summary>Égalité de valeur, profil compris, point par point.</summary>
+    public bool Equals(WeaponMode? other) =>
+        other is not null
+        && TuCost == other.TuCost
+        && AccuracyModifier == other.AccuracyModifier
+        && DistanceProfile.SequenceEqual(other.DistanceProfile);
+
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(TuCost);
+        hash.Add(AccuracyModifier);
+        foreach (DistancePoint point in DistanceProfile)
+        {
+            hash.Add(point);
+        }
+
+        return hash.ToHashCode();
+    }
+}
 
 /// <summary>
 /// Définition d'une arme de dotation (M8-C02, section 7 de <c>MEC-0008</c>) : puissance, deux modes, portées efficace et
@@ -37,8 +72,19 @@ public sealed record Weapon(
     int MagazineCapacity,
     int ReloadTu)
 {
-    /// <summary>Fusil de dotation des essais de T1 (section 7 de <c>MEC-0008</c>, paramètres expérimentaux acceptés pour T1).</summary>
-    public static Weapon ServiceRifle { get; } = new("fusil de dotation", 12, new WeaponMode(15, 0), new WeaponMode(24, 15), 10, 25, 10, 12);
+    /// <summary>
+    /// Fusil de dotation des essais (sections 7 et 15 de <c>MEC-0008</c>, paramètres expérimentaux acceptés) : profil de
+    /// courte portée + 15 en instantané et + 25 en visé jusqu'à 3 cases, puis décroissance linéaire jusqu'à 0 à 6 cases.
+    /// </summary>
+    public static Weapon ServiceRifle { get; } = new(
+        "fusil de dotation",
+        12,
+        new WeaponMode(15, 0) { DistanceProfile = new ValueList<DistancePoint>([new(3, 15), new(6, 0)]) },
+        new WeaponMode(24, 15) { DistanceProfile = new ValueList<DistancePoint>([new(3, 25), new(6, 0)]) },
+        10,
+        25,
+        10,
+        12);
 
     /// <summary>Mode demandé.</summary>
     /// <exception cref="ArgumentOutOfRangeException">Mode hors de l'énumération.</exception>

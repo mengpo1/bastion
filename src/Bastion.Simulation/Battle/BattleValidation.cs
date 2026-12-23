@@ -538,6 +538,12 @@ internal static class BattleValidation
         }
     }
 
+    /// <summary>
+    /// Borne technique d'un modificateur de profil, en points de précision : elle garde l'arithmétique exacte de
+    /// <see cref="HitChance"/> dans les entiers de 64 bits ; ce n'est pas une valeur d'équilibrage.
+    /// </summary>
+    private const int MaximumProfileModifier = 1000;
+
     private static List<string> CombatDefects(BattleUnitSetup unit, CombatProfile profile, bool conscious)
     {
         var defects = new List<string>();
@@ -565,6 +571,14 @@ internal static class BattleValidation
                 + "portée maximale, portée maximale et capacité d'au moins 1 attendus)");
         }
 
+        foreach (FireMode mode in Enum.GetValues<FireMode>())
+        {
+            if (ProfileDefect(weapon.ModeOf(mode).DistanceProfile, weapon.EffectiveRangeCells) is string defect)
+            {
+                defects.Add($"profil de distance du {BattleRules.Label(mode)} invalide ({defect})");
+            }
+        }
+
         Combatant combat = unit.Combat;
         if (combat.Dexterity is < 1 or > CombatTables.Entries || combat.Perception is < 1 or > CombatTables.Entries)
         {
@@ -585,6 +599,38 @@ internal static class BattleValidation
         }
 
         return defects;
+    }
+
+    /// <summary>
+    /// Défaut d'un profil de distance (M8-C15), ou <c>null</c> : distances positives ou nulles et strictement croissantes,
+    /// modificateurs de −<see cref="MaximumProfileModifier"/> à <see cref="MaximumProfileModifier"/> points, dernier
+    /// modificateur nul à une distance au plus égale à la portée efficace. Un profil vide est valide.
+    /// </summary>
+    private static string? ProfileDefect(IReadOnlyList<DistancePoint> profile, int effectiveRangeCells)
+    {
+        if (profile is null)
+        {
+            throw new ArgumentNullException("scenario", "Le profil de distance d'un mode de tir ne doit pas être nul ; il peut être vide.");
+        }
+
+        if (profile.Count == 0)
+        {
+            return null;
+        }
+
+        if (profile[0].DistanceCells < 0 || profile.Skip(1).Where((point, index) => point.DistanceCells <= profile[index].DistanceCells).Any())
+        {
+            return "distances positives ou nulles et strictement croissantes attendues";
+        }
+
+        if (profile.Any(point => point.Modifier is < -MaximumProfileModifier or > MaximumProfileModifier))
+        {
+            return $"modificateurs de −{MaximumProfileModifier} à {MaximumProfileModifier} attendus";
+        }
+
+        return profile[^1].Modifier != 0 ? "dernier modificateur nul attendu"
+            : profile[^1].DistanceCells > effectiveRangeCells ? "dernier point au plus à la portée efficace attendu"
+            : null;
     }
 
     private static BattleSetupError Error(BattleSetupErrorCode code, string message, UnitId unit) =>

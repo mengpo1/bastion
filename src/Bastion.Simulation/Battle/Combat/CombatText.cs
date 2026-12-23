@@ -40,9 +40,13 @@ internal static class CombatText
             ? "sans rotation"
             : $"rotation de {plan.RotationEighths} huitième{(plan.RotationEighths > 1 ? "s" : string.Empty)} de tour vers {plan.FinalOrientation} "
                 + $"({plan.RotationTu} TU)";
-        return $"{BattleRules.Label(plan.Mode)}, distance {plan.DistanceCells.ToString("0.0", French)} cases, exposition "
+        string profile = plan.ProfileModifier == 0 ? string.Empty : $" (précision {Signed(plan.ProfileModifier)})";
+        return $"{BattleRules.Label(plan.Mode)}, distance {plan.DistanceCells.ToString("0.0", French)} cases{profile}, exposition "
             + $"{plan.ExposedPoints}/{ShotPlan.ExposurePointCount}, chance {plan.Chance} %, coût {plan.TotalTu} TU, {rotation}";
     }
+
+    /// <summary>Modificateur de précision affiché avec son signe, au dixième de point près si besoin : « +25 », « +16,7 », « −5 ».</summary>
+    internal static string Signed(double modifier) => modifier.ToString("+0.#;−0.#;0", French);
 
     internal static string Preview(ShotPreview preview)
     {

@@ -347,19 +347,20 @@ public class CombatOrderAcceptanceTests
     {
         BattleState state = Scripted(Start(Open(12, 5),
             [Fighter("P1", Side.Player, 1, 2, Direction.E, loaded: 2, spares: []), Fighter("H1", Side.Hostile, 6, 2, Direction.W, tu: 0)],
-            Declare(Side.Player, "H1")), 60, 77, 61);
+            Declare(Side.Player, "H1")), 65, 77, 66);
 
+        // 5 cases : 60 de base + 5 du profil de courte portée (T1b, M8-C15).
         ShotResult hit = Shoot(state, mode: FireMode.Snap);
-        Assert.Equal(60, hit.Chance);
+        Assert.Equal(65, hit.Chance);
         Assert.True(hit.Hit);
-        Assert.Equal((60, 77, 9), (hit.Roll!.Value, hit.Intensity!.Value, hit.Damage));
+        Assert.Equal((65, 77, 9), (hit.Roll!.Value, hit.Intensity!.Value, hit.Damage));
         Assert.Equal(2, Draws(hit.State));
         Assert.Equal(1, Own(hit.State, "P1").Combat!.LoadedRounds);
         Assert.Equal(21, Own(hit.State, "H1").Combat!.HitPoints);
 
         ShotResult miss = Shoot(hit.State, mode: FireMode.Snap);
         Assert.False(miss.Hit);
-        Assert.Equal(61, miss.Roll);
+        Assert.Equal(66, miss.Roll);
         Assert.Null(miss.Intensity);
         Assert.Equal(0, miss.Damage);
         Assert.Equal(3, Draws(miss.State));

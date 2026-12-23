@@ -47,12 +47,21 @@ public enum KnowledgeBasis
     /// complète du camp observateur qui commence après le tir. Scénarios de combat seulement.
     /// </summary>
     Shot,
+
+    /// <summary>
+    /// Mémoire de phase (<c>MEC-0008</c>, M8-C16) : le camp observateur a vu cette unité ennemie, consciente, pendant sa
+    /// phase en cours, et ne la voit plus. La source dure jusqu'à la clôture de cette phase, ou jusqu'à la mort de l'unité si
+    /// le camp l'observe. Seule source de l'unité, elle la décrit dans l'état où le camp l'a vue en dernier. Scénarios de
+    /// combat seulement.
+    /// </summary>
+    Memory,
 }
 
 /// <summary>
 /// Unité telle qu'un camp la connaît : identité, camp, état tactique, posture, case, orientation et emprise réelle,
 /// en millimètres entiers. <paramref name="Resources"/> n'est donné que pour les unités du camp observateur ;
-/// <paramref name="Bases"/> liste la ou les sources de cette connaissance.
+/// <paramref name="Bases"/> liste la ou les sources de cette connaissance. Une unité connue par la seule mémoire
+/// (<see cref="KnownFromMemoryOnly"/>) est décrite dans l'état où le camp l'a vue en dernier (M8-C16).
 /// </summary>
 /// <param name="Profile">Profil du type (MEC-0007), donné seulement pour les unités du camp observateur qui en ont un.</param>
 /// <param name="Combat">
@@ -78,7 +87,11 @@ public sealed record KnownUnit(
     IReadOnlyList<KnowledgeBasis> Bases,
     UnitProfile? Profile = null,
     int ForwardOffsetMm = 0,
-    Combatant? Combat = null);
+    Combatant? Combat = null)
+{
+    /// <summary>L'unité n'est-elle connue que par la mémoire de phase (M8-C16) ?</summary>
+    public bool KnownFromMemoryOnly => Bases.Count == 1 && Bases[0] == KnowledgeBasis.Memory;
+}
 
 /// <summary>
 /// Vue d'un camp (M6-C08) : la carte entière, connue de tous (B-7), et les unités que ce camp connaît, dans l'ordre

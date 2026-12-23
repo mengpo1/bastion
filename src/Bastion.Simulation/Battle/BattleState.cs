@@ -200,8 +200,9 @@ public sealed class BattleState
     /// Un camp connaît une unité d'un autre camp par déclaration, par obstruction (camp du révélateur), par contact au
     /// repos d'une de ses unités conscientes ou par la vue d'une de ses unités conscientes ; les mêmes règles valent pour
     /// les trois camps. Chaque unité figure une seule fois, avec toutes ses sources actives, dans l'ordre de
-    /// <see cref="KnowledgeBasis"/>. Ordre canonique des identifiants. Aucune mémoire : une unité sans source n'y figure
-    /// pas, sans marqueur ni dernière position (S12).
+    /// <see cref="KnowledgeBasis"/>. Ordre canonique des identifiants. Une unité sans source n'y figure pas, sans marqueur
+    /// ni dernière position (S12) ; dans une bataille de combat, la mémoire de phase est une source, et l'unité qu'elle seule
+    /// fait connaître est décrite dans son état mémorisé (M8-C16).
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">Camp hors de l'énumération.</exception>
     public SideView ViewOf(Side observer)
@@ -223,7 +224,7 @@ public sealed class BattleState
             List<KnowledgeBasis> bases = BasesOf(observer, unit);
             if (bases.Count > 0)
             {
-                known.Add(Describe(unit, null, bases));
+                known.Add(Describe(AsKnownTo(observer, unit)!, null, bases));
             }
         }
 
@@ -232,6 +233,18 @@ public sealed class BattleState
 
     /// <summary>Le camp connaît-il l'unité d'un autre camp par au moins une source active (M7-C09) ?</summary>
     internal bool IsKnownTo(Side observer, BattleUnit unit) =>
+        IsPresentlyKnownTo(observer, unit) || Combat?.MemoryOf(observer, unit.Id) is not null;
+
+    /// <summary>
+    /// L'unité telle que le camp la connaît, ou <c>null</c> s'il ne la connaît pas : son état réel si une source autre que
+    /// la mémoire est active, sinon son état mémorisé (M8-C16, M8-I06). Tout calcul fait pour un camp sur une unité d'un
+    /// autre camp part de cette description.
+    /// </summary>
+    internal BattleUnit? AsKnownTo(Side observer, BattleUnit unit) =>
+        IsPresentlyKnownTo(observer, unit) ? unit : Combat?.MemoryOf(observer, unit.Id)?.Recall(unit);
+
+    /// <summary>Le camp connaît-il l'unité par une source active autre que la mémoire de phase ?</summary>
+    private bool IsPresentlyKnownTo(Side observer, BattleUnit unit) =>
         unit.Side == observer
         || _declarations.Contains((observer, unit.Id))
         || _obstructed.Contains((observer, unit.Id))
@@ -246,16 +259,20 @@ public sealed class BattleState
     /// Copie de l'état avec de nouvelles unités et un nouveau déroulement ; le reste, obstructions et perception comprises,
     /// est conservé (M6-C12 (c) ; M7-C09 : une fin de phase ou un changement de tour ne réévalue rien). Réservée aux
     /// transitions de phase, qui ne changent que les ressources : l'état physique des unités doit rester celui de cet état.
+    /// Dans une bataille de combat, le camp dont la phase s'ouvre met en mémoire les ennemis qu'il voit déjà (M8-C16).
     /// </summary>
     internal BattleState With(IReadOnlyList<BattleUnit> units, int turn, Side activeSide, BattleStatus status, SuspensionReason? suspension) =>
-        new(Map, Relations, units, Declarations, MovementRules, turn, activeSide, status, suspension, Obstructions, Perception, Combat);
+        new(Map, Relations, units, Declarations, MovementRules, turn, activeSide, status, suspension, Obstructions, Perception,
+            Combat?.Remember(activeSide, units, Perception));
 
     /// <summary>
     /// Copie de l'état après un événement physique (pas, rotation, posture, refusé ou accepté) : nouvelles unités, nouvelles
-    /// obstructions et perception correspondante.
+    /// obstructions et perception correspondante. Dans une bataille de combat, la mémoire de phase du camp actif suit cette
+    /// perception (M8-C16) : tout ce que ce camp voit à un instant de sa phase passe par ici ou par <see cref="With"/>.
     /// </summary>
     internal BattleState WithKnowledge(IReadOnlyList<BattleUnit> units, IEnumerable<Obstruction> obstructions, Perception perception) =>
-        new(Map, Relations, units, Declarations, MovementRules, Turn, ActiveSide, Status, Suspension, obstructions, perception, Combat);
+        new(Map, Relations, units, Declarations, MovementRules, Turn, ActiveSide, Status, Suspension, obstructions, perception,
+            Combat?.Remember(ActiveSide, units, perception));
 
     /// <summary>Copie de l'état avec un nouvel état de combat ; le reste est conservé. Réservée aux batailles de combat.</summary>
     internal BattleState WithCombat(CombatState combat) =>
@@ -338,6 +355,12 @@ public sealed class BattleState
         if (Combat?.IsRevealed(observer, unit.Id) ?? false)
         {
             bases.Add(KnowledgeBasis.Shot);
+        }
+
+        // Une unité vue est mémorisée au même instant : la mémoire n'est citée que quand la vue ne la fait plus connaître.
+        if (!Perception.Sees(observer, unit.Id) && Combat?.MemoryOf(observer, unit.Id) is not null)
+        {
+            bases.Add(KnowledgeBasis.Memory);
         }
 
         return bases;

@@ -37,8 +37,9 @@ internal static class ShotPlanning
         UnitProfile profile = shooter.Profile ?? throw new InvalidOperationException($"L'unité {shooter.Id} n'a pas de profil.");
         Weapon weapon = profile.Combat?.Weapon ?? throw new InvalidOperationException($"Le profil de l'unité {shooter.Id} n'a pas d'arme.");
 
-        BattleUnit? aimed = state.Units.FirstOrDefault(unit => unit.Id == target);
-        if (aimed is null || !state.IsKnownTo(shooter.Side, aimed))
+        // Cible telle que le camp la connaît : dans son état mémorisé si la mémoire de phase en est la seule source (M8-C16).
+        if (state.Units.FirstOrDefault(unit => unit.Id == target) is not BattleUnit real
+            || state.AsKnownTo(shooter.Side, real) is not BattleUnit aimed)
         {
             return new Outcome(ShotRefusal.UnknownTarget, null, false);
         }
@@ -70,7 +71,8 @@ internal static class ShotPlanning
             combat.Tables.LossHalfPointsOf(fighter.Perception),
             weapon.EffectiveRangeCells,
             distanceSquared,
-            exposed);
+            exposed,
+            weaponMode.DistanceProfile);
         var plan = new ShotPlan(
             mode,
             distanceSquared,
@@ -80,7 +82,10 @@ internal static class ShotPlanning
             rotation.Eighths,
             rotation.Sense,
             rotation.Final,
-            checked(rotation.Eighths * profile.RotationTuPerEighth));
+            checked(rotation.Eighths * profile.RotationTuPerEighth))
+        {
+            ProfileModifier = ProfileForDisplay(weaponMode, distanceSquared),
+        };
 
         ShotRefusal refusal = exposed == 0 ? ShotRefusal.NoLineOfFire
             : fighter.LoadedRounds == 0 ? ShotRefusal.EmptyMagazine
@@ -88,6 +93,12 @@ internal static class ShotPlanning
             : rotation.NoFreeSense ? ShotRefusal.Blocked
             : ShotRefusal.None;
         return new Outcome(refusal, plan, refusal == ShotRefusal.None && rotation.KnownBlocked);
+    }
+
+    private static double ProfileForDisplay(WeaponMode mode, long distanceSquared)
+    {
+        (long constant, long slope, long divisor) = HitChance.ProfileModifier(mode.DistanceProfile, distanceSquared);
+        return (constant + (slope * Math.Sqrt(distanceSquared))) / divisor;
     }
 
     /// <summary>Les deux camps sont-ils ennemis : Joueur et Hostile (les Neutres ne sont l'ennemi de personne, M8-C03) ?</summary>
