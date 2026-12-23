@@ -23,6 +23,8 @@
 - Noms des boutons : ceux de l'interface (« Fin de tour », et non « Fin de phase » comme dans le projet de mandat). Un bouton désactivé est nommé aussi ; un clic droit ou du milieu sur un bouton termine la relecture sans message.
 - Touches concernées par M8-C23 : toutes celles qui ont un effet hors relecture, vue et Échap comprises.
 - Validation : distances strictement croissantes, dernier modificateur nul, dernière distance au plus égale à la portée efficace. Une borne technique de ±1 000 points évite les débordements ; ce n'est pas une règle d'équilibrage.
+- Invite de la relecture : « Clic : fin de la relecture. Touche : fin, puis commande. », l'ancienne étant devenue trompeuse.
+- Source « mémoire » : citée seulement quand l'ennemi n'est pas vu.
 - Forme laissée au mandat par M8-C15, retenue ainsi : modificateur du premier point en deçà de celui-ci ; profil vide nul.
 
 ## Tests existants adaptés
@@ -39,11 +41,23 @@ Aucune assertion retirée. Tous relèvent des changements prévus (6 cases au pl
 
 ## Vérifications
 
-@@CHECKS@@
+Exécutées localement sous Linux ; la CI est donnée dans la PR.
+
+| Commande | Sortie | Code |
+|---|---|---|
+| `dotnet build -c Release` | 0 avertissement, 0 erreur | 0 |
+| `dotnet test -c Release` | 1 316 réussis, 0 échec (1 213 avant le lot) | 0 |
+| `dotnet format --verify-no-changes` (solution et client) | aucune sortie | 0 |
+| `bash scripts/harness/test-hooks.sh` | 75 tests, 0 échec | 0 |
+| `dotnet build` du client | 0 erreur | 0 |
+| contrôle fumée du client, rendu réel (`xvfb`, `opengl3`) | 1 362 contrôles réussis, 0 échec | 0 |
+
+**Relecture indépendante** (agent distinct) : conforme avec réserves, aucun défaut trouvé dans les règles, l'arithmétique ou la non-fuite. Les réserves portaient sur des textes périmés (documentation du client, invite de relecture, guide), sur le bandeau qui pouvait rester défilé au-dessus du message de non-exécution, et sur ce rapport encore incomplet. Toutes sont corrigées. Une comparaison de la chance avec un calcul flottant sur 3 millions de cas n'a montré aucun écart.
 
 ## Limites
 
 - Les règles actuelles ne permettent pas à un ennemi de changer d'état pendant la phase de l'observateur : l'état mémorisé est toujours l'état réel. Seuls les tests jumeaux, qui forcent la différence, prouvent l'absence de suivi.
+- De même, une unité mémorisée qui se trouverait ailleurs ne serait pas révélée en bloquant un pas ou une rotation. Cas inatteignable en T1b, à reprendre si une règle permet ce changement (M8-C16 l'exige déjà).
 - La réponse à un tir sur un ennemi mémorisé, mort à l'insu du camp, reste ouverte dans la fiche ; le cas est impossible en T1b.
 - Client contrôlé sous Linux, sans essai sous macOS.
 - L'état d'implémentation de `MEC-0008` n'est pas annoté : le registre ne change qu'avec l'accord du propriétaire.

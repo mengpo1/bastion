@@ -199,7 +199,7 @@ public sealed class BattleState
     /// leur type ; les unités des autres camps qu'il connaît, sans leurs ressources ni leur profil ; aucune unité cachée.
     /// Un camp connaît une unité d'un autre camp par déclaration, par obstruction (camp du révélateur), par contact au
     /// repos d'une de ses unités conscientes ou par la vue d'une de ses unités conscientes ; les mêmes règles valent pour
-    /// les trois camps. Chaque unité figure une seule fois, avec toutes ses sources actives, dans l'ordre de
+    /// les trois camps. Chaque unité figure une seule fois, avec toutes ses sources actives (la mémoire seulement si la vue ne la fait plus connaître), dans l'ordre de
     /// <see cref="KnowledgeBasis"/>. Ordre canonique des identifiants. Une unité sans source n'y figure pas, sans marqueur
     /// ni dernière position (S12) ; dans une bataille de combat, la mémoire de phase est une source, et l'unité qu'elle seule
     /// fait connaître est décrite dans son état mémorisé (M8-C16).

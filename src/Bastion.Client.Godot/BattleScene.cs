@@ -605,6 +605,9 @@ public partial class BattleScene : Node2D
         {
             _eventDetails = string.Join("\n", new[] { _eventHeadline, _eventDetails }.Where(text => text.Length > 0));
             _eventHeadline = notice;
+
+            // Bandeau ramené à sa première ligne : la molette, active pendant la relecture, a pu le faire défiler.
+            _ui.ResetEventView();
         }
 
         Refresh();
@@ -2253,7 +2256,7 @@ internal sealed class WalkReplay
                 lines.Add(interruption.Message);
             }
 
-            lines.Add("Clic ou touche : fin de la relecture.");
+            lines.Add("Clic : fin de la relecture. Touche : fin, puis commande.");
             return string.Join("\n", lines);
         }
     }

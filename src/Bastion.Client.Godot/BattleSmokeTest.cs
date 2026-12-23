@@ -1774,7 +1774,7 @@ internal static class BattleSmokeTest
                 && shown is not null && shown.Position == walker.Position && shown.Orientation == walker.Orientation
                 && (battle.ReplayTrace.Count == 0 ? expected.Steps.Take(index + 1).All(done => !done.Outcome.Accepted) : battle.ReplayTrace[^1] == walker.Position)
                 && battle.Interface.ResourcesText == $"TU {left.Tu} / {left.MaxTu}\nÉnergie {left.Energy} / {left.MaxEnergy}"
-                && battle.EventsText == $"Relecture de l'ordre de {expected.Unit} : pas {index + 1} sur {planned}\n{string.Join("\n", [step.Outcome.Message, .. step.Events])}\nClic ou touche : fin de la relecture."
+                && battle.EventsText == $"Relecture de l'ordre de {expected.Unit} : pas {index + 1} sur {planned}\n{string.Join("\n", [step.Outcome.Message, .. step.Events])}\nClic : fin de la relecture. Touche : fin, puis commande."
                 && battle.MessageText == $"Ordre de marche de {expected.Unit} vers {expected.Destination} : relecture pas à pas."
                 && (battle.Journal.Count == 0 || battle.Journal[^1] != expected.Message) && !battle.JournalText.Contains(expected.Message, StringComparison.Ordinal)
                 && battle.ReplayPortions.SequenceEqual(portions)
@@ -5416,7 +5416,7 @@ internal static class BattleSmokeTest
                     lines.Add(stop.Message);
                 }
 
-                lines.Add("Clic ou touche : fin de la relecture.");
+                lines.Add("Clic : fin de la relecture. Touche : fin, puis commande.");
                 string[] shown = ui.EventDetails.Text.Split('\n');
                 if (!shown.SequenceEqual(lines))
                 {

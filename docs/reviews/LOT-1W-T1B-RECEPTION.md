@@ -29,6 +29,8 @@ S1, S2, S3b, S4b et S6 sont inchangées. Les tirages et les tirs Hostiles de S3,
 | S5, étape 9 | manqué (84 et 72 pour 30 %) | manqué (84 et 72 pour **35 %**) |
 | S5, étape 10 (C) | « … H1, H2, H4 ne sont plus visibles. » | plus de mention ; H1, H2 et H4 mémorisés |
 | S5c (P1 debout, 18/18) | 60 % / 75 % | **70 % / 92 %** |
+| Guide de T1, §5.2 (P3 en (4,5) puis (5,5)) | « … H3 n'est plus visible. », puis plus rien | plus de mention ; H3 mémorisé jusqu'à **T** |
+| Guide de T1, §2.3 et S5, étape 3 | une touche pendant la relecture est absorbée | **caduc** : elle s'exécute après la relecture (N1, N4) |
 
 Après **T**, un ennemi connu par la seule mémoire n'est plus dessiné.
 
