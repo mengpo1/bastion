@@ -22,15 +22,15 @@ S1, S2, S3b, S4b et S6 sont inchangées. Les tirages et les tirs Hostiles de S3,
 
 | Situation | Attendu de T1 | Attendu de T1b |
 |---|---|---|
-| S3, étape 5 (G) | « … H4 n'est plus visible. » | « P4 passe en posture agenouillée ; coût : 4 TU, 0 d'énergie. » H4 reste dessiné, contour en tirets lilas, source « mémoire » |
-| S4, étape 3 | « … Pas 1 : H2 n'est plus visible. » | plus de mention ; H2 mémorisé |
-| S5, étape 2 | « … Pas 3 : H1 n'est plus visible. » | plus de mention ; H1 mémorisé |
+| S3, étape 5 (G) | « … H4 n'est plus visible. » | « … H4 perdu de vue — mémorisé. » H4 reste dessiné, contour en tirets lilas, source « mémoire » |
+| S4, étape 3 | « … Pas 1 : H2 n'est plus visible. » | « … Pas 1 : H2 perdu de vue — mémorisé. » |
+| S5, étape 2 | « … Pas 3 : H1 n'est plus visible. » | « … Pas 3 : H1 perdu de vue — mémorisé. » |
 | S5, étape 8 (P1 sur H1, 4 cases, 9/18) | 30 % / 38 % | **35 % / 46 %**, « (précision +10) » / « (précision +16,7) » |
 | S5, étape 9 | manqué (84 et 72 pour 30 %) | manqué (84 et 72 pour **35 %**) |
-| S5, étape 10 (C) | « … H1, H2, H4 ne sont plus visibles. » | plus de mention ; H1, H2 et H4 mémorisés |
+| S5, étape 10 (C) | « … H1, H2, H4 ne sont plus visibles. » | « … H1, H2, H4 perdus de vue — mémorisés. » |
 | S5c (P1 debout, 18/18) | 60 % / 75 % | **70 % / 92 %** |
-| Guide de T1, §5.2 (P3 en (4,5) puis (5,5)) | « … H3 n'est plus visible. », puis plus rien | plus de mention ; H3 mémorisé jusqu'à **T** |
-| Guide de T1, §2.3 et S5, étape 3 | une touche pendant la relecture est absorbée | **caduc** : elle s'exécute après la relecture (N1, N4) |
+| Guide de T1, §5.2 (P3 en (4,5) puis (5,5)) | « … H3 n'est plus visible. », puis plus rien | « … H3 perdu de vue — mémorisé. », puis plus rien ; H3 reste dessiné jusqu'à **T** |
+| Guide de T1, §2.3 et S5, étape 3 | une touche pendant la relecture est absorbée | **caduc** : elle s'exécute après la relecture, sauf Échap (N1, N4) |
 
 Après **T**, un ennemi connu par la seule mémoire n'est plus dessiné.
 
@@ -45,7 +45,7 @@ Après **T**, un ennemi connu par la seule mémoire n'est plus dessiné.
 ### N2 — Tir sur un ennemi mémorisé (S4)
 
 1. **R**, **P2**, clic sur (3,10) : « Pas 2 : H2 repérée (vue). » Attendre la fin.
-2. Clic sur (2,10) : P2 regarde à l'ouest, H2 est mémorisé (contour, source « mémoire »).
+2. Clic sur (2,10) : « Pas 1 : H2 perdu de vue — mémorisé. » P2 regarde à l'ouest, H2 est mémorisé (contour, source « mémoire »).
 3. **S**, survol de H2 : 13,0 cases, 18/18, 51 % en instantané, 18 TU (15 + 3 de rotation), 30 TU restantes ; 66 % avec **V**. Le tir est possible.
 4. **R**, puis S3 jusqu'à l'étape 5 : tir de P4 à genou sur H4 mémorisé refusé, « aucune ligne de tir dégagée (exposition nulle) », sans coût.
 
@@ -66,15 +66,23 @@ Pendant une marche, dans le scénario de combat puis dans celui de la touche 0 :
 | clic sur l'interface hors d'un bouton | relecture terminée, aucun message |
 | touche sans commande (B) | relecture terminée, sans autre effet |
 | touche **T** ou **G** | relecture terminée, puis commande exécutée une fois |
+| **Échap** | relecture terminée seulement ; la bataille reste ouverte. Un nouvel appui revient au prototype |
+| **Échap** maintenue | comme un seul appui |
 | Alt, molette, survol | la relecture continue |
 
-**Échap** est aussi une commande : pendant une relecture, hors du mode tir et du mode « orienter », elle ramène au prototype.
+Pendant la relecture, le bandeau rappelle : « Clic ou Échap : fin de la relecture. Autre touche : fin, puis commande. »
+
+### N5 — Message de perte de vue
+
+1. **R**, **P1**, clic sur (12,1), attendre, puis clic de nouveau sur (12,1) et attendre la fin. Attendu : « Pas 3 : H1 perdu de vue — mémorisé. », au seul pas 3 ; rien au pas 4.
+2. **C** : aucun nouveau message sur H1, déjà mémorisé.
+3. **T** : H1 n'est plus dessiné, sans message.
+4. Un ennemi encore connu par une autre source n'est pas annoncé : dans la suite de S5 (étape 10), H3, toujours vu et révélé par ses tirs, n'est pas cité.
 
 ## 4. À juger
 
 - Contour des ennemis mémorisés : tirets lilas cernés d'encre, figure inchangée (`LOT-1W-T1B-CAPTURES/`, images 1 à 3).
-- Échap pendant une relecture.
-- Absence de la mention « n'est plus visible » pour un ennemi qui reste mémorisé.
+- Lisibilité du message « perdu de vue — mémorisé ».
 
 ## 5. Grille de retour
 
@@ -84,5 +92,6 @@ Pendant une marche, dans le scénario de combat puis dans celui de la touche 0 :
 | N1 | | |
 | N2 | | |
 | N3 | | |
-| N4, combat et touche 0 | | |
+| N4, combat et touche 0, Échap compris | | |
+| N5 | | |
 | Contour des mémorisés | | |
