@@ -347,7 +347,7 @@ internal sealed class BattleInterface
     /// <summary>Nom de la commande de chaque bouton, cité quand un clic pendant une relecture ne l'exécute pas (LF-4-B).</summary>
     private void NameCommands()
     {
-        _commandNames[EndTurnButton] = "Fin de phase";
+        _commandNames[EndTurnButton] = "Fin de tour";
         _commandNames[DebugButton] = "Débogage";
         _commandNames[HistoryButton] = "Journal";
         _commandNames[EventExpandButton] = "Déplier les événements";

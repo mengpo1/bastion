@@ -1568,7 +1568,7 @@ public partial class BattleScene : Node2D
         return
         [
             $"Chance : {plan.Chance} %    Exposition : {plan.ExposedPoints} / {ShotPlan.ExposurePointCount}",
-            $"Distance : {plan.DistanceCells.ToString("0.0", French)} cases    Précision à cette distance : {plan.ProfileModifierText}",
+            $"Distance : {plan.DistanceCells.ToString("0.0", French)} cases (précision {plan.ProfileModifierText})",
             $"Coût : {plan.ModeTu} (mode) + {plan.RotationTu} (rotation) = {plan.TotalTu} TU",
             rotation,
             $"TU restantes : {preview.TuAfter}    Chargeur : {preview.LoadedRounds} / {preview.MagazineCapacity}",

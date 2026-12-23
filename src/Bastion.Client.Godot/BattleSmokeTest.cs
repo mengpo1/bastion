@@ -1451,7 +1451,7 @@ internal static class BattleSmokeTest
         await settle("i3-essai3-variante-bouton-fin-de-tour-pendant-relecture");
         check(!scene.Replaying && ReferenceEquals(scene.State, stopState) && scene.State.Turn == 1 && scene.Journal.Count == stopJournal + 1
             && scene.Journal[^1] == stopWalk.Message
-            && scene.EventsText == "Relecture terminée : commande « Fin de phase » non exécutée.\nÉvénements de l'ordre de P2 :\nPas 2 : N2 rencontrée (translation).",
+            && scene.EventsText == "Relecture terminée : commande « Fin de tour » non exécutée.\nÉvénements de l'ordre de P2 :\nPas 2 : N2 rencontrée (translation).",
             "essai 3 (variante) : clic sur le bouton Fin de tour pendant la relecture : la relecture se termine ; aucune fin de phase n'est envoyée au moteur (tour 1, seul le compte rendu de l'ordre entre au journal)");
         Move(root, Aim(scene, new GridPosition(2, 4)));
         await settle("i3-essai3-variante-n2-contact");
@@ -6576,7 +6576,7 @@ internal static class BattleSmokeTest
             await settle($"t1b-apercu-{name}");
             ShotPreview expected = BattleRules.PreviewShot(scene.State, p1, h1, FireMode.Aimed);
             check(point is not null && expected is { Valid: true, Plan: not null } && scene.ShotPreviewNow?.Plan == expected.Plan
-                && scene.Interface.PreviewBody.Text.Contains($"Précision à cette distance : {expected.Plan.ProfileModifierText}\n", StringComparison.Ordinal),
+                && scene.Interface.PreviewBody.Text.Contains($" cases (précision {expected.Plan.ProfileModifierText})\n", StringComparison.Ordinal),
                 $"M8-C15, H1 {name} : aperçu du moteur avec le terme du profil ({scene.Interface.PreviewBody.Text.Replace('\n', '/')})");
         }
 
@@ -6614,7 +6614,7 @@ internal static class BattleSmokeTest
             await RefusedAsync("plateau", () => Aim(scene, scene.Zone!.Cells[0]), "Relecture terminée : clic non exécuté.");
             await RefusedAsync("bouton-genou", () => scene.Interface.PostureButtons[Posture.Kneeling].GetGlobalRect().GetCenter(),
                 "Relecture terminée : commande « Se mettre à genou » non exécutée.");
-            await RefusedAsync("bouton-fin", () => scene.Interface.EndTurnButton.GetGlobalRect().GetCenter(), "Relecture terminée : commande « Fin de phase » non exécutée.");
+            await RefusedAsync("bouton-fin", () => scene.Interface.EndTurnButton.GetGlobalRect().GetCenter(), "Relecture terminée : commande « Fin de tour » non exécutée.");
             await RefusedAsync("interface-hors-bouton", OffButton, null);
 
             async Task RefusedAsync(string where, Func<Vector2> at, string? notice)
