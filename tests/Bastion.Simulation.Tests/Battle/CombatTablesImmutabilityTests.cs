@@ -33,18 +33,21 @@ public class CombatTablesImmutabilityTests
         Assert.Equal(hash, tables.GetHashCode());
     }
 
+    /// <summary>Les listes données par <c>with</c>, différentes de celles d'origine, sont retenues puis protégées de même.</summary>
     [Fact]
     public void MutatingTheCollectionsSuppliedThroughWith_ChangesNothing()
     {
-        int[] accuracy = [.. Accuracy];
-        int[] loss = [.. Loss];
+        int[] accuracy = [45, 53, 61, 69, 77, 85];
+        int[] loss = [9, 8, 7, 6, 5, 4];
         CombatTables tables = CombatTables.Experimental with { BaseAccuracy = accuracy, DistanceLossHalfPoints = loss };
 
         accuracy[2] = 0;
         loss[2] = 99;
 
-        Assert.Equal(Accuracy, tables.BaseAccuracy);
-        Assert.Equal(Loss, tables.DistanceLossHalfPoints);
+        Assert.Equal([45, 53, 61, 69, 77, 85], tables.BaseAccuracy);
+        Assert.Equal([9, 8, 7, 6, 5, 4], tables.DistanceLossHalfPoints);
+        Assert.Equal(Accuracy, CombatTables.Experimental.BaseAccuracy);
+        Assert.Equal(Loss, CombatTables.Experimental.DistanceLossHalfPoints);
     }
 
     /// <summary>
