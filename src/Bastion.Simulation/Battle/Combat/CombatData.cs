@@ -157,10 +157,28 @@ public sealed record Combatant(int Dexterity, int Perception, int HitPoints, int
 /// Tables de conversion des caractéristiques (M8-C01, M8-C05), configurables : une entrée par valeur de 1 à 6.
 /// <see cref="BaseAccuracy"/> donne la précision de base selon la Dextérité ; <see cref="DistanceLossHalfPoints"/> donne
 /// la pente de la perte à distance selon la Perception, en demi-points de pourcentage par case au-delà de la portée
-/// efficace (la pente est rationnelle : 3,5 points s'écrit 7).
+/// efficace (la pente est rationnelle : 3,5 points s'écrit 7). Les listes fournies sont copiées : les modifier ensuite ne
+/// change pas les tables. Une liste nulle est gardée telle quelle, puis refusée par la création de la bataille.
 /// </summary>
 public sealed record CombatTables(IReadOnlyList<int> BaseAccuracy, IReadOnlyList<int> DistanceLossHalfPoints)
 {
+    private readonly ValueList<int> _baseAccuracy = Copy(BaseAccuracy);
+    private readonly ValueList<int> _distanceLossHalfPoints = Copy(DistanceLossHalfPoints);
+
+    /// <summary>Précision de base, en pourcentage, par Dextérité de 1 à 6 (M8-C01, M8-C05).</summary>
+    public IReadOnlyList<int> BaseAccuracy
+    {
+        get => _baseAccuracy;
+        init => _baseAccuracy = Copy(value);
+    }
+
+    /// <summary>Pente de la perte à distance, en demi-points de pourcentage par case, par Perception de 1 à 6 (M8-C01, M8-C05).</summary>
+    public IReadOnlyList<int> DistanceLossHalfPoints
+    {
+        get => _distanceLossHalfPoints;
+        init => _distanceLossHalfPoints = Copy(value);
+    }
+
     /// <summary>Nombre d'entrées de chaque table : caractéristiques de 1 à 6 (M8-C01).</summary>
     public const int Entries = 6;
 
@@ -177,6 +195,8 @@ public sealed record CombatTables(IReadOnlyList<int> BaseAccuracy, IReadOnlyList
 
     /// <summary>Pente de la perte, en demi-points par case, d'une Perception de 1 à 6.</summary>
     internal int LossHalfPointsOf(int perception) => DistanceLossHalfPoints[perception - 1];
+
+    private static ValueList<int> Copy(IReadOnlyList<int> values) => values is null ? null! : new ValueList<int>(values);
 }
 
 /// <summary>
