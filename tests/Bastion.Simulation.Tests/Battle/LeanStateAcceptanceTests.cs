@@ -243,6 +243,25 @@ public class LeanStateAcceptanceTests
         AssertRefused(BattleRules.Create(scenario with { Units = [unit with { Lean = Lean.Right }] }), BattleSetupErrorCode.InvalidLean);
     }
 
+    /// <summary>
+    /// Volume de l'unité qui n'est pas celui de son profil debout (1 800 mm, partie haute à partir de 1 200) : 1 300 mm, plus haut
+    /// que ce bas ; 1 200, à sa hauteur ; 500, au-dessous. Refus par la seule erreur de volume, sans exception, penché ou neutre.
+    /// </summary>
+    [Theory]
+    [InlineData(1300)]
+    [InlineData(1200)]
+    [InlineData(500)]
+    public void ABodyThatIsNotTheProfiles_IsRefusedCleanly_LeaningOrNot(int height)
+    {
+        foreach (Lean lean in new[] { Lean.None, Lean.Left, Lean.Right })
+        {
+            BattleUnitSetup unit = Leaner("P1", Side.Player, 5, 5, Direction.E, lean) with { Body = new UnitBody(600m, 600m, height) };
+            BattleCreation creation = Create(Open(30, 12), unit, Remote());
+            AssertRefused(creation, BattleSetupErrorCode.BodyInconsistentWithProfile);
+            Assert.Equal("BodyInconsistentWithProfile", Codes(creation));
+        }
+    }
+
     // ------------------------------------------------------------------------------------------------
     // Profils incohérents
     // ------------------------------------------------------------------------------------------------
@@ -355,6 +374,25 @@ public class LeanStateAcceptanceTests
             Infantry with
             {
                 Standing = new PostureShape(new UnitBody(600m, 600m, 1800m), 1100, Lean: StandingLean with { EyeLateralMm = amplitude }),
+            },
+            valid);
+
+    /// <summary>
+    /// Œil exactement à la hauteur du bas de la partie haute (1 200 mm) : il appartient aux deux parties. À 100 mm, il n'est
+    /// intérieur qu'à la basse (±300) ; à 600, qu'à la haute (150 à 750) ; à 750, à aucune. Un millimètre plus haut, seule la
+    /// haute compte ; un millimètre plus bas, seule la basse.
+    /// </summary>
+    [Theory]
+    [InlineData(1200, 100, true)]
+    [InlineData(1200, 600, true)]
+    [InlineData(1200, 750, false)]
+    [InlineData(1201, 100, false)]
+    [InlineData(1199, 600, false)]
+    public void TheLeaningEye_AtTheUpperBottom_MayBeInEitherPart(int eyeHeight, int amplitude, bool valid) =>
+        AssertProfile(
+            Infantry with
+            {
+                Standing = new PostureShape(new UnitBody(600m, 600m, 1800m), eyeHeight, Lean: StandingLean with { EyeLateralMm = amplitude }),
             },
             valid);
 

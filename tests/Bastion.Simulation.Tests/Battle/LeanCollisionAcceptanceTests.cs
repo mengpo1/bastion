@@ -654,4 +654,221 @@ public class LeanCollisionAcceptanceTests
             }
         }
     }
+
+    // ------------------------------------------------------------------------------------------------
+    // Ancrage avant décentré
+    // ------------------------------------------------------------------------------------------------
+
+    /// <summary>Profil sans vue, debout, de volume ancré <paramref name="forward"/> mm en avant du centre de la case, penché selon <paramref name="lean"/>.</summary>
+    private static UnitProfile Anchored(int widthMm, int depthMm, int forward, LeanShape lean) =>
+        Blind(Infantry) with { Standing = new PostureShape(new UnitBody(widthMm, depthMm, 1800m, forward), 1650, Lean: lean) };
+
+    /// <summary>
+    /// La partie haute suit l'ancrage du volume (« centrée sur l'axe », M10-C02). Case close de quatre murs (faces à 700 mm) ou de
+    /// huit blocs (750 mm). Orientation droite, partie haute de 1 200 mm de profondeur : sa face est à f + 600, contact pour un
+    /// ancrage f de 100 ou 150 mm. Diagonale, 200 mm de profondeur : sa pointe est à (f + 100 + 750)/√2, soit 699,3 mm pour
+    /// f = 139 et 700,04 pour 140 ; 749,5 pour 210 et 750,2 pour 211. Un millimètre d'ancrage de plus : refusé, la partie basse
+    /// restant libre. Ancrage vers l'avant et vers l'arrière, huit orientations, deux côtés.
+    /// </summary>
+    [Fact]
+    public void TheUpperBody_FollowsTheAnchor_AgainstFixedObstacles()
+    {
+        var walled = new TacticalMapBuilder(11, 11, 1500m);
+        foreach (Direction edge in new[] { Direction.N, Direction.E, Direction.S, Direction.W })
+        {
+            walled.AddWall(At(5, 5), edge, WallType.Standard);
+        }
+
+        var boxed = new TacticalMapBuilder(11, 11, 1500m);
+        foreach (Direction direction in Headings)
+        {
+            boxed.Block(Beside(direction));
+        }
+
+        LeanShape deep = StandingLean with { UpperDepthMm = 1200, UpperLateralMm = 350 };
+        LeanShape shallow = StandingLean with { UpperDepthMm = 200 };
+        foreach ((TacticalMap map, int straight, int diagonal) in new[] { (walled.Build(), 100, 139), (boxed.Build(), 150, 210) })
+        {
+            foreach (Direction facing in Headings)
+            {
+                foreach (Lean lean in Sides)
+                {
+                    int last = facing.IsDiagonal() ? diagonal : straight;
+                    foreach (int forward in new[] { last, last + 1, -last, -last - 1 })
+                    {
+                        string context = $"{facing} {lean}, ancrage {forward}";
+                        BattleUnitSetup leaner = P1(facing, lean, profile: Anchored(600, 600, forward, facing.IsDiagonal() ? shallow : deep));
+                        List<Vec[]> parts = Corps.Parts(leaner);
+                        bool free = Corps.FitsMap(map, parts);
+                        Assert.True(Corps.FitsMap(map, [parts[0]]), $"{context} : la partie basse doit rester libre.");
+                        Assert.Equal(Math.Abs(forward) == last, free);
+                        BattleUnitSetup other = Fighter("H1", Side.Hostile, 9, 9, Direction.E, tu: 0);
+                        AssertCreation(map, free ? null : BattleSetupErrorCode.FootprintOverlapsFixedObstacle, context, leaner, other);
+                        AssertCreation(map, null, $"{context}, jumeau neutre", leaner with { Lean = Lean.None }, other);
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Partie haute longue et étroite (60 × 600 mm, décalée de 50) sur un volume mince (100 × 402 mm) : ancrée à f, sa face est à
+    /// f + 300 mm du centre de la case, au-delà de celle du volume (f + 201). Sans l'ancrage, sa portée ne serait que de 380 mm.
+    /// </summary>
+    private static UnitProfile Lance(int forward) => Anchored(100, 402, forward, new LeanShape(50, 60, 600, 1200, 50));
+
+    /// <summary>
+    /// Contact au repos en bout de portée : voisin de 2 000 mm de large, de 60 mm de profondeur, dont l'extrémité est à 500 mm du
+    /// centre de l'unité. Ancrage de 200 mm : la partie haute seule la touche ; 199 mm, ou neutre : rien. Portées sans l'ancrage de
+    /// la partie haute : 451 (volume) et 380 mm, plus 1 030 pour le voisin, donc moins que les 1 500 mm entre les cases.
+    /// </summary>
+    [Fact]
+    public void ContactAtRest_CountsTheAnchorOfTheUpperBody()
+    {
+        foreach (Direction facing in new[] { Direction.N, Direction.E, Direction.S, Direction.W })
+        {
+            foreach (Lean side in Sides)
+            {
+                foreach (int sign in new[] { 1, -1 })
+                {
+                    GridPosition cell = Beside(ExactOracles.Turn(facing, sign > 0 ? 0 : 4));
+                    foreach ((Lean lean, int forward, bool contact) in new[] { (side, 200, true), (side, 199, false), (Lean.None, 200, false) })
+                    {
+                        BattleUnitSetup leaner = P1(facing, lean, profile: Lance(sign * forward));
+                        BattleUnitSetup neighbour = Block("H1", Side.Hostile, cell.Column, cell.Row, ExactOracles.Turn(facing, 2), 2000, 60, tu: 0);
+                        Assert.Equal(contact, Corps.Meet(Corps.Parts(leaner), Corps.Parts(neighbour)));
+                        Assert.False(Corps.Meet([Corps.Parts(leaner)[0]], Corps.Parts(neighbour)));
+                        BattleState state = Start(Open(11, 11), [leaner, neighbour]);
+                        string? expected = contact ? "Contact" : null;
+                        Assert.Equal((expected, expected), (Bases(state, Side.Player, "H1"), Bases(state, Side.Hostile, "P1")));
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Vue en bout de portée : observateur à six cases (9 000 mm), œil à la hauteur du dessus. Le coin haut le plus proche de la
+    /// cible est à 8 500 mm devant lui et 20 mm de côté, soit 8 500,02 mm : vu à 8 501 mm de portée, non à 8 500 ; cible neutre ou
+    /// ancrée au centre : non vue. Sans l'ancrage de la partie haute, la cible serait écartée à moins de 9 000 − 451 = 8 549 mm.
+    /// </summary>
+    [Fact]
+    public void Sight_AtTheEndOfTheRange_CountsTheAnchorOfTheUpperBody()
+    {
+        TacticalMap map = Open(17, 17);
+        var oracle = new LeanOracle(map);
+        foreach (Direction facing in new[] { Direction.N, Direction.E, Direction.S, Direction.W })
+        {
+            foreach (Lean side in Sides)
+            {
+                foreach (int sign in new[] { 1, -1 })
+                {
+                    Direction toward = ExactOracles.Turn(facing, sign > 0 ? 0 : 4);
+                    GridPosition cell = Enumerable.Range(0, 6).Aggregate(At(8, 8), (from, _) => from.Step(toward));
+                    foreach ((Lean lean, int forward, int range, bool seen) in new[]
+                    {
+                        (side, 200, 8501, true), (side, 200, 8500, false), (side, 0, 8501, false), (Lean.None, 200, 8501, false),
+                    })
+                    {
+                        UnitProfile eyes = Infantry with { Standing = new PostureShape(new UnitBody(600m, 600m, 1800m), 1800), ViewRangeMm = range };
+                        BattleUnitSetup observer = Fighter("P1", Side.Player, cell.Column, cell.Row, ExactOracles.Turn(toward, 4), profile: eyes);
+                        BattleUnitSetup target = Leaner("H1", Side.Hostile, 8, 8, facing, lean, profile: Lance(sign * forward));
+                        Assert.Equal(seen, oracle.Sees(LeanedUnit.From(observer), LeanedUnit.From(target)));
+                        Assert.Equal(seen ? "Sight" : null, Bases(Start(map, [observer, target]), Side.Player, "H1"));
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Occupation en bout de portée : H1, caché, face au nord-est, penché à droite, ancré à 430 mm ; la pointe de sa partie haute
+    /// (600 × 200 mm) est à (430 + 850)/√2 = 905 mm à l'est de son centre, celle de son volume à 834. P1, large de 1 200 mm et
+    /// profond de 100, monte la colonne voisine : son flanc est à 900 mm, il est arrêté par la seule partie haute. Ancrage nul
+    /// (601 mm) ou neutre : il passe sans rien rencontrer. Sans l'ancrage, les portées (850 + 650) seraient tout juste tangentes.
+    /// Quatre rotations de la scène ; même volume obtenu par la face et le côté opposés, ancrage vers l'arrière.
+    /// </summary>
+    [Fact]
+    public void Occupation_CountsTheAnchorOfTheUpperBody()
+    {
+        LeanShape shallow = StandingLean with { UpperDepthMm = 200 };
+        for (int turn = 0; turn < 8; turn += 2)
+        {
+            Direction walking = ExactOracles.Turn(Direction.N, turn);
+            GridPosition arrival = Beside(ExactOracles.Turn(Direction.E, turn));
+            GridPosition start = arrival.Step(ExactOracles.Turn(Direction.S, turn));
+            foreach ((int about, Lean side, int sign) in new[] { (0, Lean.Right, 1), (4, Lean.Left, -1) })
+            {
+                foreach ((Lean lean, int forward, bool blocked) in new[] { (side, 430, true), (side, 0, false), (Lean.None, 430, false) })
+                {
+                    BattleUnitSetup walker = Block("P1", Side.Player, start.Column, start.Row, walking, 1200, 100);
+                    BattleUnitSetup hidden = H1(ExactOracles.Turn(Direction.NE, turn + about), lean, Anchored(600, 900, sign * forward, shallow));
+                    List<Vec[]> still = Corps.Parts(hidden);
+                    (int dx, int dy) = walking.Offset();
+                    var displacement = new Vec(1500 * dx, 1500 * dy);
+                    Assert.Equal((blocked, blocked), Corps.Sweep(Corps.Parts(walker)[0], displacement, still));
+                    Assert.Equal((false, false), Corps.Sweep(Corps.Parts(walker)[0], displacement, [still[0]]));
+
+                    WalkStepReport step = Assert.Single(HiddenKit.Order(Start(Open(11, 11), [walker, hidden]), "P1", arrival).Steps);
+                    Assert.Equal(!blocked, step.Outcome.Accepted);
+                    Assert.Equal(blocked ? ["H1@FirstTranslation"] : [], HiddenKit.Blocked(step));
+                    Assert.Empty(step.Encountered);
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // Portion de la rencontre
+    // ------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Les deux parties d'une unité cachée rencontrées à deux portions d'un même pas : la portion publiée est la première
+    /// (M6-C13). P1 (900 × 1 200 mm), face au nord, fait un pas vers l'est : ses coins passent à 750 mm du centre pendant la
+    /// rotation, puis son flanc sud longe la ligne à 450 mm. H1, face au nord, a une partie dont la face est à 750 mm au sud,
+    /// touchée à un seul angle, et l'autre dont la face est à 450 mm, plus à l'est, touchée dans la translation. Partie haute
+    /// première : H1 au sud-est, penché à gauche ; partie basse première : H1 au sud, penché à droite. Volumes de test, portions
+    /// de chaque partie données par l'oracle ; quatre rotations de la scène.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnEncounter_IsPublishedAtTheFirstPortion_OfEitherPart(bool upperFirst)
+    {
+        UnitProfile profile = upperFirst
+            ? Anchored(600, 2100, 0, new LeanShape(1000, 1500, 1500, 1200, 1000))
+            : Anchored(1400, 1500, 0, new LeanShape(1250, 1200, 2100, 1200, 1250));
+        for (int turn = 0; turn < 8; turn += 2)
+        {
+            Direction facing = ExactOracles.Turn(Direction.N, turn);
+            Direction walking = ExactOracles.Turn(Direction.E, turn);
+            GridPosition arrival = Beside(walking);
+            GridPosition cell = (upperFirst ? arrival : At(5, 5)).Step(ExactOracles.Turn(Direction.S, turn));
+            BattleUnitSetup walker = Block("P1", Side.Player, 5, 5, facing, 900, 1200);
+            BattleUnitSetup hidden = Leaner("H1", Side.Hostile, cell.Column, cell.Row, facing, upperFirst ? Lean.Left : Lean.Right, profile: profile);
+
+            // Oracle : portion de chaque partie, sans aucun chevauchement (rien n'est plus près du pivot que le rayon des coins).
+            var center = new Vec(5 * 1500, 5 * 1500);
+            var rotation = new OracleRotation(center, 450, 600, facing, 1, 2);
+            (int dx, int dy) = walking.Offset();
+            Vec[] turned = Corps.Parts(walker with { Orientation = walking })[0];
+            StepPortion[] portions = Corps.Parts(hidden).Select(part =>
+            {
+                Assert.True(ExactOracles.DistanceSquaredFromOrigin([.. part.Select(vertex => vertex - center)]).CompareTo(rotation.RadiusSquared) >= 0);
+                (bool overlaps, bool meets) = Corps.Sweep(turned, new Vec(1500 * dx, 1500 * dy), [part]);
+                Assert.False(overlaps);
+                bool rotating = ExactOracles.SweepMeetsClosed(rotation, part);
+                Assert.True(rotating || meets);
+                return rotating ? StepPortion.Rotation : StepPortion.FirstTranslation;
+            }).ToArray();
+            Assert.Equal(
+                upperFirst ? [StepPortion.FirstTranslation, StepPortion.Rotation] : [StepPortion.Rotation, StepPortion.FirstTranslation], portions);
+
+            BattleState state = Start(Open(11, 11), [walker, hidden]);
+            Assert.Null(Bases(state, Side.Player, "H1"));
+            WalkStepReport step = Assert.Single(HiddenKit.Order(state, "P1", arrival).Steps);
+            Assert.True(step.Outcome.Accepted);
+            Assert.Equal([$"H1@{portions.Min()}"], HiddenKit.Met(step));
+        }
+    }
 }

@@ -212,6 +212,7 @@ public static class BattleRules
     /// </summary>
     /// <exception cref="ArgumentNullException"><paramref name="unit"/> est nulle.</exception>
     /// <exception cref="ArgumentOutOfRangeException">Largeur de case nulle ou négative, posture ou orientation inconnue.</exception>
+    /// <exception cref="InvalidOperationException">Unité penchée dont la partie haute n'est pas décrite : aucune vue n'en produit.</exception>
     public static ObservationPoint? ObservationPoint(KnownUnit unit, int cellWidthMm)
     {
         ArgumentNullException.ThrowIfNull(unit);
@@ -253,6 +254,7 @@ public static class BattleRules
     /// </summary>
     /// <exception cref="ArgumentNullException"><paramref name="unit"/> est nulle.</exception>
     /// <exception cref="ArgumentOutOfRangeException">Largeur de case nulle ou négative, ou orientation inconnue.</exception>
+    /// <exception cref="InvalidOperationException">Unité penchée dont la partie haute n'est pas décrite : aucune vue n'en produit.</exception>
     public static IReadOnlyList<BodyVolume> BodyVolumes(KnownUnit unit, int cellWidthMm)
     {
         ArgumentNullException.ThrowIfNull(unit);

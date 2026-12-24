@@ -379,13 +379,15 @@ internal static class BattleValidation
     }
 
     /// <summary>
-    /// Géométrie de l'unité décrite, pour les contrôles de place : volume réel si son penché et ses paramètres sont cohérents,
-    /// volume neutre sinon (l'incohérence a sa propre erreur).
+    /// Géométrie de l'unité décrite, pour les contrôles de place : volume réel si son penché, ses paramètres et son volume sont
+    /// cohérents, volume neutre sinon (l'incohérence a sa propre erreur).
     /// </summary>
     private static BodyGeometry GeometryOf(BattleUnitSetup unit, bool combat, int cellWidthMm)
     {
         bool leaned = LeanDefect(unit, combat) is null
-            && (unit.Lean == Lean.None || LeanDefects(unit.Profile!.ShapeOf(unit.Posture), unit.Posture).Count == 0);
+            && (unit.Lean == Lean.None
+                || (unit.Body == unit.Profile!.ShapeOf(unit.Posture).Body
+                    && LeanDefects(unit.Profile.ShapeOf(unit.Posture), unit.Posture).Count == 0));
         return BodyGeometry.Of(BattleUnit.From(unit with { Lean = leaned ? unit.Lean : Lean.None, Combat = null }), cellWidthMm);
     }
 
