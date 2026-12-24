@@ -26,12 +26,37 @@
 
 ## Vérifications
 
-@@CHECKS@@
+Exécutées localement sous Linux ; la CI est donnée dans la PR.
+
+| Commande | Sortie | Code |
+|---|---|---|
+| `dotnet build -c Release` | 0 avertissement, 0 erreur | 0 |
+| `dotnet test -c Release` | 1 493 réussis, 0 échec | 0 |
+| `dotnet format --verify-no-changes` (solution et client) | aucune sortie | 0 |
+| `bash scripts/harness/test-hooks.sh` | 75 tests, 0 échec | 0 |
+| `dotnet build` du client (Debug et Release) | 0 erreur | 0 |
+| contrôle fumée du client, sans écran | réussite, 3 min 46 s | 0 |
+
+La suite de tests a tourné avant les dernières corrections du client, qui n'entre pas dans la solution ; la simulation et les tests n'ont pas changé depuis `6f5b9b4`.
+
+**Contrôle fumée complété** : pour cinq échanges, numéros, traits, cartouches et ordre sont comparés aux tirs du moteur, dont un en vue agrandie ; aucun pourcentage dans les cartouches.
+
+**Relecture indépendante**, par un agent distinct du développeur : conforme avec réserves.
+
+| Constat | Suite |
+|---|---|
+| Majeur : après un zoom, le message en haut à gauche pouvait masquer un cartouche | corrigé ; contrôle fumée ajouté |
+| Mineur : numéros superposés lors d'une phase à 11 tirs | corrigé |
+| Mineur : cartouches superposés dans le même cas | corrigé |
+| Mineur : numérotation pouvant sauter un rang | documenté |
+| Mineur : commentaire de code incomplet | corrigé |
+
+**Contre-vérification**, par un second agent, sur 320 mesures (10 situations, 4 orientations, 8 zooms) : constats levés, aucune régression bloquante, avis favorable. Ses deux compléments de rédaction sont repris dans les limites.
 
 ## Limites
 
 - Client contrôlé sous Linux, sans essai sous macOS.
-- Quand plusieurs unités sont très proches ou que les tirs sont nombreux, un cartouche peut encore couvrir une silhouette, un nom ou un autre cartouche, et des numéros se toucher.
+- Quand plusieurs unités sont très proches ou que les tirs sont nombreux, un cartouche peut encore couvrir une silhouette, un nom, un numéro ou un autre cartouche, et des numéros se toucher. L'étiquette de survol peut aussi couvrir un cartouche : déplacer la souris suffit.
 - Un tir dont la cible n'est plus dans la vue du Joueur garde son numéro mais n'est pas dessiné : la numérotation peut sauter un rang (rare). Le journal reste complet.
 - Les marques disparaissent à la commande suivante, comme avant ; le journal les garde.
 
