@@ -2,6 +2,8 @@
 
 **Date :** 23 décembre 2026. **Base :** `main` `9860c8d` (PR nº 55 et 54 fusionnées, CI verte). **Branche :** `claude/project-thread-rb2vjh`. **Fiche :** `MEC-0008`, M8-C18 à M8-C22, M8-I07, M8-I08, critères de la section 17.
 
+*(Ajout du 24 décembre 2026 : l'affichage des échanges de tirs décrit ici a été revu par le LOT-1W-T4a-R1, `LOT-1W-T4A-R1.md`.)*
+
 **Mandat :** `docs/mandates/BASTION-MANDAT-LOT-1W-T4A-NOCTURNE-transcription.md`, avec ses quatre arbitrages complémentaires.
 
 ## Résumé

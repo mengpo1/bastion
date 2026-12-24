@@ -6712,12 +6712,18 @@ internal static class BattleSmokeTest
         shots.Select(shot => (shot.Shooter, shot.Target, !shot.Hit ? ShotKind.Miss : shot.Killed ? ShotKind.Kill : ShotKind.Hit,
             shot.Shooter.Value[0] == 'P' ? BattleBoard.PlayerColor : BattleBoard.HostileColor));
 
+    /// <summary>Lignes attendues au cartouche de chaque cible : numéro d'ordre du tir, tir ou riposte, tireur, cible et issue du moteur.</summary>
+    private static IEnumerable<string> CardLines(IEnumerable<ShotReport> shots, int first) =>
+        shots.Select((shot, index) => $"{first + index}. {(shot.IsRiposte ? "Riposte" : "Tir")} {shot.Shooter} → {shot.Target}, "
+            + (shot.Hit ? $"touché : {shot.Damage}{(shot.Killed ? " — mort" : string.Empty)}" : "manqué"));
+
     /// <summary>
     /// Contrôles du LOT-1W-T4a, dans le scénario de combat (touche A, graine 20261214) puis dans deux petites batailles de test,
     /// chaque attendu venant du moteur appelé sur l'état d'avant l'ordre. Marche interrompue par une riposte : relecture, marque,
     /// bandeau, journaux, et entrées pendant la relecture (M8-C23) ; posture suivie d'une riposte ; P4 se lève, tire et se rabaisse ;
     /// ripostes d'un soldat pendant la phase Hostile ; marcheur tué au deuxième pas, dont rien n'est annoncé au premier ; victoire
-    /// par la riposte d'un soldat. Après chaque commande, aucun texte de l'interface ne donne la chance d'un tir adverse.
+    /// par la riposte d'un soldat. R1 : tirs numérotés dans l'ordre du moteur, ripostes en tirets et nommées au cartouche de leur
+    /// cible, titres du bandeau. Après chaque commande, aucun texte de l'interface ne donne la chance d'un tir adverse.
     /// </summary>
     private static async Task RipostesAsync(SceneTree tree, Action<bool, string> check, Func<string, Task> settle)
     {
@@ -6748,6 +6754,8 @@ internal static class BattleSmokeTest
             && scene.CombatLog.Count == 0 && !scene.Journal.Any(line => line.Contains("Riposte", StringComparison.Ordinal))
             && scene.MessageText.EndsWith("relecture pas à pas.", StringComparison.Ordinal),
             $"T4a, marche : au pas rejoué, trait cramoisi et marque de la riposte, lignes au bandeau ({string.Join(" | ", answered.Lines)}) ; journaux et message encore muets");
+        check(EventLines()[0] == "Relecture de l'ordre de P3 : pas 1 sur 2 ; riposte de H3", $"T4a-R1, marche : riposte annoncée au titre pendant la relecture ({EventLines()[0]})");
+        CheckExchange("pendant la relecture", [], answered.Shots);
         scene.AdvanceReplay();
         await settle("t4a-marche-fin");
         check(!scene.Replaying && Drawn(scene).SequenceEqual(MarksOf(answered.Shots)) && EventLines()[0] == "Marche de P3 interrompue au pas 1 sur 2 : riposte de H3."
@@ -6774,6 +6782,7 @@ internal static class BattleSmokeTest
             && Drawn(scene).SequenceEqual(MarksOf(answered.Shots)) && scene.CombatLog.SequenceEqual(answered.Lines)
             && scene.Journal.Skip(journal).SequenceEqual([walk.Message]),
             $"M8-C23, pas à deux ripostes : clic non exécuté et signalé, « {EventLines()[1]} », marques dans l'ordre du moteur, une seule entrée aux journaux");
+        CheckExchange("après un pas à deux ripostes", [], answered.Shots);
         await CombatWithAsync("touche", p3);
         walk = await WalkAsync("touche", p3, new GridPosition(0, 5));
         answered = walk.Steps[^1].Ripostes;
@@ -6809,8 +6818,10 @@ internal static class BattleSmokeTest
         check(fired is { Accepted: true, Ripostes.Shots.Count: 2 } && scene.LastShot?.Message == fired.Message && SameView(fired.State)
             && Drawn(scene).SequenceEqual([(p4, h3, fired.Hit ? ShotKind.Hit : ShotKind.Miss, BattleBoard.PlayerColor), .. MarksOf(fired.Ripostes.Shots)])
             && scene.CombatLog.Skip(log).SequenceEqual(fired.Lines) && scene.JournalEntries[^1].SequenceEqual(fired.Lines)
-            && EventLines().Take(fired.Lines.Count).SequenceEqual(fired.Lines),
-            $"T4a, P4 tire : marque du tir puis des ripostes, lignes du moteur au bandeau et aux journaux ({string.Join(" | ", fired.Lines)})");
+            && EventLines()[0] == $"Tir de P4 sur H3, {(fired.Hit ? $"touché : {fired.Damage}" : "manqué")} ; ripostes de H3, H4."
+            && EventLines().Skip(1).Take(fired.Lines.Count).SequenceEqual(fired.Lines),
+            $"T4a, P4 tire : marque du tir puis des ripostes, titre « {EventLines()[0]} », lignes du moteur au bandeau et aux journaux ({string.Join(" | ", fired.Lines)})");
+        CheckExchange("après le tir de P4", [$"1. Tir P4 → H3, {(fired.Hit ? $"touché : {fired.Damage}" : "manqué")}"], fired.Ripostes.Shots);
         var crossed = scene.ShotsDrawn.Where(drawn => drawn.Shooter == h3 || drawn.Target == h3).ToList();
         check(crossed.Count == 2 && crossed[0].From.DistanceTo(crossed[1].To) > 3f && crossed[0].To.DistanceTo(crossed[1].From) > 3f,
             "T4a, P4 tire : le trait du tir et celui de sa riposte sont peints côte à côte, aucun ne couvre l'autre");
@@ -6837,6 +6848,7 @@ internal static class BattleSmokeTest
         check(end.Shots.All(shot => shot.Chance.HasValue == (shot.Shooter.Value[0] == 'P'))
             && end.Shots.Where(shot => shot.Chance.HasValue).All(shot => scene.CombatPanelText.Contains($"{shot.Shooter} tire sur {shot.Target} (chance {shot.Chance} %)", StringComparison.Ordinal)),
             "T4a, phase Hostile : le journal des tirs donne la chance des ripostes du Joueur");
+        CheckExchange("après la phase Hostile", [], end.Shots);
         CheckNoAdverseChance("après la phase Hostile");
 
         // Marcheur tué par une riposte au deuxième pas : rien n'en est annoncé pendant le premier.
@@ -6929,9 +6941,32 @@ internal static class BattleSmokeTest
             check(expected.Accepted && expected.Ripostes.Shots.Count == ripostes && scene.LastResult == expected.Message && SameView(expected.State)
                 && Drawn(scene).SequenceEqual(MarksOf(expected.Ripostes.Shots)) && scene.JournalEntries[^1].SequenceEqual(expected.Lines)
                 && scene.CombatLog.TakeLast(expected.Ripostes.Lines.Count).SequenceEqual(expected.Ripostes.Lines)
-                && expected.Ripostes.Lines.All(line => EventLines().Contains(line)),
+                && expected.Ripostes.Lines.All(line => EventLines().Contains(line))
+                && EventLines()[0].EndsWith(RiposteTitle(expected.Ripostes), StringComparison.Ordinal),
                 $"T4a, {name} : {ripostes} riposte(s), marques, bandeau et journaux comme le moteur ({string.Join(" | ", expected.Lines)})");
+            CheckExchange($"après « {name} »", [], expected.Ripostes.Shots);
             CheckNoAdverseChance($"après « {name} »");
+        }
+
+        static string RiposteTitle(RiposteOutcome ripostes) => ripostes.Shots.Count == 0
+            ? string.Empty
+            : $" ; {(ripostes.Shots.Count > 1 ? "ripostes" : "riposte")} de {string.Join(", ", ripostes.Shots.Select(shot => shot.Shooter))}.";
+
+        // Échange restitué sur le plateau : numéros dans l'ordre, tirets pour les seules ripostes, pastilles distinctes, un cartouche
+        // par cible, dans la surface du plateau, sans recouvrement, dont les lignes sont celles des tirs reçus.
+        void CheckExchange(string when, string[] order, IReadOnlyList<ShotReport> shots)
+        {
+            string[] expected = [.. order, .. CardLines(shots, order.Length + 1)];
+            var drawn = scene.ShotsDrawn;
+            var cards = scene.ShotCardsDrawn;
+            string[] painted = [.. cards.SelectMany(card => card.Text.Split('\n')).OrderBy(line => int.Parse(line[..line.IndexOf('.')], CultureInfo.InvariantCulture))];
+            bool apart = drawn.All(shot => drawn.All(other => other.Rank == shot.Rank || other.Badge.DistanceTo(shot.Badge) >= 20f))
+                && cards.All(card => cards.All(other => other.Target == card.Target || !other.Box.Intersects(card.Box)));
+            check(painted.SequenceEqual(expected) && drawn.Select(shot => shot.Rank).SequenceEqual(Enumerable.Range(1, expected.Length))
+                && drawn.All(shot => shot.Dashed == expected[shot.Rank - 1].Contains("Riposte", StringComparison.Ordinal))
+                && cards.All(card => scene.BoardArea.Encloses(card.Box) && card.Text.Split('\n').All(line => line.Contains($" → {card.Target},", StringComparison.Ordinal)))
+                && apart && !painted.Any(line => line.Contains('%')),
+                $"T4a-R1, {when} : tirs numérotés dans l'ordre, tir et ripostes distingués, tireur et cible nommés, sans pourcentage ({string.Join(" | ", painted)})");
         }
 
         // Aucune phrase de l'interface ni des journaux où un Hostile tire ne contient de pourcentage.

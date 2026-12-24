@@ -1,3 +1,4 @@
+using System.Globalization;
 using Bastion.Simulation.Battle;
 using Bastion.Simulation.Movement;
 using Godot;
@@ -59,9 +60,10 @@ internal enum ShotKind
 /// <summary>
 /// Tir restitué sur le plateau (LOT-1W) : trait du tireur à la cible, marque d'issue sur la cible, et son texte, tels que le
 /// moteur les a rendus (<see cref="ShotResult"/>, <see cref="ShotReport"/>). <paramref name="ByPlayer"/> distingue le
-/// tir du Joueur (jaune) d'un tir Hostile (cramoisi). Effet provisoire, sans règle : il disparaît à la commande suivante.
+/// tir du Joueur (jaune) d'un tir Hostile (cramoisi) ; <paramref name="Riposte"/>, une riposte (M8-C18) d'un autre tir.
+/// Effet provisoire, sans règle : il disparaît à la commande suivante.
 /// </summary>
-internal sealed record ShotMark(UnitId Shooter, UnitId Target, ShotKind Kind, string Text, bool ByPlayer);
+internal sealed record ShotMark(UnitId Shooter, UnitId Target, ShotKind Kind, string Text, bool ByPlayer, bool Riposte = false);
 
 /// <summary>
 /// Aperçu d'un tir pour le dessin (mode tir, LOT-1W) : tireur, cible, tir exécutable ou non, et lignes du cartouche, toutes
@@ -252,6 +254,10 @@ internal sealed class BattleBoard
     private const float MemoryInkWidth = 6f;
     private const float MemoryDash = 7f;
 
+    // Tirs restitués (LOT-1W-T4a-R1) : tirets d'une riposte, pastille du numéro. Valeurs de présentation, à juger à l'écran.
+    private const float RiposteDash = 12f;
+    private const float BadgeRadius = 10f;
+
     private static readonly Color PlayerOutline = new(0.22f, 0.19f, 0.05f); // COULEUR_PION_CONTOUR
     private static readonly Color HostileOutline = new(0.30f, 0.04f, 0.14f); // COULEUR_ADVERSAIRE_CONTOUR
     private static readonly Color NeutralOutline = new(0.05f, 0.14f, 0.28f);
@@ -385,51 +391,70 @@ internal sealed class BattleBoard
     /// <summary>Point de la silhouette d'une unité où un tir s'ancre : sa poitrine, aux trois quarts de sa hauteur, à l'aplomb du centre de son volume.</summary>
     private Vector2 ChestOf(KnownUnit unit) => Projection.Project(BodyCenterMm(unit), TopMm(unit) * 0.75f);
 
-    /// <summary>Tirs restitués de la dernière commande (LOT-1W) : relevé du dernier dessin, pour le contrôle fumée.</summary>
-    internal IReadOnlyList<(UnitId Shooter, UnitId Target, ShotKind Kind, Vector2 From, Vector2 To, Color Line)> LastShots => _shots;
+    /// <summary>
+    /// Tirs restitués de la dernière commande (LOT-1W) dont le trait a été peint, relevé du dernier dessin pour le contrôle fumée ;
+    /// <c>Rank</c> : rang du tir, porté par la pastille en <c>Badge</c> ; <c>Dashed</c> : trait en tirets, celui d'une riposte.
+    /// </summary>
+    internal IReadOnlyList<(UnitId Shooter, UnitId Target, ShotKind Kind, Vector2 From, Vector2 To, Color Line, int Rank, bool Dashed, Vector2 Badge)> LastShots => _shots;
 
-    private readonly List<(UnitId Shooter, UnitId Target, ShotKind Kind, Vector2 From, Vector2 To, Color Line)> _shots = [];
+    private readonly List<(UnitId Shooter, UnitId Target, ShotKind Kind, Vector2 From, Vector2 To, Color Line, int Rank, bool Dashed, Vector2 Badge)> _shots = [];
+
+    /// <summary>Cartouches des tirs peints au dernier dessin, un par cible : ses lignes et son rectangle ; relevé pour le contrôle fumée.</summary>
+    internal IReadOnlyList<(UnitId Target, string Text, Rect2 Box)> LastShotCards => _shotCards;
+
+    private readonly List<(UnitId Target, string Text, Rect2 Box)> _shotCards = [];
 
     /// <summary>Aperçu du tir peint au dernier dessin (tireur, cible, tir exécutable, lignes), ou <c>null</c> : relevé pour le contrôle fumée.</summary>
     internal (UnitId Shooter, UnitId Target, bool Valid, string Text)? LastAim { get; private set; }
 
     /// <summary>
-    /// Tirs de la dernière commande, restitués de façon provisoire et sobre : un trait du tireur à la cible, jaune pour le
-    /// Joueur et cramoisi pour un Hostile, ripostes comprises, cerné d'encre ; sur la cible, une étoile rouge-orangé pour un coup au but, un
-    /// anneau gris barré pour un tir manqué ; au-dessus, le texte du moteur (« touché, 12 »). Un tir mortel ajoute « mort » ;
-    /// le corps couché est celui que la vue du Joueur dessine déjà. Un tireur ou une cible qui n'est pas dans la vue du Joueur
-    /// n'est pas dessiné : aucune position n'est devinée. Aucune règle ni aucun résultat n'est calculé ici.
+    /// Tirs de la dernière commande, restitués de façon provisoire et sobre, numérotés dans l'ordre de leur résolution
+    /// (LOT-1W-T4a-R1). Un trait du tireur à la cible, jaune pour le Joueur et cramoisi pour un Hostile, cerné d'encre : plein
+    /// pour un tir, en tirets pour une riposte ; dessus, une pastille porte son numéro. Sur la cible, une étoile rouge-orangé pour
+    /// un coup au but, un anneau gris barré pour un tir manqué, et un cartouche qui nomme chaque tir reçu
+    /// (<see cref="PaintShotCards"/>). Le corps couché d'un mort est celui que la vue du Joueur dessine déjà. Un tireur ou une
+    /// cible qui n'est pas dans la vue du Joueur n'est pas dessiné : aucune position n'est devinée. Aucune règle ni aucun
+    /// résultat n'est calculé ici.
     /// </summary>
     private void PaintShots(CanvasItem canvas, Font font, BoardFrame frame)
     {
         _shots.Clear();
-        var stacked = new Dictionary<UnitId, int>();
-        foreach (ShotMark mark in frame.Shots ?? [])
+        _shotCards.Clear();
+        IReadOnlyList<ShotMark> marks = frame.Shots ?? [];
+        float width = Mathf.Max(3f, Projection.CellPixels * 0.04f);
+        float radius = Mathf.Max(11f, Projection.CellPixels * 0.18f);
+        for (int index = 0; index < marks.Count; index++)
         {
+            ShotMark mark = marks[index];
             if (frame.Units.FirstOrDefault(unit => unit.Id == mark.Shooter) is not { } shooter
                 || frame.Units.FirstOrDefault(unit => unit.Id == mark.Target) is not { } target)
             {
                 continue;
             }
 
+            // Tirs échangés par les deux mêmes unités : traits parallèles, rangés dans l'ordre des tirs de part et d'autre de
+            // l'axe commun, pour qu'aucun n'en couvre un autre. L'axe a un sens fixe, quel que soit le tireur.
             Vector2 from = ChestOf(shooter);
             Vector2 to = ChestOf(target);
-            float width = Mathf.Max(3f, Projection.CellPixels * 0.04f);
-
-            // Tirs croisés (un tir et sa riposte) : chaque trait s'écarte d'un côté de l'axe commun, pour qu'aucun ne couvre l'autre.
-            if (frame.Shots!.Any(other => other.Shooter == mark.Target && other.Target == mark.Shooter))
-            {
-                Vector2 aside = (to - from).Normalized().Orthogonal() * (width + 2f);
-                from += aside;
-                to += aside;
-            }
+            bool forward = mark.Shooter.CompareTo(mark.Target) < 0;
+            Vector2 axis = forward ? to - from : from - to;
+            List<int> between = Enumerable.Range(0, marks.Count).Where(other => SamePair(marks[other], mark)).ToList();
+            Vector2 aside = axis.Normalized().Orthogonal() * (between.IndexOf(index) - ((between.Count - 1) / 2f)) * (width + 7f);
+            from += aside;
+            to += aside;
 
             Color line = mark.ByPlayer ? PlayerColor : HostileColor;
-            canvas.DrawLine(from, to, InkColor, width + 4f, antialiased: true);
-            canvas.DrawLine(from, to, line, width, antialiased: true);
-            canvas.DrawCircle(from, width * 1.6f, InkColor);
-            canvas.DrawCircle(from, width * 1.1f, line);
-            float radius = Mathf.Max(11f, Projection.CellPixels * 0.18f);
+            if (mark.Riposte)
+            {
+                canvas.DrawDashedLine(from, to, InkColor, width + 4f, RiposteDash, antialiased: true);
+                canvas.DrawDashedLine(from, to, line, width, RiposteDash, antialiased: true);
+            }
+            else
+            {
+                canvas.DrawLine(from, to, InkColor, width + 4f, antialiased: true);
+                canvas.DrawLine(from, to, line, width, antialiased: true);
+            }
+
             if (mark.Kind == ShotKind.Miss)
             {
                 canvas.DrawArc(to, radius, 0f, Mathf.Tau, 24, InkColor, 6f, antialiased: true);
@@ -445,21 +470,88 @@ internal sealed class BattleBoard
             else
             {
                 Vector2[] star = Enumerable.Range(0, 16)
-                    .Select(index => to + (Vector2.FromAngle((index * Mathf.Tau / 16f) - (Mathf.Pi / 2f)) * (index % 2 == 0 ? radius * 1.25f : radius * 0.55f)))
+                    .Select(point => to + (Vector2.FromAngle((point * Mathf.Tau / 16f) - (Mathf.Pi / 2f)) * (point % 2 == 0 ? radius * 1.25f : radius * 0.55f)))
                     .ToArray();
                 canvas.DrawColoredPolygon(star, HitColor);
                 canvas.DrawPolyline([.. star, star[0]], InkColor, 2.5f, antialiased: true);
             }
 
-            // Texte du moteur à droite de la marque, sans largeur imposée ; plusieurs tirs sur une même cible s'empilent.
-            int rank = stacked.GetValueOrDefault(mark.Target);
-            stacked[mark.Target] = rank + 1;
-            int size = LabelFontSize + 2;
-            Vector2 textStart = to + new Vector2(radius + 8f, (rank * (size + 6f)) + 5f);
-            Color textColor = mark.Kind == ShotKind.Miss ? MissColor : HitColor;
-            canvas.DrawStringOutline(font, textStart, mark.Text, HorizontalAlignment.Left, -1f, size, 4, InkColor);
-            canvas.DrawString(font, textStart, mark.Text, HorizontalAlignment.Left, -1f, size, textColor);
-            _shots.Add((mark.Shooter, mark.Target, mark.Kind, from, to, line));
+            // Pastilles réparties le long de l'axe, du premier au dernier tir : deux traits voisins ne les superposent pas.
+            float share = 0.2f + (0.6f * (index + 0.5f) / marks.Count);
+            _shots.Add((mark.Shooter, mark.Target, mark.Kind, from, to, line, index + 1, mark.Riposte, from.Lerp(to, forward ? share : 1f - share)));
+        }
+
+        // Pastilles après tous les traits, pour qu'aucun ne les couvre.
+        foreach (var shot in _shots)
+        {
+            canvas.DrawCircle(shot.Badge, BadgeRadius + 2f, InkColor);
+            canvas.DrawCircle(shot.Badge, BadgeRadius, shot.Line);
+            string rank = shot.Rank.ToString(CultureInfo.InvariantCulture);
+            float rankWidth = font.GetStringSize(rank, HorizontalAlignment.Left, -1f, CursorTagFontSize).X;
+            Vector2 at = shot.Badge + new Vector2(-rankWidth / 2f, (font.GetAscent(CursorTagFontSize) - font.GetDescent(CursorTagFontSize)) / 2f);
+            canvas.DrawStringOutline(font, at, rank, HorizontalAlignment.Left, -1f, CursorTagFontSize, 4, InkColor);
+            canvas.DrawString(font, at, rank, HorizontalAlignment.Left, -1f, CursorTagFontSize, TextColor);
+        }
+
+        PaintShotCards(canvas, font, frame, marks, radius);
+    }
+
+    private static bool SamePair(ShotMark first, ShotMark second) =>
+        (first.Shooter == second.Shooter && first.Target == second.Target) || (first.Shooter == second.Target && first.Target == second.Shooter);
+
+    /// <summary>
+    /// Cartouche de chaque cible : une ligne par tir reçu, « 2. Riposte H3 → P4, manqué », dans l'ordre des numéros, de la teinte
+    /// de son issue. Il est placé du côté opposé aux tireurs, au-dessus de son nom (vers la gauche, l'étiquette de survol étant à droite), de l'autre côté ou sous la case : la
+    /// première de ces places, dans la surface du plateau, qui couvre le moins de noms d'unités, de pastilles et d'autres cartouches.
+    /// </summary>
+    private void PaintShotCards(CanvasItem canvas, Font font, BoardFrame frame, IReadOnlyList<ShotMark> marks, float radius)
+    {
+        const float Padding = 5f;
+        const float LineHeight = 21f;
+        const float NameWidth = 32f;
+        const float NameHeight = 32f;
+        const int Size = LabelFontSize;
+        Rect2 area = new(frame.AreaPosition, frame.AreaSize);
+        Rect2[] names = [.. frame.Units.Select(unit => Projection.Project(BodyCenterMm(unit), TopMm(unit)))
+            .Select(top => new Rect2(top.X - (NameWidth / 2f), top.Y - NameHeight, NameWidth, NameHeight))];
+        foreach (var received in marks.Select((mark, index) => (Mark: mark, Rank: index + 1)).GroupBy(entry => entry.Mark.Target))
+        {
+            if (frame.Units.FirstOrDefault(unit => unit.Id == received.Key) is not { } target)
+            {
+                continue;
+            }
+
+            string[] lines = [.. received.Select(entry =>
+                $"{entry.Rank}. {(entry.Mark.Riposte ? "Riposte" : "Tir")} {entry.Mark.Shooter} → {entry.Mark.Target}, {entry.Mark.Text}")];
+            var size = new Vector2(
+                lines.Max(text => font.GetStringSize(text, HorizontalAlignment.Left, -1f, Size).X) + (2f * Padding),
+                (lines.Length * LineHeight) + (2f * Padding));
+            Vector2 chest = ChestOf(target);
+            float[] shooters = [.. frame.Units.Where(unit => received.Any(entry => entry.Mark.Shooter == unit.Id)).Select(unit => ChestOf(unit).X)];
+            bool toTheRight = shooters.Length == 0 || shooters.Average() <= chest.X;
+            var right = new Vector2(chest.X + radius + 8f, chest.Y - 12f);
+            var left = new Vector2(chest.X - radius - 8f - size.X, chest.Y - 12f);
+            Vector2 above = Projection.Project(BodyCenterMm(target), TopMm(target)) - new Vector2(size.X - (NameWidth / 2f), size.Y + NameHeight);
+            Vector2 below = CellPolygon(target.Position, 0f).MaxBy(corner => corner.Y) + new Vector2(-size.X / 2f, 6f);
+            Vector2[] places = [toTheRight ? right : left, above, toTheRight ? left : right, below];
+            Rect2 box = places.Select(place => new Rect2(Inside(place), size))
+                .MinBy(place => names.Count(name => name.Intersects(place)) + _shots.Count(shot => place.HasPoint(shot.Badge)) + _shotCards.Count(card => card.Box.Intersects(place)));
+
+            canvas.DrawRect(box, new Color(0f, 0f, 0f, 0.88f));
+            canvas.DrawRect(box, TextColor, filled: false, width: 1.5f);
+            int row = 0;
+            foreach (var entry in received)
+            {
+                canvas.DrawString(font, box.Position + new Vector2(Padding, Padding + font.GetAscent(Size) + (row * LineHeight)), lines[row],
+                    HorizontalAlignment.Left, -1f, Size, entry.Mark.Kind == ShotKind.Miss ? MissColor : HitColor);
+                row++;
+            }
+
+            _shotCards.Add((received.Key, string.Join("\n", lines), box));
+
+            Vector2 Inside(Vector2 corner) => new(
+                Mathf.Clamp(corner.X, area.Position.X, Mathf.Max(area.Position.X, area.End.X - size.X)),
+                Mathf.Clamp(corner.Y, area.Position.Y, Mathf.Max(area.Position.Y, area.End.Y - size.Y)));
         }
     }
 
@@ -482,8 +574,14 @@ internal sealed class BattleBoard
         Vector2 from = ChestOf(shooter);
         Vector2 to = ChestOf(target);
         float width = Mathf.Max(2.5f, Projection.CellPixels * 0.03f);
-        canvas.DrawDashedLine(from, to, InkColor, width + 3f, width * 3f);
-        canvas.DrawDashedLine(from, to, color, width, width * 3f);
+
+        // Un tir déjà restitué entre les deux unités garde son trait seul : les pointillés de l'aperçu le feraient prendre pour
+        // une riposte (LOT-1W-T4a-R1). Le cartouche de l'aperçu reste.
+        if (!_shots.Any(shot => (shot.Shooter == aim.Shooter && shot.Target == aim.Target) || (shot.Shooter == aim.Target && shot.Target == aim.Shooter)))
+        {
+            canvas.DrawDashedLine(from, to, InkColor, width + 3f, width * 3f);
+            canvas.DrawDashedLine(from, to, color, width, width * 3f);
+        }
 
         const float Padding = 5f;
         const float LineHeight = 20f;

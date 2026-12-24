@@ -1310,7 +1310,7 @@ public partial class BattleScene : Node2D
             int planned = result.Order?.Path?.Steps.Count ?? result.Steps.Count;
             int count = interruption.Enemies.Count;
             string cause = interruption.Cause == WalkInterruptionCause.Riposte
-                ? $"{Agreed("riposte", count)} de {string.Join(", ", interruption.Enemies)}"
+                ? RiposteNames(interruption.Enemies)
                 : $"{Agreed("ennemi", count)} {Agreed("repéré", count)}";
             return ($"Marche de {result.Unit} interrompue au pas {interruption.StepIndex + 1} sur {planned} : {cause}.", string.Join("\n", details));
         }
@@ -1367,7 +1367,10 @@ public partial class BattleScene : Node2D
     internal string OutcomeText => _ui.OutcomePanel.Visible ? $"{_ui.OutcomeTitle.Text}\n{_ui.OutcomeMessage.Text}" : string.Empty;
 
     /// <summary>Tirs restitués au dernier dessin : tireur, cible, issue, extrémités et couleur du trait à l'écran.</summary>
-    internal IReadOnlyList<(UnitId Shooter, UnitId Target, ShotKind Kind, Vector2 From, Vector2 To, Color Line)> ShotsDrawn => _board?.LastShots ?? [];
+    internal IReadOnlyList<(UnitId Shooter, UnitId Target, ShotKind Kind, Vector2 From, Vector2 To, Color Line, int Rank, bool Dashed, Vector2 Badge)> ShotsDrawn => _board?.LastShots ?? [];
+
+    /// <summary>Cartouches des tirs peints au dernier dessin, un par cible.</summary>
+    internal IReadOnlyList<(UnitId Target, string Text, Rect2 Box)> ShotCardsDrawn => _board?.LastShotCards ?? [];
 
     /// <summary>Aperçu du tir peint au dernier dessin (tireur, cible, exécutable, texte), ou <c>null</c>.</summary>
     internal (UnitId Shooter, UnitId Target, bool Valid, string Text)? AimDrawn => _board?.LastAim;
@@ -1564,8 +1567,8 @@ public partial class BattleScene : Node2D
         }
 
         _spotted.AddRange(result.Sighted.Select(unit => unit.Id));
-        _eventHeadline = result.Lines[0];
-        _eventDetails = string.Join("\n", [.. result.Lines.Skip(1), .. RemainingCombat(shooter)]);
+        (_eventHeadline, _eventDetails) = Answered(
+            $"Tir de {shooter} sur {target}, {ShotText(result.Hit, result.Damage, result.TargetKilled)}", result.Ripostes, result.Lines, RemainingCombat(shooter));
         DropRefusedSelection();
         Refresh();
     }
@@ -1600,11 +1603,25 @@ public partial class BattleScene : Node2D
             RecordRipostes(result.Ripostes);
         }
 
-        _eventHeadline = result.Lines[0];
-        _eventDetails = string.Join("\n", [.. result.Lines.Skip(1), .. RemainingCombat(unit)]);
+        (_eventHeadline, _eventDetails) = Answered($"Rechargement de {unit}", result.Ripostes, result.Lines, RemainingCombat(unit));
         DropRefusedSelection();
         Refresh();
     }
+
+    /// <summary>
+    /// Bandeau d'un tir ou d'un rechargement : la première ligne du moteur en titre, puis les autres. S'il a provoqué des
+    /// ripostes, un titre court les annonce d'emblée (« Tir de P4 sur H3, touché : 10 ; ripostes de H3, H4. »), suivi de toutes
+    /// les lignes du moteur, dans leur ordre.
+    /// </summary>
+    private static (string Headline, string Details) Answered(string action, RiposteOutcome ripostes, IReadOnlyList<string> lines, IEnumerable<string> remaining) =>
+        ripostes.Shots.Count == 0
+            ? (lines[0], string.Join("\n", [.. lines.Skip(1), .. remaining]))
+            : ($"{action} ; {RiposteNames(ripostes)}.", string.Join("\n", [.. lines, .. remaining]));
+
+    /// <summary>« riposte de H3 » ou « ripostes de H3, H4 », dans l'ordre de leur résolution.</summary>
+    internal static string RiposteNames(RiposteOutcome ripostes) => RiposteNames([.. ripostes.Shots.Select(shot => shot.Shooter)]);
+
+    private static string RiposteNames(IReadOnlyList<UnitId> reactors) => $"{Agreed("riposte", reactors.Count)} de {string.Join(", ", reactors)}";
 
     /// <summary>Ressources de combat restantes du soldat, lues dans la vue du Joueur : TU et chargeur ; aucune ligne s'il n'y figure pas ou s'il est mort.</summary>
     private IEnumerable<string> RemainingCombat(UnitId unit)
@@ -1619,7 +1636,7 @@ public partial class BattleScene : Node2D
     /// <summary>Marque d'un tir restitué par le moteur, Hostile ou riposte ; <paramref name="byPlayer"/> : le tireur est un soldat du Joueur.</summary>
     internal static ShotMark MarkOf(ShotReport shot, bool byPlayer) =>
         new(shot.Shooter, shot.Target, !shot.Hit ? ShotKind.Miss : shot.Killed ? ShotKind.Kill : ShotKind.Hit,
-            ShotText(shot.Hit, shot.Damage, shot.Killed), byPlayer);
+            ShotText(shot.Hit, shot.Damage, shot.Killed), byPlayer, shot.IsRiposte);
 
     /// <summary>Texte de la marque d'un tir sur la cible : « manqué », « touché : 12 » ou « touché : 12 — mort » ; valeurs du moteur.</summary>
     private static string ShotText(bool hit, int damage, bool killed) =>
@@ -1878,7 +1895,7 @@ public partial class BattleScene : Node2D
     /// Bandeau d'événements d'une action : en titre, les unités repérées par la vue s'il y en a, sinon « Événements de
     /// l'action de P4 : » ; puis les événements de connaissance tels que le moteur les écrit
     /// (<see cref="UnitActionResult.Events"/> : révélations par blocage, rencontres, repérages, contacts, disparitions, puis ripostes),
-    /// une phrase par ligne ; rien sans événement.
+    /// une phrase par ligne ; rien sans événement. Des ripostes sont annoncées dès le titre (« Action de P3 ; riposte de H3. »).
     /// </summary>
     private static (string Headline, string Details) ActionEvents(UnitActionResult result)
     {
@@ -1890,6 +1907,11 @@ public partial class BattleScene : Node2D
         string headline = result.Sighted.Count > 0
             ? $"{Names(result.Sighted)} {Agreed("repérée", result.Sighted.Count)} par la vue de {result.Unit}."
             : $"Événements de l'action de {result.Unit} :";
+        if (result.Ripostes.Shots.Count > 0)
+        {
+            headline = $"{(result.Sighted.Count > 0 ? headline.TrimEnd('.') : $"Action de {result.Unit}")} ; {RiposteNames(result.Ripostes)}.";
+        }
+
         return (headline, string.Join("\n", result.Events));
     }
 
@@ -2350,9 +2372,10 @@ internal sealed class WalkReplay
     /// <summary>Message affiché pendant la relecture, à la place du compte rendu : unité et destination de l'ordre.</summary>
     internal string Announcement => $"Ordre de marche de {Result.Unit} vers {Result.Destination} : relecture pas à pas.";
 
-    /// <summary>Titre du bandeau d'événements : unité, rang du pas et nombre de pas du chemin prévu.</summary>
+    /// <summary>Titre du bandeau d'événements : unité, rang du pas et nombre de pas du chemin prévu, puis les ripostes du pas rejoué.</summary>
     internal string Headline =>
-        $"Relecture de l'ordre de {Result.Unit} : pas {Index + 1} sur {Result.Order?.Path?.Steps.Count ?? Result.Steps.Count}";
+        $"Relecture de l'ordre de {Result.Unit} : pas {Index + 1} sur {Result.Order?.Path?.Steps.Count ?? Result.Steps.Count}"
+        + (Shots.Count > 0 ? $" ; {BattleScene.RiposteNames(Step.Ripostes)}" : string.Empty);
 
     /// <summary>Passe au pas suivant ; faux après le dernier pas, la relecture étant alors terminée.</summary>
     internal bool Advance()
