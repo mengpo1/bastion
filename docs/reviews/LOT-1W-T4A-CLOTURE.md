@@ -50,7 +50,7 @@ Observation générale : « Pour information : Ces systèmes de visualisation so
 - Index des mandats : 76 lignes avec SHA-256, 0 écart. Décision et réception identiques à leur citation dans le mandat (extraction mécanique).
 - `bash scripts/harness/test-hooks.sh` : 75 tests, 0 échec, code 0 ; `git diff --check` : code 0.
 - Compilation et tests non relancés : aucun fichier de code n'est modifié.
-- Relecture indépendante, en lecture seule : @@REVIEW@@
+- Relecture indépendante, en lecture seule : « conforme », aucun constat ; seule la présente ligne a été ajoutée ensuite.
 
 ## Limites résiduelles
 
