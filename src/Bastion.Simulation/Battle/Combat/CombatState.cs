@@ -17,14 +17,15 @@ internal readonly record struct ShotReveal(UnitId Shooter, Side Observer, int Ex
 /// réel ultérieur de l'unité (M8-I06). Donnée interne de l'état.
 /// </summary>
 internal readonly record struct PhaseMemory(
-    Side Observer, UnitId Unit, UnitCondition Condition, Posture Posture, GridPosition Position, Direction Orientation, UnitBody Body)
+    Side Observer, UnitId Unit, UnitCondition Condition, Posture Posture, GridPosition Position, Direction Orientation, UnitBody Body,
+    Lean Lean)
 {
     internal static PhaseMemory Of(Side observer, BattleUnit seen) =>
-        new(observer, seen.Id, seen.Condition, seen.Posture, seen.Position, seen.Orientation, seen.Body);
+        new(observer, seen.Id, seen.Condition, seen.Posture, seen.Position, seen.Orientation, seen.Body, seen.Lean);
 
     /// <summary>L'unité dans son état mémorisé ; son identité, son camp et le gabarit de son type ne changent pas.</summary>
     internal BattleUnit Recall(BattleUnit unit) =>
-        unit with { Condition = Condition, Posture = Posture, Position = Position, Orientation = Orientation, Body = Body };
+        unit with { Condition = Condition, Posture = Posture, Position = Position, Orientation = Orientation, Body = Body, Lean = Lean };
 }
 
 /// <summary>

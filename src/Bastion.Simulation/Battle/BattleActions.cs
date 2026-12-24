@@ -26,6 +26,7 @@ internal static class BattleActions
         }
 
         BattleUnit actor = state.Units.Single(candidate => candidate.Id == unit);
+        RequireNeutral(actor);
         UnitProfile profile = actor.Profile!;
         if (posture == actor.Posture)
         {
@@ -51,9 +52,9 @@ internal static class BattleActions
         UnitBody body = profile.ShapeOf(posture).Body;
         int width = state.Map.CellWidthMm;
         bool mapFree = new StepGeometry(state.Map, body).RestIsFree(actor.Position, actor.Orientation);
-        ConvexPolygon shape = UnitFootprints.Polygon(actor.Position, actor.Orientation, body, width);
+        BodyGeometry placed = BodyGeometry.Of(actor with { Posture = posture, Body = body }, width);
         List<BattleUnit> blockers = ConsciousOthers(state, unit)
-            .Where(other => UnitFootprints.Overlap(shape, Shape(other, width)))
+            .Where(other => placed.Overlaps(BodyGeometry.Of(other, width)))
             .ToList();
         if (!mapFree || blockers.Count > 0)
         {
@@ -84,6 +85,7 @@ internal static class BattleActions
         }
 
         BattleUnit actor = state.Units.Single(candidate => candidate.Id == unit);
+        RequireNeutral(actor);
         UnitProfile profile = actor.Profile!;
         if (orientation == actor.Orientation)
         {
@@ -127,7 +129,7 @@ internal static class BattleActions
 
         // Contrôle sur l'état réel du seul sens retenu, sans repli sur l'autre sens (analogue d'A-6).
         List<BattleUnit> blockers = ConsciousOthers(state, unit)
-            .Where(other => UnitFootprints.RotationOverlaps(actor.Position, actor.Orientation, orientation, sense, actor.Body, width, Shape(other, width)))
+            .Where(other => RotationOverlaps(actor, orientation, sense, other, width))
             .ToList();
         if (!geometry.RotationIsFree(actor.Position, actor.Orientation, orientation, sense) || blockers.Count > 0)
         {
@@ -138,8 +140,7 @@ internal static class BattleActions
         // un instant autre que l'initial ; source transitoire, restituée dans le résultat.
         List<KnownUnit> encountered = state.Units
             .Where(other => other.Side != Side.Player && !state.IsVisibleToPlayer(other))
-            .Where(other => UnitFootprints.RotationMeetsAfterStart(
-                actor.Position, actor.Orientation, orientation, sense, actor.Body, width, Shape(other, width)))
+            .Where(other => RotationMeets(actor, orientation, sense, other, width))
             .Select(other => BattleState.Describe(other, null, [KnowledgeBasis.Encounter]))
             .ToList();
         BattleUnit changed = actor with
@@ -209,7 +210,7 @@ internal static class BattleActions
         int width = state.Map.CellWidthMm;
         bool mapFree = new StepGeometry(state.Map, actor.Body).RotationIsFree(actor.Position, actor.Orientation, to, sense);
         List<BattleUnit> blockers = ConsciousOthers(state, actor.Id)
-            .Where(other => UnitFootprints.RotationOverlaps(actor.Position, actor.Orientation, to, sense, actor.Body, width, Shape(other, width)))
+            .Where(other => RotationOverlaps(actor, to, sense, other, width))
             .ToList();
         return (mapFree, blockers);
     }
@@ -223,8 +224,7 @@ internal static class BattleActions
         int width = state.Map.CellWidthMm;
         return state.Units
             .Where(other => other.Side != Side.Player && !state.IsVisibleToPlayer(other))
-            .Where(other => UnitFootprints.RotationMeetsAfterStart(
-                actor.Position, actor.Orientation, to, sense, actor.Body, width, Shape(other, width)))
+            .Where(other => RotationMeets(actor, to, sense, other, width))
             .Select(other => BattleState.Describe(other, null, [KnowledgeBasis.Encounter]))
             .ToList();
     }
@@ -233,7 +233,7 @@ internal static class BattleActions
     private static bool IsFree(
         StepGeometry geometry, BattleUnit actor, Direction to, RotationSense sense, IEnumerable<BattleUnit> occupants, int width) =>
         geometry.RotationIsFree(actor.Position, actor.Orientation, to, sense)
-        && !occupants.Any(other => UnitFootprints.RotationOverlaps(actor.Position, actor.Orientation, to, sense, actor.Body, width, Shape(other, width)));
+        && !occupants.Any(other => RotationOverlaps(actor, to, sense, other, width));
 
     /// <summary>Unités conscientes, aptes ou inaptes, autres que l'acteur : les seules dont le volume fait obstacle.</summary>
     private static IEnumerable<BattleUnit> ConsciousOthers(BattleState state, UnitId unit) =>
@@ -251,7 +251,30 @@ internal static class BattleActions
             .Where(other => other.Condition.IsConscious())
             .ToList();
 
-    private static ConvexPolygon Shape(BattleUnit unit, int width) => UnitFootprints.Polygon(unit.Position, unit.Orientation, unit.Body, width);
+    /// <summary>La rotation de l'acteur, neutre, chevauche-t-elle l'intérieur du volume réel de l'autre unité, penché compris ?</summary>
+    private static bool RotationOverlaps(BattleUnit actor, Direction to, RotationSense sense, BattleUnit other, int width) =>
+        BodyGeometry.Of(other, width).Footprints.Any(shape =>
+            UnitFootprints.RotationOverlaps(actor.Position, actor.Orientation, to, sense, actor.Body, width, shape));
+
+    /// <summary>La rotation de l'acteur, neutre, rencontre-t-elle, après la pose de départ, le volume réel de l'autre unité ?</summary>
+    private static bool RotationMeets(BattleUnit actor, Direction to, RotationSense sense, BattleUnit other, int width) =>
+        BodyGeometry.Of(other, width).Footprints.Any(shape =>
+            UnitFootprints.RotationMeetsAfterStart(actor.Position, actor.Orientation, to, sense, actor.Body, width, shape));
+
+    /// <summary>
+    /// Les ordres qui changent la case, l'orientation ou la posture d'une unité penchée relèvent de P-2 (M10-C06, M10-C07) :
+    /// d'ici là, aucune unité penchée n'existe hors des batailles synthétiques des tests, et un tel ordre est une erreur
+    /// d'appel, signalée avant toute mutation.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">L'unité est penchée.</exception>
+    internal static void RequireNeutral(BattleUnit unit)
+    {
+        if (unit.Lean != Lean.None)
+        {
+            throw new InvalidOperationException(
+                $"L'unité {unit.Id} est penchée : déplacement, rotation et changement de posture en penché relèvent de P-2 (MEC-0010).");
+        }
+    }
 
     /// <summary>Demande d'action et construction de ses résultats.</summary>
     private sealed record Request(BattleState State, UnitId Unit, UnitActionKind Kind, Posture? Posture, Direction? Orientation)

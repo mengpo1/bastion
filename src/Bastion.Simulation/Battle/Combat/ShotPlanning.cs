@@ -62,8 +62,8 @@ internal static class ShotPlanning
 
         Rotation rotation = NeededRotation(state, shooter, aimed);
         int width = state.Map.CellWidthMm;
-        Point3 eye = Perception.Eye(shooter.Position, rotation.Final, profile.ShapeOf(shooter.Posture), width);
-        int exposed = Exposure.ExposedPoints(state.Map, eye, aimed);
+        Point3 origin = BodyGeometry.Of(shooter with { Orientation = rotation.Final }, width).ShotOrigin;
+        int exposed = Exposure.ExposedPoints(state.Map, origin, aimed);
         WeaponMode weaponMode = weapon.ModeOf(mode);
         int chance = HitChance.Chance(
             combat.Tables.BaseAccuracyOf(fighter.Dexterity),
@@ -87,10 +87,12 @@ internal static class ShotPlanning
             ProfileModifier = ProfileForDisplay(weaponMode, distanceSquared),
         };
 
+        // La rotation de tir d'une unité penchée (M10-C08) relève de P-2 : d'ici là, aucune ne lui est possible.
+        bool leanedRotation = shooter.Lean != Lean.None && rotation.Eighths > 0;
         ShotRefusal refusal = exposed == 0 ? ShotRefusal.NoLineOfFire
             : fighter.LoadedRounds == 0 ? ShotRefusal.EmptyMagazine
             : plan.TotalTu > shooter.Resources.Tu ? ShotRefusal.InsufficientTu
-            : rotation.NoFreeSense ? ShotRefusal.Blocked
+            : rotation.NoFreeSense || leanedRotation ? ShotRefusal.Blocked
             : ShotRefusal.None;
         return new Outcome(refusal, plan, refusal == ShotRefusal.None && rotation.KnownBlocked);
     }
@@ -115,12 +117,11 @@ internal static class ShotPlanning
     private static Rotation NeededRotation(BattleState state, BattleUnit shooter, BattleUnit target)
     {
         UnitProfile profile = shooter.Profile!;
-        PostureShape shape = profile.ShapeOf(shooter.Posture);
         int width = state.Map.CellWidthMm;
         Point3[] aims = Perception.AimPoints(target, width);
         bool InField(Direction orientation)
         {
-            Point3 eye = Perception.Eye(shooter.Position, orientation, shape, width);
+            Point3 eye = Perception.Eye(shooter with { Orientation = orientation }, width);
             return aims.Any(point => SightGeometry.InField(orientation, profile.FieldOfViewDegrees, eye, point));
         }
 

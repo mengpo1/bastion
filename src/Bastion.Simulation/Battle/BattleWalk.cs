@@ -131,7 +131,7 @@ internal static class BattleWalk
         MovementModel real = RealModel(state, walker);
         var others = state.Units
             .Where(other => other.Id != unit && other.Condition.IsConscious())
-            .Select(other => (Unit: other, Shape: Shape(other, width)))
+            .SelectMany(other => BodyGeometry.Of(other, width).Footprints.Select(shape => (Unit: other, Shape: shape)))
             .ToList();
         var knownModels = new Dictionary<string, MovementModel>(StringComparer.Ordinal);
 
@@ -310,7 +310,11 @@ internal static class BattleWalk
         var encountered = new List<RevealedUnit>();
         foreach (BattleUnit other in current.Units.Where(other => other.Side != Side.Player && !visibleBefore.Contains(other.Id)))
         {
-            if (PhysicalDetection.FirstMeeting(width, body, start, accepted, Shape(other, width)) is StepPortion portion)
+            // Première portion parmi les parties du volume réel (une au neutre, deux en penché).
+            StepPortion? first = BodyGeometry.Of(other, width).Footprints
+                .Select(shape => PhysicalDetection.FirstMeeting(width, body, start, accepted, shape))
+                .Min();
+            if (first is StepPortion portion)
             {
                 encountered.Add(new RevealedUnit(BattleState.Describe(other, null, [KnowledgeBasis.Encounter]), portion));
             }
@@ -393,7 +397,7 @@ internal static class BattleWalk
         string key = string.Join("\n", known.Select(other => other.Id.Value));
         if (!knownModels.TryGetValue(key, out MovementModel? model))
         {
-            model = Model(next, walker, known.Select(other => (other.Position, other.Orientation, other.Body)));
+            model = Model(next, walker, known.Select(other => BodyGeometry.Of(other, next.Map.CellWidthMm)));
             knownModels.Add(key, model);
         }
 
@@ -426,26 +430,24 @@ internal static class BattleWalk
         throw new InvalidOperationException($"Unité {unit} absente de la bataille.");
     }
 
-    private static ConvexPolygon Shape(BattleUnit unit, int width) => UnitFootprints.Polygon(unit.Position, unit.Orientation, unit.Body, width);
-
     private static UnitState StartOf(BattleUnit walker) =>
         new(walker.Position, walker.Orientation, walker.Resources.Tu, walker.Resources.Energy);
 
     /// <summary>Modèle de planification : obstacles fixes et unités conscientes de la vue du Joueur, sauf le marcheur.</summary>
     private static MovementModel PlanningModel(BattleState state, BattleUnit walker)
     {
-        IEnumerable<(GridPosition, Direction, UnitBody)> known = state.ViewOf(Side.Player).Units
+        IEnumerable<BodyGeometry> known = state.ViewOf(Side.Player).Units
             .Where(other => other.Id != walker.Id && other.Condition.IsConscious())
-            .Select(other => (other.Position, other.Orientation, new UnitBody(other.WidthMm, other.DepthMm, other.HeightMm, other.ForwardOffsetMm)));
+            .Select(other => BodyGeometry.Of(other, state.Map.CellWidthMm));
         return Model(state, walker, known);
     }
 
     /// <summary>Modèle d'exécution : obstacles fixes et unités conscientes réelles, sauf le marcheur.</summary>
     private static MovementModel RealModel(BattleState state, BattleUnit walker)
     {
-        IEnumerable<(GridPosition, Direction, UnitBody)> real = state.Units
+        IEnumerable<BodyGeometry> real = state.Units
             .Where(other => other.Id != walker.Id && other.Condition.IsConscious())
-            .Select(other => (other.Position, other.Orientation, other.Body));
+            .Select(other => BodyGeometry.Of(other, state.Map.CellWidthMm));
         return Model(state, walker, real);
     }
 
@@ -453,9 +455,10 @@ internal static class BattleWalk
     /// Modèle du mode de déplacement de l'unité (<see cref="ModeOf"/>) : marche ou marche basse de MEC-0003 avec leur barème,
     /// reptation à orientation conservée avec le barème du profil (MEC-0009, M9-C03). Précondition : la posture a un mode.
     /// </summary>
-    private static MovementModel Model(BattleState state, BattleUnit walker, IEnumerable<(GridPosition, Direction, UnitBody)> occupants)
+    private static MovementModel Model(BattleState state, BattleUnit walker, IEnumerable<BodyGeometry> occupants)
     {
-        var others = new UnitOccupants(occupants, walker.Body, state.Map.CellWidthMm);
+        BattleActions.RequireNeutral(walker);
+        var others = UnitOccupants.Of(occupants, walker.Body, state.Map.CellWidthMm);
         return ModeOf(state, walker) switch
         {
             LocomotionMode.Walk => new MovementModel(state.Map, state.MovementRules!, walker.Body, others),

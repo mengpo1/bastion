@@ -48,10 +48,11 @@ internal static class BattleValidation
             CheckEnumerations(unit, errors);
             CheckResources(unit, errors);
             CheckProfile(unit, errors);
+            CheckLean(unit, scenario.Combat is not null, errors);
         }
 
-        CheckPlacements(map, units, errors);
-        CheckOverlaps(map, units, errors);
+        CheckPlacements(map, units, scenario.Combat is not null, errors);
+        CheckOverlaps(map, units, scenario.Combat is not null, errors);
         CheckUnknownTerrain(unknownTerrain, errors);
         CheckDeclarations(units, declarations, errors);
         CheckRelations(relations, errors);
@@ -204,7 +205,8 @@ internal static class BattleValidation
     /// Profil (MEC-0007, M7-C01), s'il y en a un : une erreur <see cref="BattleSetupErrorCode.InvalidProfile"/> qui liste
     /// tous ses défauts (nom vide ou blanc ; yeux hors de 1 à la hauteur du volume, ou décalés hors de l'intérieur strict de
     /// l'emprise horizontale (2 × |avant| &lt; profondeur, 2 × |latéral| &lt; largeur), pour chaque posture ; champ autre que
-    /// 90, 180, 270 ou 360 degrés ; portée, coût de rotation, TU ou énergie d'une transition négatifs), puis une erreur
+    /// 90, 180, 270 ou 360 degrés ; paramètres de penché, <see cref="LeanDefects"/> ; portée, coût de rotation, TU ou énergie
+    /// d'une transition négatifs), puis une erreur
     /// <see cref="BattleSetupErrorCode.BodyInconsistentWithProfile"/> si l'emprise de l'unité n'est pas le volume du
     /// profil pour sa posture (contrôlée seulement pour une posture connue). Une unité sans profil n'est pas contrôlée.
     /// </summary>
@@ -238,6 +240,8 @@ internal static class BattleValidation
                     + $"posture {BattleRules.Label(posture)} (strictement à l'intérieur de l'emprise de {shape.Body.WidthMm} × "
                     + $"{shape.Body.DepthMm} mm, largeur × profondeur, attendus)");
             }
+
+            defects.AddRange(LeanDefects(shape, posture).Select(defect => $"penché en posture {BattleRules.Label(posture)} : {defect}"));
         }
 
         if (profile.FieldOfViewDegrees is not (90 or 180 or 270 or 360))
@@ -289,10 +293,107 @@ internal static class BattleValidation
     }
 
     /// <summary>
+    /// Défauts des paramètres de penché d'une posture (<c>MEC-0010</c>, M10-C01 à M10-C03) ; aucun sans paramètres. Le contrôle
+    /// d'intériorité de l'œil (M7-C01) s'étend au volume composite : l'œil penché, d'un côté comme de l'autre, est strictement
+    /// dans l'emprise d'une partie du volume à sa hauteur (les deux au bas exact de la partie haute). Les deux parties doivent se
+    /// recouvrir en plan : l'emprise d'un seul tenant garantit, comme au neutre, que l'œil n'est jamais au-delà d'un obstacle
+    /// qu'elle ne chevauche pas. Le débord hors de la case n'est pas un défaut (M10-I06 est un critère des paramètres).
+    /// </summary>
+    private static List<string> LeanDefects(PostureShape shape, Posture posture)
+    {
+        var defects = new List<string>();
+        if (shape.Lean is not LeanShape lean)
+        {
+            return defects;
+        }
+
+        if (posture == Posture.Prone)
+        {
+            defects.Add("une unité couchée est toujours neutre (aucun paramètre attendu)");
+            return defects;
+        }
+
+        if (lean.EyeLateralMm < 1 || lean.UpperWidthMm < 1 || lean.UpperDepthMm < 1 || lean.UpperLateralMm < 1)
+        {
+            defects.Add($"amplitude de l'œil {lean.EyeLateralMm} mm, partie haute de {lean.UpperWidthMm} × {lean.UpperDepthMm} mm décalée de "
+                + $"{lean.UpperLateralMm} mm (valeurs strictement positives attendues)");
+        }
+
+        if (lean.UpperBottomMm < 1 || lean.UpperBottomMm >= shape.Body.HeightMm)
+        {
+            defects.Add($"bas de la partie haute à {lean.UpperBottomMm} mm (de 1 à {shape.Body.HeightMm - 1} mm attendus)");
+        }
+
+        if (defects.Count > 0)
+        {
+            return defects;
+        }
+
+        if (2L * lean.UpperLateralMm >= (long)lean.UpperWidthMm + shape.Body.WidthMm)
+        {
+            defects.Add($"partie haute de {lean.UpperWidthMm} mm de large décalée de {lean.UpperLateralMm} mm, sans recouvrement en plan avec la "
+                + $"partie basse de {shape.Body.WidthMm} mm de large");
+        }
+
+        foreach (int side in new[] { -1, 1 })
+        {
+            long lateral = shape.EyeLateralMm + ((long)side * lean.EyeLateralMm);
+            bool inUpper = shape.EyeHeightMm >= lean.UpperBottomMm
+                && Inside(lateral - ((long)side * lean.UpperLateralMm), lean.UpperWidthMm)
+                && Inside(shape.EyeForwardMm, lean.UpperDepthMm);
+            bool inLower = shape.EyeHeightMm <= lean.UpperBottomMm
+                && Inside(lateral, shape.Body.WidthMm)
+                && Inside(shape.EyeForwardMm, shape.Body.DepthMm);
+            if (!inUpper && !inLower)
+            {
+                defects.Add($"œil penché à {(side < 0 ? "gauche" : "droite")}, à {lateral} mm de l'axe, hors de l'intérieur strict du volume penché");
+            }
+        }
+
+        return defects;
+
+        static bool Inside(long offsetMm, int widthMm) => 2 * Math.Abs(offsetMm) < widthMm;
+    }
+
+    /// <summary>
+    /// Raison pour laquelle l'unité ne peut pas être penchée comme son scénario la décrit (<c>MEC-0010</c>, M10-C01), ou
+    /// <c>null</c> : neutre, ou penchée debout ou à genou, consciente, du Joueur ou Hostile, avec les paramètres de penché de sa
+    /// posture, dans un scénario de combat.
+    /// </summary>
+    private static string? LeanDefect(BattleUnitSetup unit, bool combat) =>
+        unit.Lean == Lean.None ? null
+        : !Enum.IsDefined(unit.Lean) ? $"état de penché inconnu ({(int)unit.Lean})"
+        : unit.Posture is not (Posture.Standing or Posture.Kneeling) ? "une unité penchée doit être debout ou à genou"
+        : unit.Profile?.ShapeOf(unit.Posture).Lean is null ? "son profil n'a pas de paramètres de penché dans sa posture"
+        : !unit.Condition.IsConscious() ? "une unité penchée doit être consciente"
+        : unit.Side == Side.Neutral ? "une unité Neutre ne se penche pas"
+        : !combat ? "le penché n'existe que dans un scénario de combat"
+        : null;
+
+    private static void CheckLean(BattleUnitSetup unit, bool combat, List<BattleSetupError> errors)
+    {
+        if (LeanDefect(unit, combat) is string defect)
+        {
+            errors.Add(Error(BattleSetupErrorCode.InvalidLean, $"Unité « {unit.Id} » : penché invalide : {defect}.", unit.Id));
+        }
+    }
+
+    /// <summary>
+    /// Géométrie de l'unité décrite, pour les contrôles de place : volume réel si son penché et ses paramètres sont cohérents,
+    /// volume neutre sinon (l'incohérence a sa propre erreur).
+    /// </summary>
+    private static BodyGeometry GeometryOf(BattleUnitSetup unit, bool combat, int cellWidthMm)
+    {
+        bool leaned = LeanDefect(unit, combat) is null
+            && (unit.Lean == Lean.None || LeanDefects(unit.Profile!.ShapeOf(unit.Posture), unit.Posture).Count == 0);
+        return BodyGeometry.Of(BattleUnit.From(unit with { Lean = leaned ? unit.Lean : Lean.None, Combat = null }), cellWidthMm);
+    }
+
+    /// <summary>
     /// Case et emprise au repos contre la carte, par le code de MEC-0003 appelé sans modification
     /// (<c>StepGeometry.RestIsFree</c>), une instance par emprise distincte (A-3, CT-12).
     /// </summary>
-    private static void CheckPlacements(TacticalMap map, IReadOnlyList<BattleUnitSetup> units, List<BattleSetupError> errors)
+    private static void CheckPlacements(TacticalMap map, IReadOnlyList<BattleUnitSetup> units, bool combat, List<BattleSetupError> errors)
     {
         var geometries = new Dictionary<UnitBody, StepGeometry>();
         foreach (BattleUnitSetup unit in units)
@@ -334,6 +435,14 @@ internal static class BattleValidation
                     + $"{unit.Body.WidthMm} × {unit.Body.DepthMm} mm chevauche un obstacle fixe (mur, case infranchissable ou bord de la carte).",
                     unit.Id));
             }
+            else if (!GeometryOf(unit, combat, map.CellWidthMm).UpperRestIsFree(map))
+            {
+                errors.Add(Error(
+                    BattleSetupErrorCode.FootprintOverlapsFixedObstacle,
+                    $"Unité « {unit.Id} » : en {unit.Position}, orientée {unit.Orientation}, le haut de son corps penché chevauche un "
+                    + "obstacle fixe (mur, case infranchissable ou bord de la carte).",
+                    unit.Id));
+            }
         }
     }
 
@@ -343,18 +452,18 @@ internal static class BattleValidation
     /// leur chevauchement avec une autre unité est admis (section 2 de MEC-0005, point 2). Toutes les paires sont
     /// comparées, sans préfiltre.
     /// </summary>
-    private static void CheckOverlaps(TacticalMap map, IReadOnlyList<BattleUnitSetup> units, List<BattleSetupError> errors)
+    private static void CheckOverlaps(TacticalMap map, IReadOnlyList<BattleUnitSetup> units, bool combat, List<BattleSetupError> errors)
     {
         var conscious = units
             .Where(unit => Enum.IsDefined(unit.Condition) && unit.Condition.IsConscious()
                 && Enum.IsDefined(unit.Orientation) && map.Contains(unit.Position))
-            .Select(unit => (Unit: unit, Shape: UnitFootprints.Polygon(unit.Position, unit.Orientation, unit.Body, map.CellWidthMm)))
+            .Select(unit => (Unit: unit, Shape: GeometryOf(unit, combat, map.CellWidthMm)))
             .ToList();
         for (int first = 0; first < conscious.Count; first++)
         {
             for (int second = first + 1; second < conscious.Count; second++)
             {
-                if (!UnitFootprints.Overlap(conscious[first].Shape, conscious[second].Shape))
+                if (!conscious[first].Shape.Overlaps(conscious[second].Shape))
                 {
                     continue;
                 }

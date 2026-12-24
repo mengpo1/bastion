@@ -60,7 +60,8 @@ public enum BattleSetupErrorCode
 
     /// <summary>
     /// Profil invalide (MEC-0007) : nom de type vide, hauteur des yeux hors de 1 à la hauteur du volume, yeux décalés hors
-    /// de l'intérieur strict de l'emprise, champ de vision autre que 90, 180, 270 ou 360 degrés, portée ou coût négatifs.
+    /// de l'intérieur strict de l'emprise, champ de vision autre que 90, 180, 270 ou 360 degrés, portée ou coût négatifs,
+    /// paramètres de penché incohérents (<c>MEC-0010</c>).
     /// </summary>
     InvalidProfile,
 
@@ -78,6 +79,12 @@ public enum BattleSetupErrorCode
 
     /// <summary>Scénario de combat sans combattant apte dans le camp Joueur ou dans le camp Hostile (mandat LOT-1W, §15).</summary>
     NoFitCombatant,
+
+    /// <summary>
+    /// État de penché incohérent (<c>MEC-0010</c>, M10-C01) : valeur inconnue, ou unité penchée qui est couchée, sans paramètres
+    /// de penché dans sa posture, non consciente, Neutre ou hors d'un scénario de combat.
+    /// </summary>
+    InvalidLean,
 }
 
 /// <summary>Erreur de création : code, message en français et identifiants des unités en cause, dans l'ordre canonique.</summary>

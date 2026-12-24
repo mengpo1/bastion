@@ -89,6 +89,16 @@ public sealed record KnownUnit(
     int ForwardOffsetMm = 0,
     Combatant? Combat = null)
 {
+    /// <summary>État de penché de l'unité (<c>MEC-0010</c>, M10-C09), réel ou mémorisé comme sa posture.</summary>
+    public Lean Lean { get; init; }
+
+    /// <summary>
+    /// Partie haute du volume d'une unité penchée, <c>null</c> au neutre. <see cref="WidthMm"/>, <see cref="DepthMm"/> et
+    /// <see cref="HeightMm"/> restent ceux du volume de la posture ; <see cref="BattleRules.BodyVolumes"/> donne le volume réel
+    /// complet.
+    /// </summary>
+    public LeanedUpperBody? UpperBody { get; init; }
+
     /// <summary>L'unité n'est-elle connue que par la mémoire de phase (M8-C16) ?</summary>
     public bool KnownFromMemoryOnly => Bases.Count == 1 && Bases[0] == KnowledgeBasis.Memory;
 }
