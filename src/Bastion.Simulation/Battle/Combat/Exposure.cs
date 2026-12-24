@@ -27,48 +27,19 @@ namespace Bastion.Simulation.Battle;
 /// frôlement d'un obstacle voisin compterait comme dégagé). Les deux exigences de M8-C04 sont vérifiées par un oracle
 /// indépendant dans les tests.
 /// </para>
+/// <para>
+/// Unité penchée (<c>MEC-0010</c>, M10-C04) : les points situés au moins à la hauteur du bas de la partie haute suivent cette
+/// partie, aux milieux des trois bandes de sa largeur ; les autres sont inchangés.
+/// </para>
 /// </remarks>
 internal static class Exposure
 {
     /// <summary>
-    /// Les dix-huit points d'exposition d'une unité placée sur <paramref name="cell"/>, orientée <paramref name="orientation"/>,
-    /// de volume <paramref name="body"/> dans la posture <paramref name="posture"/> ; <paramref name="proneEyeHeightMm"/> est
-    /// la hauteur du plan des points pour un couché. Ordre : tranche après tranche, depuis le bas (debout, à genou) ou
-    /// l'arrière (couché) ; dans chaque tranche, de gauche à droite.
+    /// Les dix-huit points d'exposition d'une unité de la bataille, dans sa posture et son état de penché courants, dans l'ordre
+    /// de <see cref="BodyGeometry.ExposurePoints"/>, qui les construit.
     /// </summary>
-    internal static Point3[] Points(GridPosition cell, Direction orientation, Posture posture, UnitBody body, int proneEyeHeightMm, int cellWidthMm)
-    {
-        (Vec forward, Vec right) = Footprint.Frame(orientation);
-        Vec center = UnitFootprints.Center(cell, cellWidthMm) + (forward * (Surd)(Rational)body.ForwardOffsetMm);
-        var points = new Point3[HitChance.ExposurePoints];
-        int index = 0;
-        for (int slice = 0; slice < 6; slice++)
-        {
-            for (int band = -1; band <= 1; band++)
-            {
-                Vec across = right * (Surd)Rational.Of(band * (long)body.WidthMm, 3);
-                if (posture == Posture.Prone)
-                {
-                    // Le long de la face, de l'arrière vers l'avant : milieu de la tranche i à (2i − 5) / 12 de la longueur
-                    // depuis le centre du volume.
-                    Vec along = forward * (Surd)Rational.Of(((2L * slice) - 5) * body.DepthMm, 12);
-                    Vec at = center + along + across;
-                    points[index++] = new Point3(at.X, at.Y, proneEyeHeightMm);
-                }
-                else
-                {
-                    Vec at = center + across;
-                    points[index++] = new Point3(at.X, at.Y, Rational.Of(((2L * slice) + 1) * body.HeightMm, 12));
-                }
-            }
-        }
-
-        return points;
-    }
-
-    /// <summary>Points d'exposition d'une unité de la bataille, dans sa posture courante.</summary>
     internal static Point3[] Points(BattleUnit target, int cellWidthMm) =>
-        Points(target.Position, target.Orientation, target.Posture, target.Body, ProneEyeHeightOf(target), cellWidthMm);
+        BodyGeometry.Of(target, cellWidthMm).ExposurePoints(ProneEyeHeightOf(target));
 
     /// <summary>
     /// Nombre de points d'exposition de <paramref name="target"/> (0 à 18) reliés à <paramref name="eye"/> par une ligne

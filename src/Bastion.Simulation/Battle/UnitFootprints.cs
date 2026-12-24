@@ -140,7 +140,8 @@ internal static class UnitFootprints
 /// a + b + |o| ; pendant une translation, dans le pavé ouvert qui englobe les pavés des deux poses extrêmes. Si le pavé
 /// fermé du mobile et celui de l'occupant sont disjoints ou seulement tangents sur un axe, les pavés ouverts sont
 /// disjoints, et aucun chevauchement intérieur n'est possible : le noyau répondrait « libre ». Les bornes sont calculées
-/// en entiers, en demi-millimètres (2a + 2b + 2|o| = largeur + profondeur + 2|o|), sans arrondi.
+/// en entiers, en demi-millimètres (2a + 2b + 2|o| = largeur + profondeur + 2|o|), sans arrondi. La partie haute d'un
+/// occupant penché, décalée en plus de l latéralement, a de même la portée a + b + |o| + |l| (<see cref="BodyPart"/>).
 /// </para>
 /// </remarks>
 internal sealed class UnitOccupants : IStepOccupants
@@ -154,15 +155,33 @@ internal sealed class UnitOccupants : IStepOccupants
     /// <param name="body">Emprise de l'unité mobile.</param>
     /// <param name="cellWidthMm">Largeur de case de la carte.</param>
     internal UnitOccupants(IEnumerable<(GridPosition Cell, Direction Orientation, UnitBody Body)> occupants, UnitBody body, int cellWidthMm)
+        : this(
+            occupants.Select(occupant => new Occupant(
+                UnitFootprints.Polygon(occupant.Cell, occupant.Orientation, occupant.Body, cellWidthMm),
+                Bounds(occupant.Cell, occupant.Cell, Reach(occupant.Body), cellWidthMm))),
+            body,
+            cellWidthMm)
+    {
+    }
+
+    /// <param name="occupants">
+    /// Volume réel de chaque occupant : une emprise au neutre, deux en penché, dont l'union fait obstacle (M10-C02).
+    /// </param>
+    /// <param name="body">Emprise de l'unité mobile.</param>
+    /// <param name="cellWidthMm">Largeur de case de la carte.</param>
+    internal static UnitOccupants Of(IEnumerable<BodyGeometry> occupants, UnitBody body, int cellWidthMm) =>
+        new(
+            occupants.SelectMany(occupant => occupant.Parts.Select(part =>
+                new Occupant(part.Footprint, Bounds(occupant.Cell, occupant.Cell, part.ReachHalfMm, cellWidthMm)))),
+            body,
+            cellWidthMm);
+
+    private UnitOccupants(IEnumerable<Occupant> occupants, UnitBody body, int cellWidthMm)
     {
         _body = body;
         _cellWidthMm = cellWidthMm;
         _reach = Reach(body);
-        _occupants = occupants
-            .Select(occupant => new Occupant(
-                UnitFootprints.Polygon(occupant.Cell, occupant.Orientation, occupant.Body, cellWidthMm),
-                Bounds(occupant.Cell, occupant.Cell, Reach(occupant.Body), cellWidthMm)))
-            .ToList();
+        _occupants = occupants.ToList();
     }
 
     /// <summary>Classe 3 : aucun chevauchement intérieur pendant la rotation autour du centre de la case, poses extrêmes comprises.</summary>

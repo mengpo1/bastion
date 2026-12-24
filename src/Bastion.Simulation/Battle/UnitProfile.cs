@@ -10,7 +10,21 @@ namespace Bastion.Simulation.Battle;
 /// horizontale. Les décalages suivent les huit orientations de l'unité (cadre A8 de l'emprise). Sans décalage, l'œil est
 /// sur l'axe vertical du centre : positions actuelles debout et agenouillé.
 /// </summary>
-public sealed record PostureShape(UnitBody Body, int EyeHeightMm, int EyeForwardMm = 0, int EyeLateralMm = 0);
+/// <param name="Lean">
+/// Paramètres de penché de la posture (<c>MEC-0010</c>, M10-C02, M10-C03) : donnée facultative, debout ou à genou seulement. Sans
+/// eux, une unité de ce type ne peut pas être penchée dans cette posture.
+/// </param>
+public sealed record PostureShape(UnitBody Body, int EyeHeightMm, int EyeForwardMm = 0, int EyeLateralMm = 0, LeanShape? Lean = null)
+{
+    /// <summary>Hauteur de l'origine du tir, donnée distincte de l'œil et de même valeur (<c>MEC-0010</c>, PA-3).</summary>
+    public int ShotOriginHeightMm => EyeHeightMm;
+
+    /// <summary>Décalage de l'origine du tir le long de la face : celui de l'œil (PA-3).</summary>
+    public int ShotOriginForwardMm => EyeForwardMm;
+
+    /// <summary>Décalage de l'origine du tir le long de la droite, au neutre : celui de l'œil (PA-3).</summary>
+    public int ShotOriginLateralMm => EyeLateralMm;
+}
 
 /// <summary>
 /// Position d'observation d'une unité (M7-C02), pour l'affichage seulement : abscisse vers l'est et ordonnée vers le sud,

@@ -12,7 +12,8 @@ internal static class Casualties
 {
     /// <summary>
     /// Applique <paramref name="damage"/> points de dégâts à <paramref name="target"/>. Sans mort, seuls ses points de vie
-    /// changent. À zéro point de vie ou moins, l'unité meurt : ses points de vie valent 0, son corps tombe (<see cref="Fall"/>),
+    /// changent. À zéro point de vie ou moins, l'unité meurt : ses points de vie valent 0, son corps tombe (<see cref="Fall"/>)
+    /// depuis son volume neutre (un corps n'est jamais penché, M10-C01, M10-C06),
     /// la perception est réévaluée pour elle (elle cesse aussitôt d'informer son camp, M7-C09 annotée), ses déclarations et
     /// ses révélations de tireur expirent (M8-C14, M8-C09), puis l'issue est vérifiée. L'arme et les chargeurs restent
     /// associés au corps, sans récupération possible.
@@ -36,6 +37,7 @@ internal static class Casualties
             Posture = posture,
             Orientation = orientation,
             Body = body,
+            Lean = Lean.None,
             Combat = combat with { HitPoints = 0 },
         };
         var after = new ValueList<BattleUnit>(state.Units.Select(unit => unit.Id == target ? dead : unit));

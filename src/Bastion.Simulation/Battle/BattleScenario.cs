@@ -37,7 +37,14 @@ public sealed record BattleUnitSetup(
     UnitBody Body,
     UnitResources Resources,
     UnitProfile? Profile = null,
-    Combatant? Combat = null);
+    Combatant? Combat = null)
+{
+    /// <summary>
+    /// État de penché initial (<c>MEC-0010</c>, M10-C01), neutre par défaut. Interne : réservé aux batailles synthétiques des
+    /// tests d'acceptation (mandat LOT-1W-P-1, §2.2) ; aucun scénario livré ne peut créer une unité penchée.
+    /// </summary>
+    internal Lean Lean { get; init; }
+}
 
 /// <summary>
 /// Relations entre les camps (QO-14) : un libellé non vide par paire, conservé sans interprétation ni modification

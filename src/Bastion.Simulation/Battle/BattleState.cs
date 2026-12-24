@@ -45,8 +45,9 @@ internal enum SuspensionReason
 }
 
 /// <summary>
-/// Unité dans l'état de bataille : données du scénario, ressources courantes et profil éventuel de son type (MEC-0007).
-/// Immuable.
+/// Unité dans l'état de bataille : données du scénario, ressources courantes, profil éventuel de son type (MEC-0007) et état
+/// de penché (<c>MEC-0010</c>, M10-C01). <paramref name="Body"/> reste le volume de la posture ; le volume réel, penché
+/// compris, est celui de <see cref="BodyGeometry"/>. Immuable.
 /// </summary>
 internal sealed record BattleUnit(
     UnitId Id,
@@ -58,11 +59,12 @@ internal sealed record BattleUnit(
     UnitBody Body,
     UnitResources Resources,
     UnitProfile? Profile = null,
-    Combatant? Combat = null)
+    Combatant? Combat = null,
+    Lean Lean = Lean.None)
 {
     internal static BattleUnit From(BattleUnitSetup setup) =>
         new(setup.Id, setup.Side, setup.Condition, setup.Posture, setup.Position, setup.Orientation, setup.Body, setup.Resources, setup.Profile,
-            setup.Combat?.Normalized());
+            setup.Combat?.Normalized(), setup.Lean);
 }
 
 /// <summary>
@@ -342,7 +344,11 @@ public sealed class BattleState
             new ValueList<KnowledgeBasis>(bases),
             profile,
             unit.Body.ForwardOffsetMm,
-            combat);
+            combat)
+        {
+            Lean = unit.Lean,
+            UpperBody = BodyGeometry.UpperOf(unit),
+        };
 
     /// <summary>Sources actives de la connaissance d'une unité d'un autre camp, dans l'ordre de <see cref="KnowledgeBasis"/>.</summary>
     private List<KnowledgeBasis> BasesOf(Side observer, BattleUnit unit)

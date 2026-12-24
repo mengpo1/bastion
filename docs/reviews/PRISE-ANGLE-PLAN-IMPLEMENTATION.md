@@ -56,6 +56,8 @@ Ces contrats sont des choix techniques proposés (`CLAUDE.md` §2), à confirmer
   - **Se redresser sans payer :** passer par un changement de posture (4 TU par transition dans le profil expérimental, donc 8 TU pour un aller-retour), ou par un pas, qui change de case. Aucun des deux n'est moins cher que 2 TU sans contrepartie.
   - **Conclusion provisoire :** aucun chemin plus économique que la commande directe n'a été identifié. Le test exhaustif de la §3.3 le vérifie avec les coûts réels du profil. Avec les coûts expérimentaux (1 TU par huitième), un demi-tour composé (4 TU) place la tête du côté opposé dans le repère du monde pour le prix d'un changement de côté, en inversant l'orientation : l'égalité dépend des paramètres, d'où la revérification à chaque modification de coûts (`MEC-0010`, §9).
 
+- **Marche face à une unité mémorisée ayant changé de penché** *(ajout du 24 décembre 2026, mandat complémentaire de P-1 ; critère obligatoire de `MEC-0010`, section 9)*. Dans `BattleWalk.Communicated`, un pas refusé par l'état réel mais admis sur l'état mémorisé lève aujourd'hui `InvalidOperationException`, que l'unité soit mémorisée neutre ou penchée de l'autre côté. Un pas accepté dans les deux états, mais par un demi-tour de sens différent, en lève une seconde ; cela n'a été observé qu'avec un gabarit dressé décentré, qu'aucun profil livré n'emploie. P-2 remplace ces contrôles internes par un résultat défini, dont le contenu est à fixer par son mandat. Un marcheur debout ou à genou au gabarit du fantassin, centré dans sa case, ne touche pas la seule partie haute d'un voisin : les tests emploient un marcheur couché ou un gabarit plus large. Exemple reproduit : H1 en (5,5), face à l'est, mémorisée neutre et réellement penchée à droite ; fantassin couché en (7,7), face au sud-est, ordre vers (6,6).
+
 ### P-3 — Client
 
 - Deux boutons et deux touches, choisis par le mandat parmi les touches libres, avec leur mode de lecture (les lettres du client sont lues par leur libellé, pas par leur position, contrairement à ce que disait l'étude §9) ; Q, E, Z, X, F, S, I, V, L, A, D, G, C, R et T sont déjà prises (`BattleScene.cs`).
@@ -73,6 +75,11 @@ Situations de la touche A, sans modifier les situations existantes :
 - angle en diagonale.
 
 Chaque situation est certifiée par un test de scénario. Une procédure de validation manuelle accompagne le lot.
+
+Limites géométriques à contrôler *(ajout du 24 décembre 2026, mandat complémentaire de P-1)*. La touche A utilise la carte de la touche 0, « ferme » dans les tests de P-1 :
+
+- **Fente entre deux obstacles.** Deux des 125 cas relevés sont sur cette carte : tireur en (2,6) ou en (6,6), debout, face à l'est, penché à gauche ; cible en (15,5) ou en (12,5), à genou, face à l'ouest, penchée à gauche. Tireur et cible y sont tous deux penchés : ces cas ne peuvent pas se produire avant que les Hostiles se penchent (T2). Contrôler les positions réellement proposées par P-4.
+- **Bout ouest du muret.** Cible penchée en (12,1), tireur couché, notamment en (10,3), (9,4), (9,5) ou (8,7), et en (7,8), hors de l'échantillon de P-1. Les Hostiles de la touche A sont debout et ne changent pas de posture en T1 : le cas ne se présente que si P-4 place un Hostile couché.
 
 ### P-5 — IA, avec T2
 

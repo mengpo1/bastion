@@ -45,6 +45,20 @@ internal sealed class StepGeometry
     }
 
     /// <summary>
+    /// <see cref="RestIsFree(GridPosition, Direction)"/> pour une emprise décalée de <paramref name="forwardMm"/> le long de la
+    /// face et de <paramref name="lateralMm"/> le long de la droite : partie haute d'une unité penchée (<c>MEC-0010</c>,
+    /// M10-C02). Le préfiltre est élargi de ce décalage, dont chaque composante vaut au plus |avant| + |latéral|.
+    /// </summary>
+    public bool RestIsFree(GridPosition cell, Direction heading, int forwardMm, int lateralMm)
+    {
+        (Rational x, Rational y) = Center(cell);
+        (Vec forward, Vec right) = Frame(heading);
+        Vec[] corners = Corners(new Vec(x, y) + (forward * forwardMm) + (right * lateralMm), heading);
+        Rational spread = Math.Abs((long)forwardMm) + Math.Abs((long)lateralMm);
+        return Near(x - spread, x + spread, y - spread, y + spread).All(box => !Collision.ConvexOverlapsBox(corners, Axes(heading), box));
+    }
+
+    /// <summary>
     /// Rotation autour du centre de la case, de <paramref name="from"/> à <paramref name="to"/>, dans le sens
     /// donné : la surface balayée par l'emprise rectangulaire réelle (A5, A7) est-elle libre ?
     /// </summary>

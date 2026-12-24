@@ -206,27 +206,28 @@ public static class BattleRules
 
     /// <summary>
     /// Position d'observation d'une unité connue (M7-C02 ; mandat LOT-1T v1.1, §4), pour le dessin du champ de vision : l'œil
-    /// même de la perception, pour la case, l'orientation et la posture de l'unité, calculé exactement puis converti en
+    /// même de la perception, pour la case, l'orientation, la posture et l'état de penché de l'unité, calculé exactement puis converti en
     /// <see cref="double"/>. <c>null</c> si la vue ne donne pas de profil à l'unité, ce qui est le cas de toute unité d'un
     /// autre camp que l'observateur (non-fuite, M6-C16).
     /// </summary>
     /// <exception cref="ArgumentNullException"><paramref name="unit"/> est nulle.</exception>
     /// <exception cref="ArgumentOutOfRangeException">Largeur de case nulle ou négative, posture ou orientation inconnue.</exception>
+    /// <exception cref="InvalidOperationException">Unité penchée dont la partie haute n'est pas décrite : aucune vue n'en produit.</exception>
     public static ObservationPoint? ObservationPoint(KnownUnit unit, int cellWidthMm)
     {
         ArgumentNullException.ThrowIfNull(unit);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(cellWidthMm);
-        if (unit.Profile is not UnitProfile profile)
+        if (unit.Profile is null)
         {
             return null;
         }
 
-        Point3 eye = Perception.Eye(unit.Position, unit.Orientation, profile.ShapeOf(unit.Posture), cellWidthMm);
+        Point3 eye = BodyGeometry.Of(unit, cellWidthMm).Eye;
         return new ObservationPoint(Display(eye.X), Display(eye.Y), Display(eye.Z));
     }
 
     /// <summary>
-    /// Centre du volume d'une unité connue (A1, ancrage), pour le dessin de son corps, de son emprise et de son cadre :
+    /// Centre du volume de la posture d'une unité connue (A1, ancrage ; penché non compris), pour le dessin de son corps, de son emprise et de son cadre :
     /// centre de sa case, décalé de <see cref="KnownUnit.ForwardOffsetMm"/> le long de sa face, calculé exactement puis
     /// converti en <see cref="double"/>. C'est le centre de l'emprise que les règles emploient.
     /// </summary>
@@ -244,6 +245,24 @@ public static class BattleRules
     {
         Vec center = UnitFootprints.Center(cell, cellWidthMm) + UnitFootprints.Offset(orientation, forwardOffsetMm, 0);
         return new GroundPoint(Display(center.X), Display(center.Y));
+    }
+
+    /// <summary>
+    /// Volume réel d'une unité connue, pour le dessin de son corps et sa désignation (<c>MEC-0010</c>, M10-C02, C1) : une partie au
+    /// neutre ; penché, la partie basse puis la partie haute décalée. C'est le volume que les règles emploient
+    /// (<see cref="BodyGeometry"/>), établi sur la seule vue du camp, donc sur l'état mémorisé d'une unité connue de mémoire.
+    /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="unit"/> est nulle.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Largeur de case nulle ou négative, ou orientation inconnue.</exception>
+    /// <exception cref="InvalidOperationException">Unité penchée dont la partie haute n'est pas décrite : aucune vue n'en produit.</exception>
+    public static IReadOnlyList<BodyVolume> BodyVolumes(KnownUnit unit, int cellWidthMm)
+    {
+        ArgumentNullException.ThrowIfNull(unit);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(cellWidthMm);
+        return new ValueList<BodyVolume>(BodyGeometry.Of(unit, cellWidthMm).Parts.Select(part => new BodyVolume(
+            new ValueList<GroundPoint>(part.Footprint.Vertices.Select(corner => new GroundPoint(Display(corner.X), Display(corner.Y)))),
+            part.BottomMm,
+            part.TopMm)));
     }
 
     /// <summary>
