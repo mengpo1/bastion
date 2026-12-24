@@ -1,0 +1,1 @@
+BASTION — Clôture T4a-R1 — Option A. J'autorise la fusion de la PR 56 au commit 4e8a704, l'actualisation de MEC-0008, l'archivage de la réception et l'inscription du caractère exclusivement debug des visualisations. P-1 reste soumis à un mandat distinct.
