@@ -1,6 +1,6 @@
 # LOT-1W-P-1 — État et géométrie commune du penché
 
-**Date :** 24 décembre 2026. **Base :** `main` `d1c1548` (PR nº 57 fusionnée, CI verte, exécution 51589634858). **Branche :** `claude/project-thread-2besq3`, locale, non poussée. **Fiche :** `MEC-0010`, M10-C01 à M10-C04, M10-I03.
+**Date :** 24 décembre 2026. **Base :** `main` `d1c1548` (PR nº 57 fusionnée, CI verte, exécution 51589634858). **Branche :** `claude/project-thread-2besq3`, PR nº 58 en brouillon. **Fiche :** `MEC-0010`, M10-C01 à M10-C04, M10-I03.
 
 **Mandat :** `docs/mandates/BASTION-MANDAT-LOT-1W-P-1-v1.0-AUTORISATION-transcription.md`.
 
@@ -11,7 +11,7 @@
 - Une unité porte un état de penché : neutre, à gauche ou à droite. Neutre par défaut. Rien, dans le jeu livré, ne permet d'en changer : c'est l'objet de P-2.
 - Le corps penché a une seule géométrie dans le moteur, `BodyGeometry`. La vue, l'exposition, le tir, les collisions, les rencontres, les aperçus et la mémoire la lisent tous.
 - Les valeurs de l'étude sont retrouvées exactement : 10/18 au coin de la ferme, seuils 548, 562, 577 et 593 mm, muret 9/18 contre 3/18, 24 conflits sur 960.
-- **Un point revient au propriétaire** : en penché, la seconde exigence de M8-C04 (« un tireur dont l'œil dépasse expose au moins une partie de sa tête ») n'est pas satisfaite partout. Voir « Points à décider ».
+- **Limite connue, acceptée par le propriétaire** : en penché, la seconde exigence de M8-C04 (« un tireur dont l'œil dépasse expose au moins une partie de sa tête ») n'est pas satisfaite partout. Voir « Décisions et points ouverts ».
 
 ## Fichiers
 
@@ -68,7 +68,7 @@ Millimètres entiers, calcul exact dans ℚ(√2). La droite de l'orientation es
 | P1-A07 | M10-C04, M8-C04 | `LeanGeneralisationAcceptanceTests` : égalité moteur/oracle sur sept cartes | Égalité satisfaite ; exigences de M8-C04 mesurées, **contre-exemples rapportés** |
 | P1-A08 | M10-I03 | `LeanSharedGeometryAcceptanceTests` et mutations | Satisfait |
 | P1-A09 | M8-C16 | `LeanKnowledgeAcceptanceTests` : batailles jumelles, mémoire de phase | Satisfait |
-| P1-A10 | — | suite complète, client, fumée, performances | Satisfait en local ; CI non exécutée (pas de push) |
+| P1-A10 | — | suite complète, client, fumée, performances | Satisfait en local ; état de la CI sur la PR nº 58 |
 
 Les 24 conflits de P1-A03 sont des chevauchements statiques, constatés à la création. Ils ne préjugent pas des refus de commande de P-2. Tous opposent l'unité penchée à un voisin couché en diagonale et tourné à l'opposé : deux par côté pour chaque orientation orthogonale, un par côté pour chaque diagonale, debout comme à genou.
 
@@ -118,7 +118,7 @@ Agent distinct du développeur et des auteurs des tests, lecture seule, diff `d1
 | Constat | Gravité | Suite |
 |---|---|---|
 | RP-01 — exception au lieu d'un refus quand le volume d'une unité penchée n'est pas celui de son profil | Majeur | Corrigé, testé, levé |
-| RP-02 — seconde exigence de M8-C04 non satisfaite en penché | À décider | Voir ci-dessous |
+| RP-02 — seconde exigence de M8-C04 non satisfaite en penché | À décider | Limite connue, acceptée le 24 décembre 2026 (ci-dessous) |
 | RP-03 — recouvrement des deux parties exigé sans texte | Mineur | Signalé dans « Choix techniques » |
 | RP-04 — trois mutants survivants (ancrage, première portion) | Mineur | Tests ajoutés, levé |
 | RP-05 — borne de hauteur de l'œil non testée | Mineur | Tests ajoutés, levé |
@@ -130,7 +130,7 @@ Agent distinct du développeur et des auteurs des tests, lecture seule, diff `d1
 
 Le relecteur a aussi recalculé, par un programme écrit sans code du dépôt, le cas A avec ses seuils, le cas C et six contre-exemples : aucun écart. Une campagne de 6 000 couples aléatoires contre les oracles n'a rien relevé.
 
-## Points à décider
+## Décisions et points ouverts
 
 **1. Seconde exigence de M8-C04 en penché** : « un tireur dont l'œil dépasse d'un abri expose au moins une partie de sa tête ». Les valeurs n'ont pas été ajustées. Deux lectures ont été mesurées :
 
@@ -143,15 +143,15 @@ Le relecteur a aussi recalculé, par un programme écrit sans code du dépôt, l
 - La lecture large est déjà en défaut dans la même proportion au neutre, depuis T1.
 - L'étude E-07 concluait « tête toujours exposée » sur ses propres cas. Cela ne se généralise pas.
 
-Options : accepter ces cas rares comme limite connue de la grille à dix-huit points, ou demander une règle complémentaire avant P-2. La première suffit pour poursuivre : 0,02 % des situations de la lecture étroite, toutes entre deux obstacles.
+**Décision du propriétaire, 24 décembre 2026, 17:23 UTC** (carte de décision du fil) : limite connue. La règle et les valeurs restent telles quelles ; les 125 cas restent consignés dans les tests. Cela représente 0,02 % des situations de la lecture étroite, toutes entre deux obstacles. L'annotation de `MEC-0010` ou de `MEC-0008` n'est pas faite : elle demande un accord explicite.
 
-**2. Première exigence** (derrière le muret, à genou moins exposé que debout). Dix-huit égalités sur 2 128 situations, aucune inversion, toutes avec un tireur couché et une cible penchée au bout ouest du muret. Aucune avec un tireur debout ou à genou. Proposé : même traitement.
+**2. Première exigence** (derrière le muret, à genou moins exposé que debout). Dix-huit égalités sur 2 128 situations, aucune inversion, toutes avec un tireur couché et une cible penchée au bout ouest du muret. Aucune avec un tireur debout ou à genou. Proposé : même traitement. La décision ci-dessus ne portait pas sur ce point, qui reste ouvert.
 
-**3. Publication** : autorisation de pousser la branche et d'ouvrir la PR en brouillon, pour obtenir la CI.
+**3. Publication** : push de la branche et PR en brouillon autorisés par le propriétaire le 24 décembre 2026, 17:23 UTC. Fusion non autorisée.
 
 ## Limites
 
-- CI non exécutée sur ce lot : rien n'est poussé.
+- L'état de la CI se lit sur la PR nº 58 ; les résultats ci-dessus sont locaux.
 - Branche nommée par la session, et non `claude/lot-1w-p-1-geometrie` comme le proposait le mandat.
 - L'énumération des 685 890 situations a été faite par un programme temporaire, non conservé au dépôt. Les 125 contre-exemples sont dans la suite, vérifiés un à un par l'oracle et le moteur ; l'exhaustivité de la liste ne peut pas être rejouée depuis le dépôt.
 - Les tests d'ancrage décentré emploient des gabarits d'essai : aucun profil dressé livré n'est décentré.
