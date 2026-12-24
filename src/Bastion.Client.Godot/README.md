@@ -676,7 +676,8 @@ Le moteur décide seul des ripostes (M8-C18 à M8-C22) ; aucune commande ne les 
 - chaque trait porte un **numéro**, son rang dans l'ordre réel de résolution ;
 - près de chaque cible, un cartouche donne une ligne par tir reçu : « 1. Tir P4 → H3, touché : 10 », « 2. Riposte H3 → P4, manqué » ;
 - le titre du bandeau nomme les auteurs des ripostes : « Tir de P4 sur H3, touché : 10 ; ripostes de H3, H4. », « Relecture de l'ordre de P3 : pas 1 sur 2 ; riposte de H3 » ;
-- le trait d'aperçu, lui aussi en tirets, n'est pas dessiné entre deux unités dont le dernier échange est affiché ; son cartouche reste.
+- le trait d'aperçu, lui aussi en tirets, n'est pas dessiné entre deux unités dont le dernier échange est affiché ; son cartouche reste ;
+- les cartouches restent sous le message en haut à gauche, quel que soit le zoom ; un tir dont la cible n'est plus dans la vue du Joueur garde son numéro mais n'est pas dessiné : la numérotation peut alors sauter un rang, et le journal reste complet.
 
 L'affichage est fixe : il n'ajoute ni animation, ni attente, et reste jusqu'à la commande suivante. La chance d'une riposte est donnée pour vos soldats, jamais pour un ennemi. Un soldat tué par une riposte est désélectionné. Les entrées pendant une relecture suivent M8-C23, sans changement. Exception inchangée : dans le panneau de débogage, la vue consultée d'un autre camp donne l'état final de l'ordre rejoué, et le dit.
 

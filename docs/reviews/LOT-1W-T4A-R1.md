@@ -21,7 +21,7 @@
 ## Choix techniques
 
 - **Affichage fixe et numéroté**, plutôt qu'une nouvelle animation tir par tir : l'ordre se lit d'un coup, rien n'est ajouté à attendre et les commandes pendant une relecture (M8-C23) ne changent pas. Seule la marche reste animée ; la riposte y apparaît au pas qui la provoque.
-- Le cartouche choisit, parmi quatre places autour de la cible, celle qui couvre le moins de noms, de numéros et d'autres cartouches.
+- Le cartouche choisit, parmi quatre places autour de la cible, celle qui couvre le moins de cartouches, d'étiquettes, de numéros et de noms ; il reste sous le message en haut à gauche, quel que soit le zoom.
 - Le trait d'aperçu du mode tir, lui aussi en tirets, est masqué entre deux unités dont le dernier échange est affiché ; son cartouche reste.
 
 ## Vérifications
@@ -31,7 +31,8 @@
 ## Limites
 
 - Client contrôlé sous Linux, sans essai sous macOS.
-- Quand plusieurs unités sont très proches, un cartouche peut encore couvrir une silhouette ou un nom.
+- Quand plusieurs unités sont très proches ou que les tirs sont nombreux, un cartouche peut encore couvrir une silhouette, un nom ou un autre cartouche, et des numéros se toucher.
+- Un tir dont la cible n'est plus dans la vue du Joueur garde son numéro mais n'est pas dessiné : la numérotation peut sauter un rang (rare). Le journal reste complet.
 - Les marques disparaissent à la commande suivante, comme avant ; le journal les garde.
 
 ## Points soumis au propriétaire

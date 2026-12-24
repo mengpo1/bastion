@@ -6783,6 +6783,18 @@ internal static class BattleSmokeTest
             && scene.Journal.Skip(journal).SequenceEqual([walk.Message]),
             $"M8-C23, pas à deux ripostes : clic non exécuté et signalé, « {EventLines()[1]} », marques dans l'ordre du moteur, une seule entrée aux journaux");
         CheckExchange("après un pas à deux ripostes", [], answered.Shots);
+        for (int zoom = 0; zoom < 4; zoom++)
+        {
+            Wheel(root, scene.BoardArea.GetCenter(), MouseButton.WheelUp);
+        }
+
+        await settle("t4a-clic-zoom");
+        CheckExchange("même échange, vue agrandie", [], answered.Shots);
+        for (int zoom = 0; zoom < 4; zoom++)
+        {
+            Wheel(root, scene.BoardArea.GetCenter(), MouseButton.WheelDown);
+        }
+
         await CombatWithAsync("touche", p3);
         walk = await WalkAsync("touche", p3, new GridPosition(0, 5));
         answered = walk.Steps[^1].Ripostes;
@@ -6960,8 +6972,9 @@ internal static class BattleSmokeTest
             var drawn = scene.ShotsDrawn;
             var cards = scene.ShotCardsDrawn;
             string[] painted = [.. cards.SelectMany(card => card.Text.Split('\n')).OrderBy(line => int.Parse(line[..line.IndexOf('.')], CultureInfo.InvariantCulture))];
-            bool apart = drawn.All(shot => drawn.All(other => other.Rank == shot.Rank || other.Badge.DistanceTo(shot.Badge) >= 20f))
-                && cards.All(card => cards.All(other => other.Target == card.Target || !other.Box.Intersects(card.Box)));
+            bool apart = drawn.All(shot => drawn.All(other => other.Rank == shot.Rank || other.Badge.DistanceTo(shot.Badge) >= 24f))
+                && cards.All(card => cards.All(other => other.Target == card.Target || !other.Box.Intersects(card.Box)))
+                && cards.All(card => card.Box.Position.Y >= scene.MessageRect.End.Y);
             check(painted.SequenceEqual(expected) && drawn.Select(shot => shot.Rank).SequenceEqual(Enumerable.Range(1, expected.Length))
                 && drawn.All(shot => shot.Dashed == expected[shot.Rank - 1].Contains("Riposte", StringComparison.Ordinal))
                 && cards.All(card => scene.BoardArea.Encloses(card.Box) && card.Text.Split('\n').All(line => line.Contains($" → {card.Target},", StringComparison.Ordinal)))

@@ -387,6 +387,9 @@ public partial class BattleScene : Node2D
 
     internal string MessageText => _ui.Message.Text;
 
+    /// <summary>Rectangle du message en haut à gauche.</summary>
+    internal Rect2 MessageRect => _ui.MessagePanel.GetGlobalRect();
+
     /// <summary>
     /// Zone utile du plateau : la fenêtre, moins le haut des messages, le bandeau et, au-dessus de lui, la bande de
     /// commandes (rangée d'actions et bandeau d'événements, LOT-1T v1.1, §6) : le plateau cadré n'y passe jamais dessous.
@@ -501,6 +504,7 @@ public partial class BattleScene : Node2D
             ToggleFire: ToggleFire,
             SelectFireMode: SelectFireMode,
             Reload: Reload));
+        _ui.MessagePanel.Resized += QueueRedraw; // les cartouches des tirs se placent sous lui
         GetViewport().SizeChanged += OnViewportResized;
         Load(BattleScenarios.Main, "Bataille principale chargée (touche 5).");
     }
@@ -749,6 +753,7 @@ public partial class BattleScene : Node2D
     private BoardFrame Frame()
     {
         Rect2 area = BoardArea;
+        float messageBottom = MessageRect.End.Y;
         string note = BattleScenarios.Note(Scenario);
         TargetingMode targeting = Targeting;
         string targetingNote = targeting == TargetingMode.Normal ? string.Empty
@@ -763,9 +768,9 @@ public partial class BattleScene : Node2D
             : null;
         return _replay is { } replay
             ? new BoardFrame(View, replay.Units, null, replay.Trace, Selected, Hovered, DebugVisible, area.Position, area.Size, replay.Portions, note,
-                targeting, targetingNote, trueHeights, replay.Spotted, Shots: replay.Shots)
+                targeting, targetingNote, trueHeights, replay.Spotted, Shots: replay.Shots, MessageBottom: messageBottom)
             : new BoardFrame(View, View.Units, orient is null && !_firing ? Zone : null, Trace, Selected, Hovered, DebugVisible, area.Position, area.Size, [], note,
-                targeting, targetingNote, trueHeights, _spotted, orient, orient is null ? Preview : null, _firing, AimMarkNow(), _shotMarks);
+                targeting, targetingNote, trueHeights, _spotted, orient, orient is null ? Preview : null, _firing, AimMarkNow(), _shotMarks, messageBottom);
     }
 
     /// <summary>Note l'état d'Alt ; si le mode de ciblage effectif en change, la case survolée est relue aussitôt.</summary>
@@ -1366,7 +1371,7 @@ public partial class BattleScene : Node2D
     /// <summary>Annonce de l'issue montrée au plateau (titre puis texte du moteur), ou chaîne vide sans issue.</summary>
     internal string OutcomeText => _ui.OutcomePanel.Visible ? $"{_ui.OutcomeTitle.Text}\n{_ui.OutcomeMessage.Text}" : string.Empty;
 
-    /// <summary>Tirs restitués au dernier dessin : tireur, cible, issue, extrémités et couleur du trait à l'écran.</summary>
+    /// <summary>Tirs restitués au dernier dessin : tireur, cible, issue, extrémités et couleur du trait à l'écran, rang, tirets d'une riposte et centre de la pastille.</summary>
     internal IReadOnlyList<(UnitId Shooter, UnitId Target, ShotKind Kind, Vector2 From, Vector2 To, Color Line, int Rank, bool Dashed, Vector2 Badge)> ShotsDrawn => _board?.LastShots ?? [];
 
     /// <summary>Cartouches des tirs peints au dernier dessin, un par cible.</summary>

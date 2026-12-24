@@ -26,6 +26,7 @@ namespace Bastion.Client;
 /// (M8-C03) et le curseur prend la teinte du tir. <paramref name="Aim"/> : aperçu du tir sur l'ennemi survolé, tel que
 /// <see cref="BattleRules.PreviewShot"/> le rend ; <c>null</c> sans mode tir ou sans ennemi survolé. <paramref name="Shots"/> :
 /// tirs restitués de la dernière commande, du Joueur ou de la phase Hostile ; vide par défaut. Rien n'y est calculé.
+/// <paramref name="MessageBottom"/> : bas du message en haut à gauche, sous lequel restent les cartouches des tirs.
 /// </summary>
 internal sealed record BoardFrame(
     SideView View,
@@ -47,7 +48,8 @@ internal sealed record BoardFrame(
     WalkPreview? Preview = null,
     bool Shooting = false,
     AimMark? Aim = null,
-    IReadOnlyList<ShotMark>? Shots = null);
+    IReadOnlyList<ShotMark>? Shots = null,
+    float MessageBottom = 0f);
 
 /// <summary>Issue d'un tir restitué : manqué, touché, ou touché et mortel.</summary>
 internal enum ShotKind
@@ -257,6 +259,7 @@ internal sealed class BattleBoard
     // Tirs restitués (LOT-1W-T4a-R1) : tirets d'une riposte, pastille du numéro. Valeurs de présentation, à juger à l'écran.
     private const float RiposteDash = 12f;
     private const float BadgeRadius = 10f;
+    private const float BadgeSpacing = (2f * BadgeRadius) + 5f;
 
     private static readonly Color PlayerOutline = new(0.22f, 0.19f, 0.05f); // COULEUR_PION_CONTOUR
     private static readonly Color HostileOutline = new(0.30f, 0.04f, 0.14f); // COULEUR_ADVERSAIRE_CONTOUR
@@ -476,9 +479,15 @@ internal sealed class BattleBoard
                 canvas.DrawPolyline([.. star, star[0]], InkColor, 2.5f, antialiased: true);
             }
 
-            // Pastilles réparties le long de l'axe, du premier au dernier tir : deux traits voisins ne les superposent pas.
+            // Pastilles réparties le long de l'axe, du premier au dernier tir ; celle qui en toucherait une autre glisse sur son
+            // trait vers la place libre la plus proche, à défaut la plus dégagée (unités voisines, trait trop court).
             float share = 0.2f + (0.6f * (index + 0.5f) / marks.Count);
-            _shots.Add((mark.Shooter, mark.Target, mark.Kind, from, to, line, index + 1, mark.Riposte, from.Lerp(to, forward ? share : 1f - share)));
+            Vector2 badge = Enumerable.Range(0, 41)
+                .Select(step => share + ((step + 1) / 2 * (step % 2 == 0 ? 0.02f : -0.02f)))
+                .Where(at => at is >= 0.1f and <= 0.9f)
+                .Select(at => from.Lerp(to, forward ? at : 1f - at))
+                .MaxBy(at => Mathf.Min(BadgeSpacing, _shots.Select(shot => shot.Badge.DistanceTo(at)).DefaultIfEmpty(BadgeSpacing).Min()));
+            _shots.Add((mark.Shooter, mark.Target, mark.Kind, from, to, line, index + 1, mark.Riposte, badge));
         }
 
         // Pastilles après tous les traits, pour qu'aucun ne les couvre.
@@ -501,8 +510,9 @@ internal sealed class BattleBoard
 
     /// <summary>
     /// Cartouche de chaque cible : une ligne par tir reçu, « 2. Riposte H3 → P4, manqué », dans l'ordre des numéros, de la teinte
-    /// de son issue. Il est placé du côté opposé aux tireurs, au-dessus de son nom (vers la gauche, l'étiquette de survol étant à droite), de l'autre côté ou sous la case : la
-    /// première de ces places, dans la surface du plateau, qui couvre le moins de noms d'unités, de pastilles et d'autres cartouches.
+    /// de son issue. Quatre places sont essayées : du côté opposé aux tireurs, au-dessus de son nom, de l'autre côté, sous la case.
+    /// La première qui couvre le moins est retenue, un autre cartouche et l'étiquette de survol pesant plus qu'une pastille ou
+    /// qu'un nom d'unité. Toutes sont ramenées dans la surface du plateau, sous le message en haut à gauche.
     /// </summary>
     private void PaintShotCards(CanvasItem canvas, Font font, BoardFrame frame, IReadOnlyList<ShotMark> marks, float radius)
     {
@@ -511,7 +521,9 @@ internal sealed class BattleBoard
         const float NameWidth = 32f;
         const float NameHeight = 32f;
         const int Size = LabelFontSize;
-        Rect2 area = new(frame.AreaPosition, frame.AreaSize);
+        float top = Mathf.Max(frame.AreaPosition.Y, frame.MessageBottom + 4f);
+        Rect2 area = new(frame.AreaPosition.X, top, frame.AreaSize.X, frame.AreaPosition.Y + frame.AreaSize.Y - top);
+        Rect2? hovered = frame.Hovered is GridPosition cell ? DetailOf(font, frame, cell)?.Box : null;
         Rect2[] names = [.. frame.Units.Select(unit => Projection.Project(BodyCenterMm(unit), TopMm(unit)))
             .Select(top => new Rect2(top.X - (NameWidth / 2f), top.Y - NameHeight, NameWidth, NameHeight))];
         foreach (var received in marks.Select((mark, index) => (Mark: mark, Rank: index + 1)).GroupBy(entry => entry.Mark.Target))
@@ -535,7 +547,8 @@ internal sealed class BattleBoard
             Vector2 below = CellPolygon(target.Position, 0f).MaxBy(corner => corner.Y) + new Vector2(-size.X / 2f, 6f);
             Vector2[] places = [toTheRight ? right : left, above, toTheRight ? left : right, below];
             Rect2 box = places.Select(place => new Rect2(Inside(place), size))
-                .MinBy(place => names.Count(name => name.Intersects(place)) + _shots.Count(shot => place.HasPoint(shot.Badge)) + _shotCards.Count(card => card.Box.Intersects(place)));
+                .MinBy(place => names.Count(name => name.Intersects(place)) + _shots.Count(shot => place.HasPoint(shot.Badge))
+                    + (100 * _shotCards.Count(card => card.Box.Intersects(place))) + (hovered is { } label && label.Intersects(place) ? 100 : 0));
 
             canvas.DrawRect(box, new Color(0f, 0f, 0f, 0.88f));
             canvas.DrawRect(box, TextColor, filled: false, width: 1.5f);
@@ -1907,10 +1920,33 @@ internal sealed class BattleBoard
     /// </summary>
     private string DrawDetail(CanvasItem canvas, Font font, BoardFrame frame, GridPosition cell)
     {
+        if (DetailOf(font, frame, cell) is not { } detail)
+        {
+            return string.Empty;
+        }
+
+        (string[] lines, Rect2 box) = detail;
+        canvas.DrawRect(box, new Color(0f, 0f, 0f, 0.85f));
+        canvas.DrawRect(box, HoverColor, filled: false, width: 1f);
+        for (int index = 0; index < lines.Length; index++)
+        {
+            canvas.DrawString(font, box.Position + new Vector2(DetailPadding, DetailPadding + 15f + (index * DetailLineHeight)), lines[index],
+                HorizontalAlignment.Left, -1f, DetailFontSize, TextColor);
+        }
+
+        return string.Join("\n", lines);
+    }
+
+    private const float DetailLineHeight = 20f;
+    private const float DetailPadding = 8f;
+
+    /// <summary>Lignes et rectangle de l'étiquette d'une case survolée, ou <c>null</c> si elle ne porte aucune unité dessinée.</summary>
+    private (string[] Lines, Rect2 Box)? DetailOf(Font font, BoardFrame frame, GridPosition cell)
+    {
         List<KnownUnit> here = frame.Units.Where(unit => unit.Position == cell).ToList();
         if (here.Count == 0)
         {
-            return string.Empty;
+            return null;
         }
 
         string[] lines = here
@@ -1922,25 +1958,14 @@ internal sealed class BattleBoard
             })
             .Where(line => line.Length > 0)
             .ToArray();
-        const float LineHeight = 20f;
-        const float Padding = 8f;
-        float width = lines.Max(line => font.GetStringSize(line, HorizontalAlignment.Left, -1f, DetailFontSize).X) + (2f * Padding);
-        float height = (lines.Length * LineHeight) + (2f * Padding);
+        float width = lines.Max(line => font.GetStringSize(line, HorizontalAlignment.Left, -1f, DetailFontSize).X) + (2f * DetailPadding);
+        float height = (lines.Length * DetailLineHeight) + (2f * DetailPadding);
         KnownUnit tallest = here.OrderByDescending(TopMm).First();
         Vector2 anchor = Projection.Project(BodyCenterMm(tallest), TopMm(tallest)) + new Vector2(Projection.CellPixels * 0.22f, -height - 4f);
         Vector2 areaEnd = frame.AreaPosition + frame.AreaSize;
         anchor.X = Mathf.Clamp(anchor.X, frame.AreaPosition.X, Mathf.Max(frame.AreaPosition.X, areaEnd.X - width));
         anchor.Y = Mathf.Clamp(anchor.Y, frame.AreaPosition.Y, Mathf.Max(frame.AreaPosition.Y, areaEnd.Y - height));
-        var box = new Rect2(anchor, width, height);
-        canvas.DrawRect(box, new Color(0f, 0f, 0f, 0.85f));
-        canvas.DrawRect(box, HoverColor, filled: false, width: 1f);
-        for (int index = 0; index < lines.Length; index++)
-        {
-            canvas.DrawString(font, anchor + new Vector2(Padding, Padding + 15f + (index * LineHeight)), lines[index],
-                HorizontalAlignment.Left, -1f, DetailFontSize, TextColor);
-        }
-
-        return string.Join("\n", lines);
+        return (lines, new Rect2(anchor, width, height));
     }
 
     /// <summary>
