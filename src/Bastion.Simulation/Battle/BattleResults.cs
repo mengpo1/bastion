@@ -288,6 +288,12 @@ public sealed class UnitActionResult
     internal IReadOnlyList<KnownUnit> Touched { get; }
 
     /// <summary>
+    /// Ripostes provoquées par un changement de posture (MEC-0008, M8-C18), jamais par une rotation ; les autres propriétés
+    /// décrivent l'action seule, <see cref="State"/> et <see cref="View"/> l'état d'après les ripostes.
+    /// </summary>
+    public RiposteOutcome Ripostes { get; internal init; } = RiposteOutcome.None;
+
+    /// <summary>
     /// Compte rendu, en français, suivi des événements de connaissance (révélations par blocage, rencontres, repérages par
     /// la vue, contacts, disparitions). Il ne cite que des unités que la règle révèle ou que le Joueur connaissait. C'est
     /// <see cref="Lines"/> joint par une espace.
@@ -366,6 +372,7 @@ public sealed class UnitActionResult
                 sentences.Add($"{BattleState.LostToMemoryText(Remembered)}.");
             }
 
+            sentences.AddRange(Ripostes.Lines);
             return sentences;
         }
     }
@@ -380,16 +387,31 @@ public sealed class UnitActionResult
 }
 
 /// <summary>
-/// Interruption d'un ordre de marche (MEC-0007, M7-C08) : après le pas d'indice <paramref name="StepIndex"/>, accepté et
-/// payé, le Joueur a repéré par la vue au moins un ennemi qu'il ne connaissait pas ; les pas suivants ne sont pas
-/// exécutés. <paramref name="Enemies"/> : identifiants de ces ennemis, dans l'ordre canonique.
+/// Interruption d'un ordre de marche après le pas d'indice <paramref name="StepIndex"/>, accepté et payé ; les pas suivants
+/// ne sont pas exécutés. Causes (<see cref="Cause"/>) : le Joueur a repéré par la vue au moins un ennemi qu'il ne connaissait
+/// pas (MEC-0007, M7-C08), ou le pas a provoqué au moins une riposte (MEC-0008, M8-C20). <paramref name="Enemies"/> :
+/// identifiants de ces ennemis, dans l'ordre canonique, ou des réacteurs, dans l'ordre de leurs ripostes.
 /// </summary>
 public sealed record WalkInterruption(int StepIndex, IReadOnlyList<UnitId> Enemies)
 {
-    /// <summary>Cause de l'interruption, en français ; elle ne cite que des ennemis que le Joueur voit.</summary>
-    public string Message =>
-        $"Marche interrompue après le pas {StepIndex + 1} : {(Enemies.Count > 1 ? "ennemis repérés" : "ennemi repéré")} "
+    /// <summary>Cause de l'interruption : une découverte par défaut.</summary>
+    public WalkInterruptionCause Cause { get; init; }
+
+    /// <summary>Cause de l'interruption, en français ; elle ne cite que des ennemis que le Joueur voit, ou que leur riposte lui révèle.</summary>
+    public string Message => Cause == WalkInterruptionCause.Riposte
+        ? $"Marche interrompue après le pas {StepIndex + 1} : {(Enemies.Count > 1 ? "ripostes" : "riposte")} de {string.Join(", ", Enemies)}."
+        : $"Marche interrompue après le pas {StepIndex + 1} : {(Enemies.Count > 1 ? "ennemis repérés" : "ennemi repéré")} "
         + $"({string.Join(", ", Enemies)}).";
+}
+
+/// <summary>Cause d'une interruption de marche.</summary>
+public enum WalkInterruptionCause
+{
+    /// <summary>Un ennemi inconnu a été repéré par la vue (M7-C08).</summary>
+    Discovery,
+
+    /// <summary>Le pas a provoqué au moins une riposte, touchée ou manquée (M8-C20).</summary>
+    Riposte,
 }
 
 /// <summary>Nature d'un événement de phase.</summary>
@@ -471,8 +493,8 @@ public sealed class BattleProgress
     }
 
     /// <summary>
-    /// Tirs des phases automatiques d'une bataille de combat (contrôleur Hostile, M8-C10), dans leur ordre, tels que le
-    /// Joueur les connaît : chaque tireur lui est révélé par son tir (M8-C09). Vide hors combat.
+    /// Tirs des phases automatiques d'une bataille de combat (contrôleur Hostile, M8-C10) et ripostes des unités du Joueur
+    /// (<see cref="ShotReport.IsRiposte"/>, M8-C19), dans l'ordre de leur résolution, tels que le Joueur les connaît : chaque tireur lui est révélé par son tir (M8-C09). Vide hors combat.
     /// </summary>
     public IReadOnlyList<ShotReport> Shots { get; }
 
@@ -782,7 +804,7 @@ public sealed record RevealedUnit(KnownUnit Unit, StepPortion Portion);
 /// Identifiants des unités non-Joueur visibles avant le pas ou rencontrées pendant celui-ci qui ne sont plus visibles
 /// après lui (S12 : sans dernière position), dans l'ordre canonique.
 /// </param>
-/// <param name="View">Vue du Joueur après le pas.</param>
+/// <param name="View">Vue du Joueur après le pas et ses ripostes éventuelles.</param>
 /// <param name="Sighted">
 /// Unités que le Joueur ne connaissait pas avant le pas et qu'il voit après lui (source vue, MEC-0007), telles qu'il les
 /// connaît après le pas, dans l'ordre canonique ; vide si rien n'est repéré.
@@ -802,6 +824,12 @@ public sealed record WalkStepReport(
     IReadOnlyList<KnownUnit> Sighted,
     IReadOnlyList<UnitId> Remembered)
 {
+    /// <summary>
+    /// Ripostes provoquées par ce pas (<c>MEC-0008</c>, M8-C18), dans l'ordre de leur résolution ; les autres propriétés, sauf
+    /// <see cref="View"/>, décrivent le pas seul.
+    /// </summary>
+    public RiposteOutcome Ripostes { get; internal init; } = RiposteOutcome.None;
+
     /// <summary>Compte rendu du pas, en français : celui de MEC-0003, suivi des événements de connaissance.</summary>
     public string Message => Outcome.Message + KnowledgeEvents;
 
@@ -849,6 +877,8 @@ public sealed record WalkStepReport(
             {
                 sentences.Add($"Pas {number} : {BattleState.LostToMemoryText(Remembered)}.");
             }
+
+            sentences.AddRange(Ripostes.Lines.Select(line => $"Pas {number} — {line}"));
 
             return sentences;
         }

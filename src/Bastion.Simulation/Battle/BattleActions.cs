@@ -308,7 +308,25 @@ internal static class BattleActions
                 .Where(known => !known.Bases.Contains(KnowledgeBasis.Sight) && !met.Contains(known.Id))
                 .ToList();
             List<UnitId> disappeared = before.Concat(met).Where(id => !after.Contains(id)).Distinct().Order().ToList();
-            return Result(next, BattleCommandRefusal.None, ActionRefusal.None, cost, sense, [], encountered, sighted, disappeared, touched, next.LostToMemory(State, Side.Player));
+
+            // Un changement de posture accepté déclenche un contrôle de riposte, même s'il fait découvrir un ennemi ; une rotation
+            // volontaire n'en déclenche pas (M8-C18).
+            (BattleState answered, RiposteOutcome ripostes) = Kind == UnitActionKind.Posture
+                ? Riposte.AfterPlayerAction(next, Unit)
+                : (next, RiposteOutcome.None);
+            return Result(
+                answered,
+                BattleCommandRefusal.None,
+                ActionRefusal.None,
+                cost,
+                sense,
+                [],
+                encountered,
+                sighted,
+                disappeared,
+                touched,
+                next.LostToMemory(State, Side.Player),
+                ripostes);
         }
 
         private UnitActionResult Result(
@@ -322,8 +340,12 @@ internal static class BattleActions
             IReadOnlyList<KnownUnit> sighted,
             IReadOnlyList<UnitId> disappeared,
             IReadOnlyList<KnownUnit> touched,
-            IReadOnlyList<UnitId> remembered) =>
-            new(state, Unit, Kind, Posture, Orientation, refusal, actionRefusal, cost, sense, revealed, encountered, sighted, disappeared, touched, remembered);
+            IReadOnlyList<UnitId> remembered,
+            RiposteOutcome? ripostes = null) =>
+            new(state, Unit, Kind, Posture, Orientation, refusal, actionRefusal, cost, sense, revealed, encountered, sighted, disappeared, touched, remembered)
+            {
+                Ripostes = ripostes ?? RiposteOutcome.None,
+            };
 
         private static HashSet<UnitId> KnownNonPlayer(BattleState state) =>
             state.Units.Where(unit => unit.Side != Side.Player && state.IsVisibleToPlayer(unit)).Select(unit => unit.Id).ToHashSet();

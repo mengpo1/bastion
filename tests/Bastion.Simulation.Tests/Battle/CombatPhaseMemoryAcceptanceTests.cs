@@ -366,13 +366,13 @@ public class CombatPhaseMemoryAcceptanceTests
 
     /// <summary>
     /// Une unité vue pendant la phase d'un autre camp n'est pas mémorisée. P1, en (6,4), dans le champ de H1 (8,5) face à
-    /// l'ouest, va en (8,1), au nord de H1 : dès qu'il sort du champ, le camp Hostile ne le connaît plus, et H1, qui a 24 TU,
+    /// l'ouest, va en (8,1), au nord de H1 : dès qu'il sort du champ, le camp Hostile ne le connaît plus, et H1, qui a 39 TU,
     /// ne tire pas pendant sa phase. Jumeau : P1 reste en vue, H1 tire.
     /// </summary>
     [Fact]
     public void AUnitSeenDuringAnotherSidesPhase_IsNotRemembered_ByTheHostiles()
     {
-        BattleState state = Start(Open(30, 12), [Fighter("P1", Side.Player, 6, 4, Direction.E), Fighter("H1", Side.Hostile, 8, 5, Direction.W, dexterity: 2, tu: 24)]);
+        BattleState state = Start(Open(30, 12), [Fighter("P1", Side.Player, 6, 4, Direction.E, loaded: 0), Fighter("H1", Side.Hostile, 8, 5, Direction.W, dexterity: 2, tu: 39)]);
         Assert.Equal("Sight", Bases(state, Side.Hostile, "P1"));
         Assert.Equal("1:H1>P1-", Reports(End(Scripted(state, 100)).Shots));
 
@@ -393,7 +393,7 @@ public class CombatPhaseMemoryAcceptanceTests
         [
             Fighter("P1", Side.Player, 2, 5, Direction.E, hitPoints: 6),
             Fighter("P2", Side.Player, 28, 11, Direction.E),
-            Fighter("H1", Side.Hostile, 8, 5, Direction.W, tu: 24),
+            Fighter("H1", Side.Hostile, 8, 5, Direction.W, tu: 39),
             Fighter("H2", Side.Hostile, 8, 7, Direction.E, tu: 0),
         ]);
         Assert.Equal("Sight", Bases(state, Side.Player, "H2"));
@@ -447,8 +447,8 @@ public class CombatPhaseMemoryAcceptanceTests
         [
             Fighter("P1", Side.Player, 2, 5, Direction.W),
             Fighter("P2", Side.Player, 13, 5, Direction.E),
-            Fighter("H1", Side.Hostile, 10, 5, firstFacing, dexterity: 2, tu: 28),
-            Fighter("H2", Side.Hostile, 2, 19, Direction.S, dexterity: 2, tu: 30),
+            Fighter("H1", Side.Hostile, 10, 5, firstFacing, dexterity: 2, tu: 43),
+            Fighter("H2", Side.Hostile, 2, 19, Direction.S, dexterity: 2, tu: 45),
         ], Declare(Side.Hostile, "P2"));
         Assert.Equal(firstFacing == Direction.W ? "Sight" : null, Bases(state, Side.Hostile, "P1"));
         BattleProgress progress = End(Scripted(state, 100, 100));
@@ -626,7 +626,7 @@ public class CombatPhaseMemoryAcceptanceTests
         [
             Fighter("P1", Side.Player, 2, 5, Direction.W),
             Fighter("H1", Side.Hostile, 10, 5, Direction.W, tu: 0),
-            Fighter("H2", Side.Hostile, 16, 5, Direction.W, tu: 24),
+            Fighter("H2", Side.Hostile, 16, 5, Direction.W, tu: 39),
         ]);
         static BattleUnit Away(BattleUnit unit) => unit with { Orientation = Direction.N };
         BattleState state = Alter(start.With(start.Units, 1, Side.Hostile, start.Status, null), "H1", Away);

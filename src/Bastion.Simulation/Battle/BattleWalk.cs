@@ -185,14 +185,22 @@ internal static class BattleWalk
 
             StepOutcome told = Communicated(next, walker, position, direction, passage, outcome, knownModels);
             HashSet<UnitId> visibleAfter = VisibleNonPlayer(next);
-            SideView view = next.ViewOf(Side.Player);
             var disappeared = new ValueList<UnitId>(visibleBefore
                 .Concat(encountered.Select(revealed => revealed.Unit.Id))
                 .Where(id => !visibleAfter.Contains(id))
                 .Distinct()
                 .Order());
-            var sighted = new ValueList<KnownUnit>(view.Units
+            var sighted = new ValueList<KnownUnit>(next.ViewOf(Side.Player).Units
                 .Where(known => known.Side != Side.Player && !visibleBefore.Contains(known.Id) && known.Bases.Contains(KnowledgeBasis.Sight)));
+            UnitId[] enemies = sighted
+                .Where(known => known.Side == Side.Hostile && known.Condition.IsConscious())
+                .Select(known => known.Id)
+                .ToArray();
+
+            // Contrôle de riposte après chaque pas accepté, sauf un pas de découverte, dernier pas compris (M8-C18).
+            (BattleState answered, RiposteOutcome ripostes) = outcome.Accepted && enemies.Length == 0
+                ? Riposte.AfterPlayerAction(next, unit)
+                : (next, RiposteOutcome.None);
             reports.Add(new WalkStepReport(
                 index,
                 told,
@@ -200,12 +208,15 @@ internal static class BattleWalk
                 new ValueList<RevealedUnit>(encountered),
                 new ValueList<RevealedUnit>(obstructed),
                 disappeared,
-                view,
+                answered.ViewOf(Side.Player),
                 sighted,
-                new ValueList<UnitId>(next.LostToMemory(current, Side.Player))));
+                new ValueList<UnitId>(next.LostToMemory(current, Side.Player)))
+            {
+                Ripostes = ripostes,
+            });
             realSteps.Add(outcome);
             toldSteps.Add(told);
-            current = next;
+            current = answered;
             if (!outcome.Accepted)
             {
                 break;
@@ -215,13 +226,20 @@ internal static class BattleWalk
 
             // M7-C08 : un ennemi (camp Hostile) conscient, inconnu avant ce pas et vu après lui, interrompt l'ordre s'il
             // reste des pas ; le pas reste acquis et payé. Ni corps, ni Neutre, ni rencontre, ni obstruction n'interrompent.
-            UnitId[] enemies = sighted
-                .Where(known => known.Side == Side.Hostile && known.Condition.IsConscious())
-                .Select(known => known.Id)
-                .ToArray();
-            if (enemies.Length > 0 && index < plan.Path.Steps.Count - 1)
+            // Une riposte, touchée ou manquée, l'interrompt de même (M8-C20).
+            bool last = index == plan.Path.Steps.Count - 1;
+            if (enemies.Length > 0 && !last)
             {
                 interruption = new WalkInterruption(index, new ValueList<UnitId>(enemies));
+                break;
+            }
+
+            if (ripostes.Shots.Count > 0 && !last)
+            {
+                interruption = new WalkInterruption(index, new ValueList<UnitId>(ripostes.Shots.Select(shot => shot.Shooter)))
+                {
+                    Cause = WalkInterruptionCause.Riposte,
+                };
                 break;
             }
         }

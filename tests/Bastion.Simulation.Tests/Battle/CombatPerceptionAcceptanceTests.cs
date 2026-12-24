@@ -27,11 +27,11 @@ public class CombatPerceptionAcceptanceTests
 
     /// <summary>
     /// Duel à 15 cases sur carte ouverte de 30 × 5 : P1 en (1,2), H1 en (16,2). Personne ne voit personne. Par défaut,
-    /// le Joueur connaît H1 par déclaration, H1 a 24 TU (un tir visé) sans récupération, face à l'ouest.
+    /// le Joueur connaît H1 par déclaration, H1 a 39 TU (un tir visé, réserve de 15 TU gardée, M8-C22) sans récupération, face à l'ouest.
     /// </summary>
     private static BattleState LongDuel(
         Posture shooterPosture = Posture.Standing,
-        int hostileTu = 24,
+        int hostileTu = 39,
         Direction hostileFacing = Direction.W,
         int hostileHitPoints = 30,
         int playerHitPoints = 30,
@@ -351,7 +351,7 @@ public class CombatPerceptionAcceptanceTests
             Fighter("P3", Side.Player, 3, 6, Direction.E),
             Civil("N1", 2, 6, Direction.N),
             Fighter("H1", Side.Hostile, 16, 2, Direction.W, tu: 0),
-            Fighter("H2", Side.Hostile, 24, 6, Direction.W, tu: 24),
+            Fighter("H2", Side.Hostile, 24, 6, Direction.W, tu: 39),
             Fighter("H3", Side.Hostile, 28, 0, Direction.E, tu: 0),
         ], [Declare(Side.Player, "H1"), Declare(Side.Player, "H3"), Declare(Side.Hostile, "P3")])), 100, 100);
 
@@ -495,7 +495,7 @@ public class CombatPerceptionAcceptanceTests
         Assert.Contains(Id("H1"), kill.Disappeared);
 
         BattleProgress watched = End(Scripted(LongDuel(playerKnowsHostile: false, hostileKnowsPlayer: true, hostileHitPoints: 6,
-            extra: [Fighter("P2", Side.Player, 10, 3, Direction.E)]), 100, 1, 50));
+            extra: [Fighter("P2", Side.Player, 10, 3, Direction.E, tu: 0)]), 100, 1, 50));
         Assert.Equal("Sight,Shot", Bases(watched.State, Side.Player, "H1"));
         ShotResult killSeen = Shoot(watched.State);
         Assert.True(killSeen.TargetKilled);
@@ -619,7 +619,7 @@ public class CombatPerceptionAcceptanceTests
     [Fact]
     public void Atomicity_AKnownHostileWhoTurnsAndShoots_NeverDisappearsFromWhatThePlayerIsGiven()
     {
-        BattleState state = Scripted(LongDuel(hostileFacing: Direction.E, hostileTu: 30, hostileKnowsPlayer: true), 100);
+        BattleState state = Scripted(LongDuel(hostileFacing: Direction.E, hostileTu: 42, hostileKnowsPlayer: true), 100);
         Assert.Equal("Declared", Bases(state, Side.Player, "H1"));
         BattleProgress progress = End(state);
         Assert.Equal("1:H1>P1-", Reports(progress));
@@ -627,7 +627,7 @@ public class CombatPerceptionAcceptanceTests
         Assert.Equal("Shot", Bases(progress.State, Side.Player, "H1"));
         // Demi-tour minimal : trois huitièmes horaires (E → SE → S → SO) placent P1, plein ouest, sur la limite du champ.
         Assert.Equal(Direction.SW, Own(progress.State, "H1").Orientation);
-        Assert.Equal(30 - 24 - 3, Own(progress.State, "H1").Resources!.Tu);
+        Assert.Equal(42 - 24 - 3, Own(progress.State, "H1").Resources!.Tu);
 
         BattleProgress still = End(Scripted(LongDuel(hostileKnowsPlayer: true), 100));
         Assert.Equal("Declared,Shot", Bases(still.State, Side.Player, "H1"));
