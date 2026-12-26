@@ -4,25 +4,27 @@ Ces règles s'appliquent à chaque session. Elles ne changent que par un mandat 
 
 ## Rôles
 
-- **Propriétaire** : valide les décisions.
-- **ChatGPT** : orchestre et rédige les mandats.
-- **Claude Code** : exécute un mandat à la fois.
-- **Relecteur indépendant** : agent distinct du développeur, mandaté ponctuellement ; relit le diff, les risques, les tests et la conformité au mandat ; ne s'accorde pas la validation finale.
+- **Propriétaire** : fixe la direction du projet, décide du gameplay, de l'équilibrage et de la direction artistique, arbitre, prononce la réception et délivre les autorisations distinctes.
+- **Hermes `default`** : coordonne les interventions, vérifie les autorisations et les preuves, effectue les contrôles de coordination et restitue les résultats au propriétaire.
+- **Hermes `direction`** : prépare avant intervention le mandat, son périmètre et ses critères de réception pour validation par le propriétaire.
+- **Claude Code** : réalise le développement, les vérifications techniques et le rapport local d'un seul mandat à la fois.
+- **Hermes `audit`** : distinct du développeur et du rédacteur, mène une contre-expertise indépendante en lecture seule du dépôt. Il examine les écarts, les risques, les tests et la conformité au mandat, puis consigne son avis sur Kanban, sans corriger ni prononcer la réception.
+- **ChatGPT externe** : conseil stratégique facultatif. Aucun accès, aucune transmission, consultation ou décision ne sont présumés.
 - **Contrôles automatiques** : hooks, scripts et CI ; leurs résultats sont des preuves partielles.
-- **Échanges avec l'orchestrateur** : protocole du §3 de `docs/mandates/BASTION-MANDAT-LOT-0C-v1.2.md`.
+- **Échanges** : depuis le 26 décembre 2026 (BASTION-002), `default` centralise les questions, décisions et preuves. Le §3 de `docs/mandates/BASTION-MANDAT-LOT-0C-v1.2.md` reste une source historique : ses garanties compatibles sont maintenues, sans obligation de solliciter un orchestrateur externe.
 
 ## 1. Périmètre
 
 - Travailler uniquement dans le périmètre du mandat en cours (`docs/mandates/`). Ce qui n'est pas demandé n'est pas fait.
 - En cas d'ambiguïté autre que technique, de doute sur le périmètre ou de changement destructif : demander, et ne rien exécuter de ce qui en dépend avant la réponse. Les choix techniques relèvent du §2.
-- En présence d'un blocage, poursuivre les travaux indépendants qui n'en dépendent pas, dans le respect des conditions d'arrêt du mandat.
+- Hors condition d'arrêt, seuls les travaux indépendants du point bloqué et compris dans l'étape autorisée peuvent continuer. En cas d'incident, de refus, de quota atteint, de doute financier, de divergence de base ou d'arrêt imposé par le mandat, suspendre toute la chaîne. Conserver l'état du travail, les références, les écarts et les résultats ; signaler le blocage et le travail restant. Aucun repli payant ni reprise sans nouvelle décision explicite.
 - Ne rien écraser, supprimer, déplacer ou migrer silencieusement.
 - S'arrêter à la fin du lot. Ne pas enchaîner sur le lot suivant.
 
 ## 2. Simplicité
 
 - Choisir la solution la plus simple, compréhensible et testable qui suffit.
-- Pas de couche, framework, script, agent ou automatisation sans besoin démontré. Pour tout ajout complexe : justifier et demander un arbitrage avant. Les agents de travail répartis selon le §10 n'en relèvent pas.
+- Pas de couche, framework, script, agent ou automatisation sans besoin démontré. Pour tout ajout complexe : justifier et demander un arbitrage avant. La répartition séquentielle des rôles déjà autorisés au §10 ne constitue pas un tel ajout.
 - Dans le périmètre autorisé, les agents choisissent les algorithmes, structures internes, optimisations et modalités d'implémentation sans solliciter systématiquement le propriétaire, en justifiant leurs choix ; un ajout complexe reste soumis à la puce précédente.
 
 ## 3. Gameplay
@@ -43,23 +45,20 @@ Ces règles s'appliquent à chaque session. Elles ne changent que par un mandat 
 
 - Ne jamais travailler directement sur `main`. Une branche dédiée par mandat.
 - Pas de `git push`, fusion, rebase, publication ni effacement sans approbation explicite du propriétaire.
-- Au démarrage de chaque lot : `git fetch origin main`. Le hook `Stop` compare la branche à `origin/main`, qui reste périmée sans cette commande.
+- Au démarrage de chaque lot, `default` exécute `git fetch origin main` et confirme la base avant intervention. Le hook `Stop` compare la branche à `origin/main`, qui reste périmée sans cette commande.
+- Aucun commit par les travailleurs. Seul `default` peut effectuer un commit autorisé, après contrôles et avis indépendant favorable. Un commit local ne vaut pas autorisation de publier.
 
 ## 6. Preuves
 
 - Toute réussite annoncée s'appuie sur les commandes réellement exécutées, leur sortie et leur code de sortie. Sans sortie observable, pas de succès déclaré.
 - Fin de mandat : rapport concis dans `docs/reviews/` (résumé, fichiers, vérifications, limites, points à décider). Pas de rapport, de test ni de contrôle redondant.
-- **Notification de fin de mandat :**
-  - à la fin de chaque mandat, Claude Code rédige le rapport dans `docs/reviews/`, le commite et le pousse sur **la seule branche explicitement autorisée** ;
-  - il indique au propriétaire que le travail est terminé et publié, avec le chemin GitHub du rapport, la branche, le SHA du dernier commit, le lien de la PR et l'état réel de la CI ;
-  - si la publication est impossible, il le signale sans annoncer le rapport disponible ;
-  - le propriétaire sollicite lui-même l'orchestrateur ChatGPT pour la lecture : aucune revue automatique n'est présumée ;
-  - aucune fusion ni écriture sur `main` sans autorisation distincte ;
-  - cette règle n'autorise aucun push à elle seule : l'autorisation reste propre à chaque mandat.
+- Archiver chaque mandat dans `docs/mandates/` sans réécrire les versions antérieures. Consigner dans l'index la provenance, la portée autorisée, la référence du rapport et le SHA-256 de l'archive.
+- **Restitution** : `default` indique au propriétaire la branche, le SHA complet vérifié, les écarts non commités, le chemin du rapport local, les contrôles, leurs résultats et les limites. Signaler toute publication impossible ou non effectuée ; ne donner un lien distant, une PR ou un état de CI que sur preuve vérifiée.
+- Le rapport local, l'avis indépendant, la réception du propriétaire et le commit sont distincts. Aucune de ces étapes n'autorise à elle seule une publication, une PR, une fusion, une écriture sur `main` ou l'ouverture du lot suivant. Chacune de ces actions exige une autorisation explicite et distincte du propriétaire ; un push ne peut viser que la branche expressément autorisée.
 
 ## 7. Architecture
 
-- `Bastion.Simulation` ne dépend pas de Godot. L'interface Godot sera un projet distinct.
+- `Bastion.Simulation` porte la simulation en C# sans dépendre de Godot. Le client Godot est un projet distinct qui consomme les résultats de la simulation, jamais un second moteur de règles.
 
 ## 8. Harnais
 
@@ -76,9 +75,10 @@ Ces règles s'appliquent à chaque session. Elles ne changent que par un mandat 
 
 ## 10. Méthode de développement
 
-Source : directive du propriétaire du 5 décembre 2026, `docs/mandates/BASTION-DIRECTIVE-REORGANISATION-DEVELOPPEMENT-transcription.md`.
+Source historique : directive du propriétaire du 5 décembre 2026, `docs/mandates/BASTION-DIRECTIVE-REORGANISATION-DEVELOPPEMENT-transcription.md`. Le 26 décembre 2026, BASTION-002 remplace la parallélisation par la séquence ci-dessous et conserve les garanties compatibles de la directive.
 
-- **Parallélisation** : lorsque les dépendances le permettent, faire travailler simultanément les agents chargés de la simulation, du client Godot, des tests d'acceptation et de la préparation des scénarios. Définir avant leurs contrats d'interface et leurs périmètres ; isoler les modifications concurrentes si nécessaire, sans déroger au §5.
+- **Séquence supervisée** : un seul travail et un seul intervenant actif à la fois. Avant chaque passage, préciser périmètre, critères, contrats d'interface et responsabilités pour la simulation, le client Godot, les tests d'acceptation et les scénarios jouables. Isoler les changements si nécessaire, sans déroger au §5. `default` vérifie la sortie de l'intervenant précédent et de ses processus avant de donner la consigne suivante. Aucun enchaînement automatique.
+- **Vérifications** : documenter les mesures pertinentes, contrôler les non-régressions et prévoir les essais réels des scénarios jouables. Distinguer les résultats observés des essais restant à faire.
 - **Qualité** : les protections du harnais et de la CI sont conservées intégralement (§8). La profondeur des tests et des relectures suit le risque réel de la modification ; pour les modifications sensibles, tests d'acceptation et relecture restent confiés à des agents indépendants du développeur. Critères : simplicité du code, maintenabilité, performances, couverture des comportements, absence de régression connue.
 - **Objectif courant** (orientation datée, à remplacer une fois atteinte) : après la tranche I3 de MEC-0006, un premier affrontement tactique complet et jouable, sans rechercher immédiatement l'exhaustivité des fonctionnalités.
 
