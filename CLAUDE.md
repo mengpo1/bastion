@@ -48,6 +48,27 @@ Ces règles s'appliquent à chaque session. Elles ne changent que par un mandat 
 - Au démarrage de chaque lot, `default` exécute `git fetch origin main` et confirme la base avant intervention. Le hook `Stop` compare la branche à `origin/main`, qui reste périmée sans cette commande.
 - Aucun commit par les travailleurs. Seul `default` peut effectuer un commit autorisé, après contrôles et avis indépendant favorable. Un commit local ne vaut pas autorisation de publier.
 
+### Délégation au coordinateur du projet
+
+À compter de l’intégration de cette règle, pour les seuls travaux expressément
+approuvés et confiés au coordinateur, le propriétaire délègue à ce dernier
+les opérations suivantes dans le périmètre du mandat.
+
+- Enregistrer les modifications vérifiées, pousser sur la branche dédiée et
+  ouvrir une PR en brouillon. Le développeur ne peut pas fusionner son travail.
+- Passer la PR en revue puis la fusionner uniquement après examen du diff
+  complet, revue indépendante favorable, réception humaine lorsqu’elle est
+  requise et réussite de tous les contrôles attendus sur la version examinée.
+- Vérifier de nouveau la base et la tête avant fusion, utiliser le SHA exact
+  de la tête et contrôler la CI de la branche cible après fusion. En cas de
+  changement, reprendre la revue. En cas d’échec, suspendre la suite.
+
+Cette exception aux autorisations Git séparées ne couvre ni les changements
+de gouvernance ou de protections, ni les déploiements, ni les décisions
+réservées au propriétaire. Les restrictions propres au mandat priment.
+Aucun passage en force, aucune écriture directe sur `main`. Les autres
+règles restent applicables.
+
 ## 6. Preuves
 
 - Toute réussite annoncée s'appuie sur les commandes réellement exécutées, leur sortie et leur code de sortie. Sans sortie observable, pas de succès déclaré.
